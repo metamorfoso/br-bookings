@@ -200,11 +200,11 @@ relevant.
 
 ## Suggested next steps
 
-1. **Ruby 3.4 / Rails 8.1 toolchain upgrade** — prerequisite to
-   everything; the local toolchain is on Ruby 2.7.6 / Rails 6.1.7
-   (both EOL) and cannot run Rails 8.1 (stack doc §3.2)
-2. **Retention schedule** — propose specific periods with reasoning
-   (self-contained, no dependencies)
+1. ~~**Ruby 3.4 / Rails 8.1 toolchain upgrade**~~ — **done**: Ruby 3.4.9,
+   Bundler 2.6.9, Rails 8.1.4, PostgreSQL 17.11 (stack doc §3.2)
+2. ~~**Generate the application**~~ — **done**: `rails new` in the repo
+   root, with Solid Queue/Cache, Kamal, Thruster, Propshaft, Dockerfile
+   and Active Storage generated (stack doc §10 step 2)
 3. **Schema / migrations** — first buildable artifact; 19 entities with
    UUID keys, enums, jsonb snapshots (stack doc §10 step 3)
 4. **Prototype scope** — decide the first buildable slice before
