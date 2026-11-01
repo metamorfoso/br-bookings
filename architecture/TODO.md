@@ -2,7 +2,7 @@
 
 Tracks decisions made and work remaining across the architecture docs.
 
-**Last updated:** during discovery & planning
+**Last updated:** after the bed-centric model revision
 
 ---
 
@@ -10,8 +10,8 @@ Tracks decisions made and work remaining across the architecture docs.
 
 | Area | State |
 |---|---|
-| Domain model | **Complete** — 17 entities, no open design questions |
-| Operations / logging / access | **Draft** — 10 open items (§9) |
+| Domain model | **Revised** — 19 entities; bed-centric model settled (§11.12–§11.16), 6 open items (§11.17) |
+| Operations / logging / access | **Draft** — 4 open items (§9) |
 | Stack decision | **Decided** — Rails 8.1 + Ruby 3.4 + Postgres + Kamal (`03-stack.md`) |
 | Privacy policy | **Not started** — required before launch |
 | Retention schedule | **Draft** — periods identified, values undecided |
@@ -36,15 +36,29 @@ Tracks decisions made and work remaining across the architecture docs.
 
 ### Domain model
 
-- [x] `Lodge → Room → Bunk` hierarchy
-- [x] Booking modes: `per_bunk` (self-serve), `whole_room` /
-      `whole_lodge` (admin approval)
+- [x] `Lodge → Room → Bed` hierarchy, with `kind` and explicit
+      `capacity` on the bed (§3.4, §3.5)
+- [x] **Beds are the unit of inventory; targets are the unit of pricing**
+      — every target (bed / room / lodge) resolves to a set of beds, and
+      occupancy is recorded uniformly at that level (§11.12)
+- [x] **Price basis follows the selected target, not the arithmetic** —
+      filling a room by accident does not change the price (§11.13)
+- [x] **`Policy` entity on Room and Lodge** — the admin decides which
+      targets are offered; availability is decided separately (§3.6a)
+- [x] **`BedAssignment` promoted from deferred to core** — the occupancy
+      record, with a unique constraint on `(bed_id, night_date)` (§3.10)
+- [x] **Bed allocation** — ascending capacity, taken until the party is
+      accommodated (§4.6)
+- [x] **A bed is booked whole**; pricing is per bed, not per person;
+      `party_size` is people and is a capacity constraint (§11.15)
+- [x] `RoomAvailability` replaced by `RoomClosure` — admin-blocked dates
+      and per-night price overrides only (§3.6)
 - [x] No per-user accounts — shared member credential, email identifies
       the booking owner (§7.0)
 - [x] Unique emailed link for booking access; token rotation on re-send
       (§3.9, §11.4)
-- [x] Availability as per-night data rows, not a rules engine; `pending`
-      state prevents double-booking (§3.6)
+- [x] Availability as per-bed-per-night data rows, not a rules engine;
+      the unique constraint prevents double-booking (§3.10)
 - [x] Pricing as three layers: `PricingTable` → `MemberDiscount` →
       `PricingOverride` (§3.7, §3.8, §3.14)
 - [x] Cancellation as a configurable rules engine with admin override
@@ -172,8 +186,9 @@ relevant.
       the link) — needs `created_by_admin_id` + link recipient handling
 - [ ] Companion links (share a booking, both links stay live) — needs a
       real `BookingLink` entity with a `can_cancel` flag
-- [ ] Named/individual bunks — `BunkAssignment` population; possibly
-      `BunkAvailability`
+- [ ] Named beds ("quiet end", "near heater") — now only a `label` on
+      `Bed`; no schema change needed, but a member-facing "pick your
+      bed" flow would need allocation to be member-driven (§3.5)
 - [ ] Partial / staged refunds; mid-stay early departure
 - [ ] Hosted log platform (Grafana/Loki, Better Stack) — escape hatch if
       the forced-command SSH wrapper proves too fiddly
@@ -190,13 +205,19 @@ relevant.
    (both EOL) and cannot run Rails 8.1 (stack doc §3.2)
 2. **Retention schedule** — propose specific periods with reasoning
    (self-contained, no dependencies)
-3. **Schema / migrations** — first buildable artifact; 17 entities with
+3. **Schema / migrations** — first buildable artifact; 19 entities with
    UUID keys, enums, jsonb snapshots (stack doc §10 step 3)
-4. **Admin UI design** — ActiveAdmin registrations; the workflows the
-   model implies (availability calendar, pricing tables, override
-   creation, approval queue) — stack doc §4.11
-5. **Email templates** — §8 enumerates ten transactional emails
-6. **Privacy policy** — must exist before launch
+4. **Prototype scope** — decide the first buildable slice before
+   building all 19 entities. Recommended: one lodge, two rooms, bed-level
+   bookings only, one pricing table, member + guest booking, view +
+   cancel, stub payment, ActiveAdmin booking list
+5. **Target resolution and bed allocation** — the piece with the most
+   new mechanics and the least prior art (§4.5–§4.6)
+6. **Admin UI design** — ActiveAdmin registrations; the workflows the
+   model implies (`Policy`, `Bed`, availability calendar, pricing
+   editors, approval queue) — stack doc §4.11
+7. **Email templates** — §8 enumerates ten transactional emails
+8. **Privacy policy** — must exist before launch
 
 ---
 
@@ -206,9 +227,11 @@ Things the domain model deliberately left undecided, for reference.
 
 | # | Question | Where |
 |---|---|---|
-| 1 | Are bunks within a room fully interchangeable, or meaningfully different? | §3.5 |
-| 2 | Does the club need to share a booking with a companion, both links live? | §11.4 |
-| 3 | Does the club need structured dietary / accessibility fields? | §10.1 |
-| 4 | What are the actual work-party credit tiers beyond the seeded defaults? | §3.14 |
-| 5 | Should member tier discounts vary by night-type? | §3.14 |
-| 6 | Is `whole_lodge` priced as sum-of-rooms, flat per-night, or flat per-stay? | §3.7 |
+| 1 | Does the club need to share a booking with a companion, both links live? | §11.4 |
+| 2 | Does the club need structured dietary / accessibility fields? | §10.1 |
+| 3 | What are the actual work-party credit tiers beyond the seeded defaults? | §3.14 |
+| 4 | Should member tier discounts vary by night-type? | §3.14 |
+| 5 | Is a flat-per-stay price wanted ("one price for a weekend")? | §11.17 |
+| 6 | Should `Bed.kind` become an admin-editable lookup table? | §11.17 |
+| 7 | Does a double bed need a different rate from a bunk? | §11.17 |
+| 8 | Should the member be able to choose specific beds, rather than a count? | §3.5 |
