@@ -200,7 +200,7 @@ relevant.
 
 ## Suggested next steps
 
-1. ~~**Ruby 3.4 / Rails 8.1 toolchain upgrade**~~ — **done**: Ruby 3.4.9,
+1. ~~**Ruby 3.4 / Rails 8.1 toolchain upgrade**~~ — **done**: Ruby 3.4.12,
    Bundler 2.6.9, Rails 8.1.4, PostgreSQL 17.11 (stack doc §3.2)
 2. ~~**Generate the application**~~ — **done**: `rails new` in the repo
    root, with Solid Queue/Cache, Kamal, Thruster, Propshaft, Dockerfile
