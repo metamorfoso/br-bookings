@@ -1,0 +1,80 @@
+# Applies the seeded reference data. Idempotent — safe to re-run.
+#
+# Used by `db/seeds.rb` in every environment, and by the test suite so that
+# tests exercise the same rows a fresh deployment would have.
+class ReferenceDataSeeder
+  # `find_or_create_by!` can race when several test workers boot at once:
+  # both see the row missing and both try to insert it. The unique index
+  # rejects the loser, which then finds the row the winner created.
+  class << self
+    def call
+      new.call
+    end
+
+    # Runs the block, retrying once on a unique-constraint race.
+    def find_or_create!(scope, attributes)
+      scope.find_or_create_by!(attributes) do |record|
+        yield record if block_given?
+      end
+    rescue ActiveRecord::RecordNotUnique
+      scope.find_by!(attributes)
+    end
+  end
+
+  def call
+    seed_accommodation_types
+    seed_member_discounts
+    seed_cancellation_policy_rules
+    self
+  end
+
+  private
+
+  def seed_accommodation_types
+    Seeds::ACCOMMODATION_TYPES.each do |attributes|
+      self.class.find_or_create!(AccommodationType, code: attributes[:code]) do |type|
+        type.label = attributes[:label]
+        type.description = attributes[:description]
+        type.active = true
+      end
+    end
+  end
+
+  def seed_member_discounts
+    Seeds::MEMBER_DISCOUNTS.each do |attributes|
+      self.class.find_or_create!(MemberDiscount, code: attributes[:code]) do |tier|
+        tier.display_name = attributes[:display_name]
+        tier.description = attributes[:description]
+        tier.min_credits = attributes[:min_credits]
+        tier.max_credits = attributes[:max_credits]
+        tier.percentage = attributes[:percentage]
+        tier.priority = attributes[:priority]
+        tier.valid_from = Seeds::VALID_FROM
+        tier.valid_to = nil
+        tier.is_default = true
+        tier.active = true
+      end
+    end
+  end
+
+  def seed_cancellation_policy_rules
+    Seeds::CANCELLATION_POLICY_RULES.each do |attributes|
+      self.class.find_or_create!(
+        CancellationPolicyRule,
+        name: attributes[:name],
+        days_before_check_in_min: attributes[:days_before_check_in_min],
+        lodge_id: nil,
+        accommodation_type_id: nil
+      ) do |rule|
+        rule.description = attributes[:description]
+        rule.days_before_check_in_max = attributes[:days_before_check_in_max]
+        rule.refund_percentage = attributes[:refund_percentage]
+        rule.priority = attributes[:priority]
+        rule.valid_from = Seeds::VALID_FROM
+        rule.valid_to = nil
+        rule.is_default = true
+        rule.active = true
+      end
+    end
+  end
+end

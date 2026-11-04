@@ -1,0 +1,330 @@
+# The central record (domain §3.9). Captures everything about a reservation.
+#
+# Two structural decisions are load-bearing here:
+#
+# 1. `target_kind` / `target_id` is a polymorphic *pair*, not a Rails
+#    polymorphic association (stack §4.2). The set of kinds is fixed and a
+#    `case` in the target resolver is clearer than a dynamically-resolved
+#    association.
+#
+# 2. `room_id`, `lodge_id` and `bed_count` are *derived* from the assigned
+#    beds but *stored* denormalised, written once when the beds are assigned
+#    and never recomputed (domain §3.9). The assigned beds are frozen, so a
+#    bed deactivated later does not change what the booking reports.
+class Booking < ApplicationRecord
+  include AASM
+  include PersistingEvents
+
+  TARGET_KINDS = %w[bed room lodge].freeze
+  PRICE_BASES = %w[bed room lodge].freeze
+  CURRENCY = "NZD".freeze
+
+  # The actor identifiers used by the audit trail (domain §1, §9).
+  SHARED_MEMBER_CREDENTIAL = BookingEvent::SHARED_MEMBER_CREDENTIAL
+
+  # How long a bed hold lasts once the booking leaves draft (domain §4.4).
+  PENDING_HOLD_WINDOW = 24.hours
+
+  enum :status, {
+    draft: 0,
+    pending_payment: 1,
+    pending_admin_approval: 2,
+    confirmed: 3,
+    completed: 4,
+    cancelled: 5,
+    abandoned: 6
+  }, prefix: true
+
+  # The basis the rate lookup keyed off (domain §3.9). Stored separately
+  # from `target_kind` because the pricing basis is what the rate lookup and
+  # the overrides key off.
+  #
+  # `target_kind` stays a plain string: it is the discriminator half of a
+  # polymorphic pair (`target_kind` + `target_id`), not a value vocabulary.
+  enum :price_basis, {
+    bed: 0,
+    room: 1,
+    lodge: 2
+  }, prefix: true
+
+  belongs_to :accommodation_type, optional: true
+  belongs_to :room, optional: true
+  belongs_to :lodge, optional: true
+  belongs_to :approved_by_admin, class_name: "AdminUser", optional: true
+  belongs_to :flat_rate_set_by_admin, class_name: "AdminUser", optional: true
+
+  has_many :line_items, dependent: :destroy
+  # The audit trail is append-only and outlives the booking (domain §9,
+  # §10.3). `restrict_with_error` makes the intent explicit rather than
+  # letting the database's foreign key raise a raw constraint error.
+  has_many :booking_events, dependent: :restrict_with_error
+  has_one  :booking_cancellation, dependent: :destroy
+  has_many :bed_assignments, dependent: :destroy
+  has_many :beds, through: :bed_assignments
+  has_many :payments, dependent: :destroy
+
+  validates :contact_name, presence: true
+  validates :contact_email, presence: true
+  validates :contact_phone, presence: true
+  validates :start_date, presence: true
+  validates :end_date, presence: true
+  validates :party_size, numericality: { greater_than: 0 }
+  validates :target_kind, inclusion: { in: TARGET_KINDS }
+  validates :currency, presence: true
+  validate :end_date_after_start_date
+
+  before_validation :normalize_contact_email
+
+  # Every change to a Booking must produce a corresponding BookingEvent
+  # (domain §4.3). The transition events below cover state changes; this
+  # callback covers attribute changes (admin edits), and applies the PII
+  # diff rule from domain §10.2.
+  after_update :record_attribute_change_event
+
+  scope :with_status, ->(status) { where(status: status) }
+  scope :for_email, ->(email) { where(contact_email: email.to_s.strip.downcase) }
+  scope :starting_before, ->(date) { where(start_date: ..date) }
+
+  # ---------------------------------------------------------------------
+  # State machine (domain §4, stack §4.6)
+  # ---------------------------------------------------------------------
+
+  aasm column: :status, enum: true, whiny_persistence: true do
+    state :draft, initial: true
+    state :pending_payment
+    state :pending_admin_approval
+    state :confirmed
+    state :completed
+    state :cancelled
+    state :abandoned
+
+    # NOTE: the bed-allocation hook that stack §4.6 shows here
+    # (`resolve_target_and_allocate_beds!`) belongs to the service layer,
+    # which is out of scope for the model-only slice. The seam is marked
+    # rather than faked: this transition moves the state graph and records
+    # the event, but does NOT yet write BedAssignment rows.
+    event :submit do
+      after { record_event(:requested) }
+      transitions from: :draft, to: :pending_payment
+    end
+
+    event :submit_for_approval do
+      after { record_event(:requested) }
+      transitions from: :draft, to: :pending_admin_approval
+    end
+
+    event :approve do
+      after { record_event(:admin_approved) }
+      transitions from: :pending_admin_approval, to: :pending_payment
+    end
+
+    event :decline do
+      after { record_event(:admin_declined) }
+      transitions from: :pending_admin_approval, to: :cancelled
+    end
+
+    event :confirm do
+      after { record_event(:confirmed) }
+      transitions from: :pending_payment, to: :confirmed
+    end
+
+    event :fail_payment do
+      after { record_event(:payment_failed) }
+      transitions from: :pending_payment, to: :abandoned
+    end
+
+    event :cancel do
+      after { record_event(:cancelled) }
+      transitions from: %i[draft pending_payment pending_admin_approval confirmed],
+                 to: :cancelled
+    end
+
+    event :complete do
+      after { record_event(:status_changed) }
+      transitions from: :confirmed, to: :completed
+    end
+
+    # Abandoning the booking releases its bed hold (domain §4.4). The
+    # hold rows are written and released by the service layer, which is not
+    # part of this slice, so the event recorded here is the state change
+    # itself rather than a `beds_released` claim the model cannot yet
+    # honestly make.
+    event :abandon do
+      after { record_event(:status_changed) }
+      transitions from: %i[pending_payment pending_admin_approval], to: :abandoned
+    end
+
+    # Cancellation reversal: the BookingCancellation row is preserved
+    # untouched; the reversal is recorded as an audit event (domain §4.7).
+    event :reverse_cancellation do
+      after { record_event(:cancellation_reversed) }
+      transitions from: :cancelled, to: :confirmed
+    end
+  end
+
+  # AASM's non-bang event methods only change the in-memory state. A booking
+  # transition is a durable business fact and must persist (domain §4.3), so
+  # the non-bang methods are redefined to persist. Must come after the
+  # `aasm` block, which is where AASM defines the event methods.
+  persist_aasm_events!
+
+  # ---------------------------------------------------------------------
+  # Derived values
+  # ---------------------------------------------------------------------
+
+  # The number of nights: end_date is exclusive (checkout day).
+  def nights
+    return 0 if start_date.blank? || end_date.blank?
+
+    (end_date - start_date).to_i
+  end
+
+  # The calendar nights this booking occupies, as Date objects.
+  def night_dates
+    return [] if start_date.blank? || end_date.blank?
+
+    (start_date...end_date).to_a
+  end
+
+  # The entity this booking targets.
+  def target
+    case target_kind
+    when "bed" then Bed.find_by(id: target_id)
+    when "room" then Room.find_by(id: target_id)
+    when "lodge" then Lodge.find_by(id: target_id)
+    end
+  end
+
+  # ---------------------------------------------------------------------
+  # Confirmation token (domain §3.9, §11.4)
+  # ---------------------------------------------------------------------
+
+  # Generates a fresh raw token, stores its SHA-256 hash, and returns the
+  # raw token exactly once. The previous token stops working immediately.
+  #
+  # @return [String] the raw token
+  def rotate_confirmation_token!
+    raw = SecureRandom.urlsafe_base64(24)
+    update!(
+      confirmation_token_hash: self.class.token_hash(raw),
+      confirmation_token_rotated_at: Time.current
+    )
+    record_event(:link_resent)
+    raw
+  end
+
+  # Finds the booking a raw confirmation token belongs to.
+  def self.find_by_confirmation_token(raw)
+    return nil if raw.blank?
+
+    find_by(confirmation_token_hash: token_hash(raw))
+  end
+
+  def self.token_hash(raw)
+    Digest::SHA256.hexdigest(raw.to_s)
+  end
+
+  # ---------------------------------------------------------------------
+  # Snapshots (domain §6, stack §4.5)
+  # ---------------------------------------------------------------------
+
+  def pricing_snapshot!
+    Snapshots::PricingSnapshot.from_h(pricing_snapshot, version: pricing_snapshot_version)
+  end
+
+  def discount_snapshot!
+    Snapshots::DiscountSnapshot.from_h(discount_snapshot, version: discount_snapshot_version)
+  end
+
+  # ---------------------------------------------------------------------
+  # Audit trail (domain §9, §10.2)
+  # ---------------------------------------------------------------------
+
+  # Appends an audit event. Every mutation of a Booking must produce one.
+  #
+  # @param event_type [String, Symbol] one of BookingEvent's event types
+  # @param actor_kind [String, Symbol] one of BookingEvent's actor kinds
+  # @param actor_identifier [String, nil] who acted
+  # @param diff [Hash, nil] field-level changes; PII is redacted by
+  #   BookingEvent.build_diff
+  # @param notes [String, nil]
+  # @return [BookingEvent]
+  def record_event(event_type, actor_kind: actor_kind_for_audit, actor_identifier: actor_identifier_for_audit,
+                   diff: nil, notes: nil)
+    booking_events.create!(
+      event_type: event_type,
+      actor_kind: actor_kind,
+      actor_identifier: actor_identifier,
+      diff_snapshot: diff || {},
+      notes: notes,
+      created_at: Time.current
+    )
+  end
+
+  # The default actor for events recorded on this booking.
+  def actor_kind_for_audit
+    is_member_booking? ? "member" : "guest"
+  end
+
+  def actor_identifier_for_audit
+    is_member_booking? ? SHARED_MEMBER_CREDENTIAL : contact_email
+  end
+
+  # The fields whose change is worth an event of its own (domain §5). Other
+  # changed fields are folded into a single `status_changed` event so the
+  # audit trail does not fill up with one event per incidental write.
+  #
+  # `status` is deliberately absent: every state transition has its own
+  # AASM event (requested, confirmed, cancelled, ...) and records it in the
+  # transition's `after` hook. Listing it here as well would double-record
+  # every transition.
+  AUDITED_FIELD_EVENTS = {
+    "start_date" => "dates_changed",
+    "end_date" => "dates_changed",
+    "party_size" => "party_size_changed",
+    "target_kind" => "target_changed",
+    "target_id" => "target_changed",
+    "price_basis" => "price_basis_changed",
+    "flat_rate_override" => "flat_rate_override_applied",
+    "contact_email" => "contact_details_changed",
+    "contact_name" => "contact_details_changed",
+    "contact_phone" => "contact_details_changed",
+    "special_notes" => "notes_updated"
+  }.freeze
+
+  # Appends the audit event for an attribute change.
+  #
+  # The diff carries old and new values for the business fields, and only a
+  # fingerprint for the PII fields (domain §10.2).
+  #
+  # The confirmation token fields are excluded: rotating the token has its
+  # own event (`link_resent`), and the hash is a PII field whose value must
+  # never reach the audit trail (domain §10.2).
+  def record_attribute_change_event
+    changes = saved_changes.except("updated_at", "status",
+                                   "confirmation_token_hash", "confirmation_token_rotated_at")
+    return if changes.empty?
+
+    event_type = AUDITED_FIELD_EVENTS
+                .filter_map { |field, event| event if changes.key?(field) }
+                .first || "status_changed"
+
+    record_event(
+      event_type,
+      diff: BookingEvent.build_diff(changes)
+    )
+  end
+
+  private
+
+  def normalize_contact_email
+    self.contact_email = contact_email.to_s.strip.downcase.presence
+  end
+
+  def end_date_after_start_date
+    return if end_date.blank? || start_date.blank?
+    return if end_date > start_date
+
+    errors.add(:end_date, "must be after start_date")
+  end
+end

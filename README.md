@@ -7,6 +7,20 @@ The design is documented in [`architecture/`](architecture/) — read
 (the technical stack), and `architecture/02-operations.md` (logging, access,
 backups, deployment) before changing anything structural.
 
+## Current state
+
+The **domain model layer** is built: schema, models, validations,
+associations, enums, the booking state machine, the append-only audit
+trail, the snapshot value objects, seeds, and model tests. See
+`architecture/04-implementation-plan.md` for the plan it follows.
+
+**The service layer is not built.** There is no pricing calculator, target
+resolver, bed allocator, or cancellation resolver yet. In particular,
+`Booking#submit` moves the booking into `pending_payment` and records the
+audit event, but it does **not** write `BedAssignment` rows — so a pending
+booking does not yet actually hold beds. The seam is marked in
+`app/models/booking.rb` rather than faked.
+
 ## Stack
 
 | Layer | Choice |
@@ -23,6 +37,32 @@ backups, deployment) before changing anything structural.
 | Deployment | Kamal |
 | Templates | ERB + Rails mailer |
 | Tests | Minitest |
+
+## Model layer notes
+
+- **Enums.** Integer-backed Rails enums are used for the closed value
+  vocabularies (`Booking.status`, `Booking.price_basis`,
+  `Payment.kind/status/processor`, `AdminUser.role`,
+  `RoomClosure.reason`, `BookingCancellation.reason/cancelled_by_kind`,
+  `BookingEvent.event_type/actor_kind`, `LineItem.kind`).
+  `Bed.kind` is a plain string with an inclusion validation against
+  `Bed::KINDS` (domain §3.5), and the polymorphic discriminator pairs
+  (`target_kind`, `scope_kind`) stay strings because they pair with a UUID
+  and are matched as string literals in the domain's SQL.
+- **Audit trail.** `booking_events` is append-only at both layers: the
+  model refuses updates and destroys, and an `fx`-managed Postgres trigger
+  blocks `UPDATE`/`DELETE` outright. `diff_snapshot` never carries a PII
+  value — excluded fields record a SHA-256 fingerprint instead (domain
+  §10.2).
+- **Snapshots.** The `jsonb` snapshot payloads are frozen records with
+  string-typed amounts. They are read through versioned value objects
+  (`app/models/snapshots/`), so a future shape change is a version bump
+  plus a new reader class; an unregistered version raises loudly rather
+  than silently yielding `nil` fields.
+- **State machine.** AASM's non-bang event methods only change the
+  in-memory state. `app/models/concerns/persisting_events.rb` redefines
+  them to persist, because a booking transition is a durable business fact
+  and the audit trail must not drift from the booking's actual state.
 
 ## Local setup
 

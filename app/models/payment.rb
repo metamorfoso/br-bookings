@@ -1,0 +1,36 @@
+# Payment record (domain §3.17). Stub processor in v1; Stripe later.
+#
+# The core never asks *how* a payment was processed; it only asks whether
+# status == succeeded. The processor field is metadata for debugging.
+class Payment < ApplicationRecord
+  enum :kind, {
+    charge: 0,
+    refund: 1,
+    partial_refund: 2
+  }, prefix: true
+
+  enum :status, {
+    pending: 0,
+    succeeded: 1,
+    failed: 2,
+    refunded: 3,
+    partially_refunded: 4
+  }, prefix: true
+
+  enum :processor, {
+    stub: 0,
+    stripe: 1
+  }, prefix: true
+
+  belongs_to :booking
+  belongs_to :refunded_by_cancellation, class_name: "BookingCancellation",
+                                         foreign_key: :refund_payment_id,
+                                         inverse_of: :refund_payment, optional: true
+
+  validates :amount, numericality: true
+  validates :currency, presence: true
+
+  scope :charges, -> { where(kind: "charge") }
+  scope :refunds, -> { where(kind: %w[refund partial_refund]) }
+  scope :succeeded, -> { where(status: "succeeded") }
+end

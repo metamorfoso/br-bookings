@@ -1,0 +1,317 @@
+require "test_helper"
+
+class PolicyTest < ActiveSupport::TestCase
+  test "target kind must be a room or a lodge" do
+    policy = Policy.new(target_kind: "bed", target_id: SecureRandom.uuid, valid_from: Date.today)
+
+    assert_not policy.valid?
+    assert_includes policy.errors[:target_kind], "is not included in the list"
+  end
+
+  test "a target can only have one policy" do
+    room = build_room
+    Policy.create!(target_kind: "room", target_id: room.id, valid_from: Date.today)
+
+    duplicate = Policy.new(target_kind: "room", target_id: room.id, valid_from: Date.today)
+
+    assert_not duplicate.valid?
+    assert_includes duplicate.errors[:target_id], "has already been taken"
+  end
+
+  test "valid to must not be before valid from" do
+    policy = Policy.new(
+      target_kind: "room",
+      target_id: SecureRandom.uuid,
+      valid_from: Date.new(2025, 6, 1),
+      valid_to: Date.new(2025, 1, 1)
+    )
+
+    assert_not policy.valid?
+    assert_includes policy.errors[:valid_to], "must be on or after valid_from"
+  end
+
+  test "a policy may pin a pricing table" do
+    room = build_room
+    table = PricingTable.create!(
+      name: "Premium", scope_kind: "room", scope_id: room.id, valid_from: Date.today
+    )
+    policy = Policy.create!(
+      target_kind: "room", target_id: room.id, valid_from: Date.today,
+      pricing_table: table
+    )
+
+    assert_equal table, policy.pricing_table
+  end
+
+  test "a policy without a pricing table falls back to the scope lookup" do
+    room = build_room
+    policy = Policy.create!(
+      target_kind: "room", target_id: room.id, valid_from: Date.today
+    )
+
+    assert_nil policy.pricing_table
+  end
+
+  test "a room finds its own policy" do
+    room = build_room
+    policy = Policy.create!(
+      target_kind: "room", target_id: room.id, valid_from: Date.today,
+      allows_whole_target: true
+    )
+
+    assert_equal policy, room.policy
+  end
+end
+
+class AdminUserTest < ActiveSupport::TestCase
+  test "email is normalised and unique" do
+    build_admin_user(email: "Admin@Example.com")
+
+    assert_equal "admin@example.com", AdminUser.last.email
+
+    duplicate = AdminUser.new(email: "  ADMIN@example.com ", name: "Other",
+                              password: "a very long password", password_confirmation: "a very long password")
+
+    assert_not duplicate.valid?
+    assert_includes duplicate.errors[:email], "has already been taken"
+  end
+
+  test "the password is hashed, never stored" do
+    admin = build_admin_user(password: "a very long password")
+
+    assert_not_equal "a very long password", admin.password_hash
+    assert admin.authenticate("a very long password")
+    assert_not admin.authenticate("wrong password")
+  end
+
+  test "the role must be a known role" do
+    admin = AdminUser.new(email: "x@example.com", name: "X",
+                           password: "a very long password",
+                           password_confirmation: "a very long password")
+
+    # Rails 8 enums reject an unknown value at assignment time rather than
+    # at validation time.
+    assert_raises ArgumentError do
+      admin.role = "wizard"
+    end
+  end
+
+  test "super admin is the only role in v1" do
+    assert_equal({ "super_admin" => 0 }, AdminUser.roles)
+  end
+end
+
+class RoomClosureTest < ActiveSupport::TestCase
+  test "reason must be a known reason" do
+    closure = RoomClosure.new(room: build_room, date: Date.today)
+
+    # Rails 8 enums reject an unknown value at assignment time rather than
+    # at validation time.
+    assert_raises ArgumentError do
+      closure.reason = "meteor"
+    end
+  end
+
+  test "a room cannot be closed twice for the same date" do
+    room = build_room
+    RoomClosure.create!(room: room, date: Date.new(2025, 12, 25), reason: "closed_season")
+
+    duplicate = RoomClosure.new(room: room, date: Date.new(2025, 12, 25), reason: "maintenance")
+
+    assert_not duplicate.valid?
+  end
+
+  test "a closure may carry a custom nightly price" do
+    closure = RoomClosure.create!(
+      room: build_room, date: Date.new(2025, 12, 25),
+      reason: "admin_block", custom_price_per_night: BigDecimal("120.00")
+    )
+
+    assert_equal BigDecimal("120.00"), closure.custom_price_per_night
+  end
+
+  test "a custom nightly price cannot be negative" do
+    closure = RoomClosure.new(
+      room: build_room, date: Date.today, reason: "admin_block",
+      custom_price_per_night: BigDecimal("-1.00")
+    )
+
+    assert_not closure.valid?
+  end
+end
+
+class PricingOverrideTest < ActiveSupport::TestCase
+  test "effect type must be a known effect" do
+    override = PricingOverride.new(
+      name: "Half off", scope_kind: "lodge", scope_id: SecureRandom.uuid,
+      date_from: Date.today, date_to: Date.today, effect_type: "bargain"
+    )
+
+    assert_not override.valid?
+    assert_includes override.errors[:effect_type], "is not included in the list"
+  end
+
+  test "a percentage off override needs a percentage in range" do
+    override = PricingOverride.new(
+      name: "Half off", scope_kind: "lodge", scope_id: SecureRandom.uuid,
+      date_from: Date.today, date_to: Date.today,
+      effect_type: "percentage_off", effect_value: BigDecimal("150")
+    )
+
+    assert_not override.valid?
+    assert_includes override.errors[:effect_value], "must be greater than 0 and at most 100"
+  end
+
+  test "a free override needs no effect value" do
+    override = PricingOverride.new(
+      name: "Free night", scope_kind: "lodge", scope_id: SecureRandom.uuid,
+      date_from: Date.today, date_to: Date.today, effect_type: "free"
+    )
+
+    assert override.valid?
+  end
+
+  test "date to must not be before date from" do
+    override = PricingOverride.new(
+      name: "Half off", scope_kind: "lodge", scope_id: SecureRandom.uuid,
+      date_from: Date.new(2025, 6, 1), date_to: Date.new(2025, 1, 1),
+      effect_type: "percentage_off", effect_value: BigDecimal("50")
+    )
+
+    assert_not override.valid?
+    assert_includes override.errors[:date_to], "must be on or after date_from"
+  end
+end
+
+class BedAssignmentTest < ActiveSupport::TestCase
+  test "a bed cannot be assigned twice on the same night" do
+    bed = build_bed
+    booking = build_booking
+    BedAssignment.create!(booking: booking, bed: bed, night_date: Date.new(2025, 12, 1))
+
+    duplicate = BedAssignment.new(booking: build_booking, bed: bed, night_date: Date.new(2025, 12, 1))
+
+    assert_not duplicate.valid?
+  end
+
+  test "the same bed can be assigned on a different night" do
+    bed = build_bed
+    BedAssignment.create!(booking: build_booking, bed: bed, night_date: Date.new(2025, 12, 1))
+
+    other = BedAssignment.new(booking: build_booking, bed: bed, night_date: Date.new(2025, 12, 2))
+
+    assert other.valid?
+  end
+end
+
+class PaymentTest < ActiveSupport::TestCase
+  test "kind, status and processor must be known values" do
+    payment = Payment.new(
+      booking: build_booking, kind: "charge", status: "succeeded", processor: "stub",
+      amount: BigDecimal("100.00"), currency: "NZD"
+    )
+
+    assert payment.valid?
+
+    # Rails 8 enums reject an unknown value at assignment time rather than
+    # at validation time.
+    assert_raises ArgumentError do
+      payment.status = "wishful"
+    end
+  end
+
+  test "the enum mappings are the documented integers" do
+    assert_equal({ "charge" => 0, "refund" => 1, "partial_refund" => 2 }, Payment.kinds)
+    assert_equal(
+      { "pending" => 0, "succeeded" => 1, "failed" => 2,
+        "refunded" => 3, "partially_refunded" => 4 },
+      Payment.statuses
+    )
+    assert_equal({ "stub" => 0, "stripe" => 1 }, Payment.processors)
+  end
+
+  test "a charge is positive and a refund is negative" do
+    charge = Payment.create!(
+      booking: build_booking, kind: "charge", status: "succeeded", processor: "stub",
+      amount: BigDecimal("100.00"), currency: "NZD"
+    )
+    refund = Payment.create!(
+      booking: charge.booking, kind: "refund", status: "succeeded", processor: "stub",
+      amount: BigDecimal("-50.00"), currency: "NZD"
+    )
+
+    assert_equal BigDecimal("100.00"), charge.amount
+    assert_equal BigDecimal("-50.00"), refund.amount
+    assert_includes charge.booking.payments, refund
+  end
+end
+
+class LineItemTest < ActiveSupport::TestCase
+  test "kind must be a known kind" do
+    line_item = LineItem.new(
+      booking: build_booking, description: "Nope",
+      quantity: BigDecimal("1"), amount: BigDecimal("10.00")
+    )
+
+    # Rails 8 enums reject an unknown value at assignment time rather than
+    # at validation time.
+    assert_raises ArgumentError do
+      line_item.kind = "bribe"
+    end
+  end
+
+  test "a discount line contributes negatively" do
+    line_item = LineItem.create!(
+      booking: build_booking, kind: "discount", description: "Member discount 30%",
+      quantity: BigDecimal("1"), amount: BigDecimal("-54.00")
+    )
+
+    assert_equal BigDecimal("-54.00"), line_item.amount
+  end
+end
+
+class BookingCancellationTest < ActiveSupport::TestCase
+  test "a booking can only be cancelled once" do
+    booking = build_booking
+    booking.create_booking_cancellation!(
+      reason: "guest_requested", cancelled_by_kind: "self_service",
+      cancelled_at: Time.current
+    )
+
+    duplicate = BookingCancellation.new(
+      booking: booking, reason: "other", explanation: "Changed my mind",
+      cancelled_by_kind: "self_service", cancelled_at: Time.current
+    )
+
+    assert_not duplicate.valid?
+  end
+
+  test "the other reason requires an explanation" do
+    cancellation = BookingCancellation.new(
+      booking: build_booking, reason: "other",
+      cancelled_by_kind: "self_service", cancelled_at: Time.current
+    )
+
+    assert_not cancellation.valid?
+    assert_includes cancellation.errors[:explanation], "is required when the reason is other"
+  end
+
+  test "an admin cancellation requires the admin" do
+    cancellation = BookingCancellation.new(
+      booking: build_booking, reason: "admin_cancelled",
+      cancelled_by_kind: "admin", cancelled_at: Time.current
+    )
+
+    assert_not cancellation.valid?
+    assert_includes cancellation.errors[:cancelled_by_admin], "is required when cancelled by an admin"
+  end
+
+  test "a self service cancellation needs no admin" do
+    cancellation = BookingCancellation.new(
+      booking: build_booking, reason: "guest_requested",
+      cancelled_by_kind: "self_service", cancelled_at: Time.current
+    )
+
+    assert cancellation.valid?
+  end
+end
