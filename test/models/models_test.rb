@@ -79,7 +79,7 @@ class AdminUserTest < ActiveSupport::TestCase
   test "the password is hashed, never stored" do
     admin = build_admin_user(password: "a very long password")
 
-    assert_not_equal "a very long password", admin.password_hash
+    assert_not_equal "a very long password", admin.password_digest
     assert admin.authenticate("a very long password")
     assert_not admin.authenticate("wrong password")
   end

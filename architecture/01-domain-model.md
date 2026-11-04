@@ -1189,7 +1189,7 @@ Admin/staff account.
 | `id` | UUID | |
 | `email` | string (unique) | |
 | `name` | string | |
-| `password_hash` | string | argon2 or bcrypt |
+| `password_digest` | string | bcrypt digest |
 | `role` | enum | `super_admin` only in v1; field reserved for future role distinctions |
 | `active` | bool | |
 | `last_login_at` | datetime | |
@@ -2099,7 +2099,7 @@ deletion request. Option (a) is the strongest privacy position; option
 | Field | Table | Notes |
 |---|---|---|
 | `email`, `name` | AdminUser | |
-| `password_hash` | AdminUser | argon2 or bcrypt |
+| `password_digest` | AdminUser | bcrypt digest |
 | `last_login_at` | AdminUser | |
 
 Admin identity also appears throughout the audit trail via

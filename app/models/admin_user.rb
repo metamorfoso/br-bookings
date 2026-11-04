@@ -6,10 +6,8 @@ class AdminUser < ApplicationRecord
     super_admin: 0
   }, prefix: true
 
-  # `has_secure_password` derives the digest column from the attribute name
-  # (`<attribute>_digest`), but the domain names the column `password_hash`
-  # (domain §3.16). The alias below bridges the two, so the schema keeps the
-  # domain's name and no second column is needed.
+  # `has_secure_password` stores a bcrypt digest in `password_digest`,
+  # matching the Rails default (domain §3.16).
   has_secure_password :password
 
   has_many :approved_bookings, class_name: "Booking", foreign_key: :approved_by_admin_id,
@@ -21,15 +19,6 @@ class AdminUser < ApplicationRecord
   validates :name, presence: true
 
   before_validation :normalize_email
-
-  # The stored bcrypt hash lives in `password_hash` (domain §3.16).
-  def password_digest
-    password_hash
-  end
-
-  def password_digest=(value)
-    self.password_hash = value
-  end
 
   private
 
