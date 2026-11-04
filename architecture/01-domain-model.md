@@ -4,9 +4,11 @@
 §6.2) replaced the earlier bunk/mode-centric model.
 **Status:** Revised. The bed, target, and pricing-basis model is settled;
 see §11.12–§11.16 for the decisions and §11.17 for what remains open.
+Rooms have been removed from v1 (§3.4, §11.14); see §11.14 for what that
+gives up and how rooms could return.
 
 This document describes the domain model for a club bookings system serving
-several lodges with rooms containing bunk beds. It is stack-agnostic — only
+several lodges containing beds. It is stack-agnostic — only
 the entities, attributes, relationships, and behaviours are defined here.
 
 The model has been derived from:
@@ -66,32 +68,28 @@ These principles shape specific decisions throughout the model.
 
 6. **Beds are the unit of inventory; the target is the unit of pricing.**
    A booking always occupies one or more *beds* (sleeping units) for a
-   range of nights. "Booking a room" and "booking a lodge" are not separate
-   concepts — they are ways of *selecting* beds, and the selection is
-   recorded on the booking as its **target**. Availability is tracked
+   range of nights. "Booking some beds" and "booking a lodge" are not
+   separate concepts — they are ways of *selecting* beds, and the selection
+   is recorded on the booking as its **target**. Availability is tracked
    per bed per night; pricing is determined by the recorded target's
-   **price basis**. The two are deliberately separate: filling a room by
-   accident does not change the price. See §3.5, §3.6, §3.13, §4.5.
+   **price basis**. The two are deliberately separate: filling a lodge by
+   accident does not change the price. See §3.5, §3.6, §3.9, §4.5.
 
 ---
 
 ## 2. Entity overview
 
 ```
-Lodge ─< Room ─< Bed ─< BedAssignment >─ Booking
+Lodge ─< Bed ─< BedAssignment >─ Booking
 Lodge ─< LodgeAccommodationType >─ AccommodationType
-Room ─> AccommodationType
-Room ─< RoomClosure            (admin-blocked dates & per-night price overrides)
+Lodge ─< LodgeClosure            (admin-blocked dates; whole lodge or specific beds)
 
-Lodge ─< Policy   (may be booked as a whole)
-Room  ─< Policy   (may be booked as a whole; per-bed booking permitted?)
+Lodge ─< Policy   (may be booked as a whole; per-bed booking permitted?)
 
 Lodge ─< PricingTable (scope_kind: lodge)
-Room ─< PricingTable (scope_kind: room)
 AccommodationType ─< PricingTable (scope_kind: accommodation_type)
 
 Lodge ─< PricingOverride (scope_kind: lodge)
-Room ─< PricingOverride (scope_kind: room)
 AccommodationType ─< PricingOverride (scope_kind: accommodation_type)
 
 Lodge ─< CancellationPolicyRule (per-lodge overrides)
@@ -108,17 +106,16 @@ AdminUser (separate identity, password auth)
 Payment (stub processor; will be Stripe later)
 ```
 
-**The three target kinds.** A booking targets exactly one of:
+**The two target kinds.** A booking targets exactly one of:
 
 | Target kind | Selects | Price basis |
 |---|---|---|
-| `bed` | one or more beds (individually, or by count within a room) | `bed` |
-| `room` | every bed in one room | `room` |
-| `lodge` | every bed in every room of a lodge | `lodge` |
+| `bed` | a count of beds at a lodge | `bed` |
+| `lodge` | every bed at a lodge | `lodge` |
 
 Every target resolves to a **set of beds**. Occupancy is recorded against
 those beds; the target is recorded separately and is what determines the
-price. See §3.13 and §4.5.
+price. See §3.9 and §4.5.
 
 ---
 
@@ -140,11 +137,14 @@ A bookable property belonging to the club.
 | `created_at`, `updated_at` | datetime | |
 
 Relationships:
-- `Lodge has many Room`
+- `Lodge has many Bed`
 - `Lodge has many LodgeAccommodationType` (which types it offers)
+- `Lodge has many LodgeClosure` (blocked dates)
 - `Lodge has many PricingTable` (when scope_kind = lodge)
+- `Lodge has many PricingOverride` (when scope_kind = lodge)
 - `Lodge has many CancellationPolicyRule` (per-lodge overrides)
 - `Lodge has many MemberDiscount` (per-lodge tier overrides)
+- `Lodge has one Policy`
 
 ### 3.2 AccommodationType
 
@@ -174,58 +174,87 @@ Join table: which accommodation types each lodge offers.
 
 Composite unique index on `(lodge_id, accommodation_type_id)`.
 
-### 3.4 Room
+### 3.4 Room — removed from v1
 
-A bookable space within a lodge. Has beds.
+**Rooms are not part of the v1 domain model.** The earlier revision of this
+document modelled `Room` as a bookable space containing beds, with a
+`room` price basis and a deliberate price cliff (§11.14). That is gone.
 
-| Field | Type | Notes |
-|---|---|---|
-| `id` | UUID | |
-| `lodge_id` | FK → Lodge | |
-| `name` | string | "Room 1", "Main bunkroom", "Lake view" |
-| `description` | text | |
-| `photos` | array (refs to assets) | |
-| `accommodation_type_id` | FK → AccommodationType | each room belongs to one type |
-| `active` | bool | |
-| `created_at`, `updated_at` | datetime | |
+**Why.** The club operates self-serve on arrival: guests are allocated to
+rooms by whoever checks them in, and the booking does not name a room. The
+physical arrangement is an operational matter, not part of the booking
+contract. Selling "a room" as a unit would also mean promising the guest a
+specific room, which the club does not do.
 
-Relationships:
-- `Room belongs to Lodge`
-- `Room belongs to AccommodationType`
-- `Room has many Bed`
-- `Room has many RoomClosure`
-- `Room has one Policy` (polymorphic owner)
+**What replaced it.** A lodge holds a flat pool of beds. A booking selects
+a *count* of beds at a lodge; the system allocates which specific beds
+those are at booking time.
 
-**Capacity is derived, not stored.** There is no `capacity` column,
-because there are two different numbers and conflating them is a bug
-waiting to happen:
+**What was given up.**
 
-| Derived quantity | Meaning |
+| Lost | Consequence |
 |---|---|
-| `beds_total` | count of beds in the room — how many *bookable units* |
-| `people_capacity` | sum of bed capacities — how many *people* can be accommodated |
+| The `room` price basis | Price bases are `bed` and `lodge`. Per-room price differentiation is not expressible. |
+| The price cliff (§11.14) | A room rate no longer exists, so there is no room-rate-vs-bed-rate comparison. |
+| Whole-room booking | The middle granularity between "a bed" and "the whole lodge" is gone. |
+| Per-room availability view | Availability is a bed count per lodge-night, not a grid of rooms. |
+| `Policy` on a room | `Policy` is lodge-scoped only. |
 
-A room with four bunks and one double bed has `beds_total = 5` and
-`people_capacity = 6`. "The room is fully booked" is a statement about
-`beds_total` (every bed occupied), not about `people_capacity`. A double
-bed booked by one person is still an occupied bed.
+**Why this was worth it.** Retrospectively adding a target concept to a
+booking model means rethinking what `target_id` means, which price bases
+exist, what `Policy` decides, and what the availability rollup returns.
+Doing that later means doing it badly, on top of a working system. Doing
+it now, before the service layer exists, meant the service layer could be
+written against the simplified model from the start.
+
+**Rooms may come back.** If the club later wants to sell a specific room,
+or to let guests choose a particular bunk — which *is* located in a
+specific room — then `Room` returns, `bed.room_id` returns, and `room`
+joins the target kinds and price bases. The parts of the model that would
+need to change are:
+
+- `beds` gains `room_id` (and `lodge_id` becomes derivable rather than
+  stored)
+- `Booking.target_kind` gains `room`; `price_basis` gains `room`
+- `PricingTable.scope_kind` and `PricingOverride.scope_kind` gain `room`
+- `Policy.target_kind` gains `room`, and `allows_whole_target` /
+  `allows_bed_target` gain their room-level meaning
+- the `cells` blob gains a `room` key (§3.7)
+- `pricing_snapshot.target.room_ids` returns (§6.2)
+- allocation gains a room-scoped variant, and the specificity ordering
+  (§3.7) gains its `room` tier
+
+The polymorphic `scope_kind`/`scope_id` and `target_kind`/`target_id`
+pairs are deliberately kept in this shape so that adding `room` back is a
+data change rather than a schema change. The `room` value is simply not
+currently offered.
+
+**Bed `kind` is unaffected.** `Bed.kind` (§3.5) survives the removal of
+rooms. The mix of bed types at a lodge — doubles, bunks, sofas — is real
+and administratively interesting, even though *where* those beds are is not
+material to a booking for now. Per-kind pricing remains deferred (§11.17
+#3) and can be added via the `cells` blob with no schema change.
 
 ### 3.5 Bed
 
-A bookable sleeping unit within a room. This is the atomic unit of
+A bookable sleeping unit within a lodge. This is the atomic unit of
 inventory: **availability is tracked per bed per night.**
 
 | Field | Type | Notes |
 |---|---|---|
 | `id` | UUID | |
-| `room_id` | FK → Room | |
+| `lodge_id` | FK → Lodge | |
 | `kind` | string | bed type; default `'bunk'` — see below |
 | `label` | string | "Top", "Bottom", "Double bed" — display only |
 | `capacity` | int | people this bed sleeps; default 1; must be > 0 |
 | `active` | bool | |
 | `created_at`, `updated_at` | datetime | |
 
-Index on `(room_id, active)`.
+Index on `(lodge_id, active)`.
+
+**Beds belong directly to a lodge.** There is no `room_id` (§3.4). The
+beds at a lodge form one flat pool; a booking takes a count from that
+pool.
 
 #### `kind`
 
@@ -259,6 +288,11 @@ admin-editable kinds or per-kind pricing, `kind` can be promoted to a
 lookup table (`BedKind`) without changing the meaning of existing rows —
 but that is not required for v1.
 
+**`kind` survives the removal of rooms (§3.4).** The club has doubles
+"here and there"; that they happen to sit in different rooms is not
+material to how a booking is made. `kind` remains the classification of
+the bed and the input to any future per-kind pricing (§11.17 #3).
+
 #### `capacity` and `kind` are related but not redundant
 
 `capacity` is authoritative for occupancy; `kind` is for classification,
@@ -268,50 +302,78 @@ rather than derived from `kind`.
 
 #### Beds are interchangeable to the booker, identifiable in the data
 
-A member does not choose "Bed 4". They choose a count ("2 beds in Room
-3"), optionally filtered by kind ("1 double bed"), and the system
+A member does not choose "Bed 4". They choose a count ("3 beds at Lodge
+X"), optionally filtered by kind ("1 double bed"), and the system
 allocates which beds are used. But each bed has an identity in the data
 so that occupancy can be recorded and rolled up.
 
-That distinction is what makes the room and lodge rollups computable
-(§3.6) without the member ever seeing a bed list.
+That distinction is what makes the lodge rollup computable (§3.6) without
+the member ever seeing a bed list.
 
-### 3.6 RoomClosure
+#### Derived lodge capacity
 
-An **exception** row: a date (or range) an admin has closed off, or a
-per-night price override. Availability itself is *not* stored here — it
-is derived from `BedAssignment` (§3.11). This table holds only the
-things that are not bookings.
+As with the room's two derived numbers (§3.4, removed), the lodge has two
+derived quantities that must not be conflated:
+
+| Derived quantity | Meaning |
+|---|---|
+| `beds_total` | count of beds at the lodge — how many *bookable units* |
+| `people_capacity` | sum of bed capacities — how many *people* can be accommodated |
+
+A lodge with four bunks and one double bed has `beds_total = 5` and
+`people_capacity = 6`. "The lodge is fully booked" is a statement about
+`beds_total` (every bed occupied), not about `people_capacity`. A double
+bed booked by one person is still an occupied bed.
+
+### 3.6 LodgeClosure
+
+An **exception** row: a date an admin has closed off. Availability itself
+is *not* stored here — it is derived from `BedAssignment` (§3.10). This
+table holds only the things that are not bookings.
 
 | Field | Type | Notes |
 |---|---|---|
 | `id` | UUID | |
-| `room_id` | FK → Room | |
+| `lodge_id` | FK → Lodge | |
+| `bed_id` | FK → Bed, nullable | `null` = every bed at the lodge; otherwise just that bed |
 | `date` | date | single calendar night |
 | `reason` | enum | `admin_block` \| `maintenance` \| `closed_season` |
-| `custom_price_per_night` | decimal, nullable | overrides the PricingTable rate for this night |
 | `notes` | text, nullable | admin-only |
 | `created_at`, `updated_at` | datetime | |
 
-Composite unique index on `(room_id, date)`.
+Composite unique index on `(lodge_id, bed_id, date)`.
+
+**A closure is an availability fact, and nothing else.** It says "these
+beds are not sellable on this date". It does not carry a price, because a
+bed that cannot be bought has no price to override.
+
+Price specials — "these dates cost more", "half price this week" — are
+`PricingOverride` rows (§3.8), which already carry date ranges, priority,
+and three effect types. Splitting the two concerns means a closure never
+has to answer a question it is badly placed to answer.
+
+**A closure may cover the whole lodge or a subset of its beds.**
+`bed_id IS NULL` closes every bed at the lodge for that night. A row with
+a `bed_id` closes just that bed — which is how an admin closes a few beds
+for maintenance without taking the whole lodge out of service.
+
+The availability check for a bed on a night is therefore a single
+condition: *is there a closure for this date that covers this bed?* where
+"covers" means the closure's `bed_id` is null (whole lodge) or matches
+this bed.
 
 **Why the old `RoomAvailability` table was replaced.** It previously
 carried both booking occupancy (`status = pending` / `booked`) and admin
 exceptions (`status = blocked`). Two sources of truth for the same
-question — "is this room free?" — with a `pending` state whose purpose
-was to prevent double-booking. Under the bed model that problem
-disappears: occupancy is a `BedAssignment` row, and the unique constraint
-on `(bed_id, night_date)` makes double-booking structurally impossible.
-The `pending` hold is now simply a `BedAssignment` written at
-`pending_payment` time (see §4.4).
+question — "is this free?" — with a `pending` state whose purpose was to
+prevent double-booking. Under the bed model that problem disappears:
+occupancy is a `BedAssignment` row, and the unique constraint on
+`(bed_id, night_date)` makes double-booking structurally impossible. The
+`pending` hold is now simply a `BedAssignment` written at `pending_payment`
+time (see §4.4).
 
 What remains genuinely useful from the old table is the admin's ability
-to close a date or price a night differently. That is what `RoomClosure`
-keeps.
-
-**A closure applies to the whole room** — every bed in it. A closure
-therefore blocks any target that touches that room for that night: a
-bed booking in it, the room as a whole, or a lodge booking covering it.
+to close a date. That is what `LodgeClosure` keeps.
 
 #### Modelling approach: data rows, not a rules engine
 
@@ -327,16 +389,16 @@ that's the trigger to introduce a rules engine. Not in scope now.
 ### 3.6a Policy
 
 Admin-controlled rules about **what may be booked** and **at what
-price**. A `Policy` hangs off a `Room` or a `Lodge` and decides which
-*targets* that entity may be offered as.
+price**. A `Policy` hangs off a `Lodge` and decides which *targets* that
+lodge may be offered as.
 
 | Field | Type | Notes |
 |---|---|---|
 | `id` | UUID | |
-| `target_kind` | enum | `room` \| `lodge` |
-| `target_id` | FK (polymorphic) | the Room or Lodge this policy governs |
-| `allows_whole_target` | bool | may this entity be booked as a single unit? |
-| `allows_bed_target` | bool | may individual beds within it be booked? |
+| `target_kind` | enum | `lodge` (only `lodge` is currently offered; `room` may return — see §3.4) |
+| `target_id` | FK (polymorphic) | the Lodge this policy governs |
+| `allows_whole_target` | bool | may this lodge be booked as a single unit? |
+| `allows_bed_target` | bool | may individual beds at it be booked? |
 | `pricing_table_id` | FK → PricingTable, nullable | when set, authoritative for this policy's target kind |
 | `valid_from` | date | |
 | `valid_to` | date, nullable | null = open-ended |
@@ -346,58 +408,64 @@ price**. A `Policy` hangs off a `Room` or a `Lodge` and decides which
 
 Unique index on `(target_kind, target_id)`.
 
+**Why the pair is kept when only one kind is offered.** `target_kind` is
+currently always `lodge`. It is kept as a polymorphic pair for the same
+reason `PricingTable.scope_kind` and `PricingOverride.scope_kind` are:
+if rooms come back (§3.4), adding the room-level policy is a data
+change, not a schema change.
+
 #### What a Policy decides, and what it does not
 
 A `Policy` answers **two questions**:
 
-1. **Is this target offered?** `allows_whole_target` — "may this room
-   be booked as a whole?" `allows_bed_target` — "may individual beds in
-   it be booked?"
+1. **Is this target offered?** `allows_whole_target` — "may this lodge
+   be booked as a whole?" `allows_bed_target` — "may beds at it be
+   booked?"
 2. **At what price?** `pricing_table_id` when set; otherwise the
    scope-based resolver in §3.7 is used.
 
 A `Policy` does **not** answer **"is it free?"** That is availability,
-and it is derived from `BedAssignment` (§3.11). The two are separate
-concerns and the separation is load-bearing:
+and it is derived from `BedAssignment` (§3.10) and `LodgeClosure`
+(§3.6). The two are separate concerns and the separation is load-bearing:
 
 | Concern | Owner |
 |---|---|
 | Which targets are offered | `Policy` |
 | What each costs | `Policy` → `PricingTable` (or scope-based resolver) |
-| Whether a target is free for a date range | `BedAssignment` |
-| How much of a room is taken | derived rollup |
+| Whether a target is free for a date range | `BedAssignment` + `LodgeClosure` |
+| How much of a lodge is taken | derived rollup |
 
-#### The consequence: filling a room does not change the price
+#### The consequence: filling a lodge does not change the price
 
 This is the reason `Policy` exists as a separate concept. If the price
 basis were derived from the arithmetic — "this booking happens to
-occupy every bed in the room, therefore charge the room rate" — then a
-member who happened to book six of six beds would be charged a
-different amount from one who booked five, with no admin decision
+occupy every bed at the lodge, therefore charge the lodge rate" — then a
+member who happened to book twenty of twenty beds would be charged a
+different amount from one who booked nineteen, with no admin decision
 involved and no way for the member to predict it.
 
 Under the `Policy` model the price basis is **the target the member
 selected**, recorded on the booking at creation time and frozen there.
-Booking "2 beds in Room 3" is priced per bed even if a later booking
-completes the room. Booking "Room 3 (whole)" is priced at the room rate
-because that is the target that was selected.
+Booking "3 beds" is priced per bed even if a later booking fills the
+lodge. Booking "the whole lodge" is priced at the lodge rate because
+that is the target that was selected.
 
-A room may be configured either way:
+A lodge may be configured either way:
 
 | `allows_whole_target` | `allows_bed_target` | Effect |
 |---|---|---|
-| false | true | Sold per bed only. Filling it costs N × bed rate. |
+| false | true | Sold per bed only. |
 | true | true | Either is offered; the two carry different prices. |
 | true | false | Sold only as a unit; individual bed bookings refused. |
 
 The admin UI must show both options side by side with their prices
 where both are offered, so a member can see the saving from taking the
-whole room rather than comparing themselves to a cheaper neighbour.
+whole lodge rather than comparing themselves to a cheaper neighbour.
 
 #### `pricing_table_id` is optional
 
 When set, the policy points at a specific `PricingTable` and that table
-is authoritative for the target kind — useful when whole-room and
+is authoritative for the target kind — useful when whole-lodge and
 per-bed pricing live in different tables. When null, the resolver falls
 back to the scope-based lookup in §3.7, which finds the most specific
 active table for the scope and date range.
@@ -408,25 +476,25 @@ resolver should raise rather than silently price at zero.
 
 #### Bed-kind policies
 
-`Policy` attaches to `Room` and `Lodge` only. Individual beds do not
-carry a policy: per-bed pricing for a bed inside a room is that room's
-per-bed rate, and a bed's `kind` affects pricing only if the club later
-introduces per-kind rates (§3.7).
+`Policy` attaches to `Lodge` only. Individual beds do not carry a
+policy: per-bed pricing is the lodge's per-bed rate, and a bed's `kind`
+affects pricing only if the club later introduces per-kind rates (§3.7).
+
 ### 3.7 PricingTable
 
 Base price table. Defines what a booking costs *before* any member tier
 discount and any specials/overrides.
 
 The model is intentionally simple: a `PricingTable` row is a named price
-list scoped to a specific bookable target (a room, a lodge, or an
-accommodation type), valid for a date range, with rates stored as a
-jsonb `cells` structure keyed by **price basis** and night type.
+list scoped to a specific bookable target (a lodge, or an accommodation
+type), valid for a date range, with rates stored as a jsonb `cells`
+structure keyed by **price basis** and night type.
 
 | Field | Type | Notes |
 |---|---|---|
 | `id` | UUID | |
-| `name` | string | "Lodge X — Summer 2025", "Room 3 (premium) — all year" |
-| `scope_kind` | enum | `room` \| `lodge` \| `accommodation_type` |
+| `name` | string | "Lodge X — Summer 2025" |
+| `scope_kind` | enum | `lodge` \| `accommodation_type` (`room` may return — see §3.4) |
 | `scope_id` | FK (polymorphic by `scope_kind`) | the entity this table prices |
 | `valid_from` | date | |
 | `valid_to` | date, nullable | null = open-ended |
@@ -437,14 +505,13 @@ jsonb `cells` structure keyed by **price basis** and night type.
 
 **`scope_kind` and the price basis are orthogonal axes.**
 
-- `scope_kind` says *which entity* the table prices — a room, a lodge,
-  or an accommodation type.
-- The `cells` key says *at what granularity* the rate applies — per
-  bed, per whole room, or per whole lodge.
+- `scope_kind` says *which entity* the table prices — a lodge or an
+  accommodation type.
+- The `cells` key says *at what granularity* the rate applies — per bed
+  or per whole lodge.
 
-A room-scoped table can carry all three bases; a lodge-scoped table can
-too. The specificity ordering (§ below) picks the table; the basis picks
-the cell within it.
+A lodge-scoped table can carry both bases. The specificity ordering
+(§ below) picks the table; the basis picks the cell within it.
 
 #### `cells` structure
 
@@ -454,10 +521,6 @@ the cell within it.
     "weekday": 70.00,
     "saturday": 80.00
   },
-  "room": {
-    "weekday": 140.00,
-    "saturday": 160.00
-  },
   "lodge": {
     "weekday": 600.00,
     "saturday": 700.00
@@ -465,16 +528,15 @@ the cell within it.
 }
 ```
 
-The three keys correspond exactly to the three **price bases** (§3.13):
+The two keys correspond exactly to the two **price bases** (§3.9):
 
 | Key | Applies when the booking's target is… |
 |---|---|
-| `bed` | one or more individual beds |
-| `room` | a whole room (every bed in it) |
-| `lodge` | a whole lodge (every bed in every room) |
+| `bed` | a count of beds |
+| `lodge` | the whole lodge (every bed at it) |
 
-A basis with no entry in `cells` is *not priceable*. Combined with §3.6a,
-a missing cell means the admin has not configured that rate — the
+A basis with no entry in `cells` is *not priceable*. Combined with
+§3.6a, a missing cell means the admin has not configured that rate — the
 booking flow does not offer the target.
 
 `night_type` is currently `weekday` (Sun–Fri) or `saturday`. If the
@@ -486,21 +548,38 @@ regardless of night count is a different *pricing axis* (per-stay rather
 than per-night), not a different basis, and it multiplies the
 combinatorics. It is deferred; see §11.17.
 
-**There is no `partial_room` or `partial_lodge` basis.** A selection
-that covers some but not all beds of a room is priced per bed. A
-selection that covers some but not all rooms of a lodge is the sum of
-those rooms' contributions. Only a *complete* room or lodge is a
+**There is no `partial_lodge` basis.** A selection that covers some but
+not all beds of a lodge is priced per bed. Only a *complete* lodge is a
 distinct basis.
+
+**The `room` basis is gone** (§3.4). A lodge's beds form one pool, and
+the guest is not told which beds they get, so there is no room to sell.
+
+#### Per-kind rates may be added later without a schema change
+
+The `cells` blob can carry a `bed_by_type` section for per-kind pricing
+(§11.17 #3):
+
+```json
+{
+  "bed": { "weekday": 70.00, "saturday": 80.00 },
+  "bed_by_type": {
+    "double": { "weekday": 120.00, "saturday": 140.00 }
+  }
+}
+```
+
+`Bed.kind` already exists (§3.5), so this needs no schema change — only
+a resolver change and an admin form change. Not in scope for v1.
 
 #### Lookup at booking time
 
-The lookup is driven by the booking's **price basis** (§3.13) and its
+The lookup is driven by the booking's **price basis** (§3.9) and its
 **scope**, which depend on the target:
 
 | Basis | Scope candidates, most specific first |
 |---|---|
-| `bed` | the room the bed is in → its lodge → the accommodation type |
-| `room` | the room → its lodge → the accommodation type |
+| `bed` | the lodge → the accommodation type |
 | `lodge` | the lodge → the accommodation type |
 
 ```
@@ -509,13 +588,11 @@ WHERE active = true
   AND valid_from <= :booking_date
   AND (valid_to IS NULL OR valid_to >= :booking_date)
   AND (
-    (scope_kind = 'room'              AND scope_id = :room_id) OR
     (scope_kind = 'lodge'             AND scope_id = :lodge_id) OR
     (scope_kind = 'accommodation_type' AND scope_id = :accom_type_id)
   )
 ORDER BY
   CASE scope_kind
-    WHEN 'room'              THEN 3
     WHEN 'lodge'             THEN 2
     WHEN 'accommodation_type' THEN 1
   END DESC,
@@ -523,10 +600,13 @@ ORDER BY
 LIMIT 1
 ```
 
-**Specificity wins.** A room-scoped table overrides a lodge-scoped table
-overrides an accommodation-type-scoped table. This lets premium rooms
-("Room 3 has a lake view, +$10") be priced differently from other rooms
-in the same lodge without changing the lodge's overall pricing.
+**Specificity wins.** A lodge-scoped table overrides an
+accommodation-type-scoped table. This lets a particular lodge be priced
+differently from the club's default without changing the default.
+
+**The `room` tier returns with rooms.** The `CASE` expression is written
+out longhand because it cannot reference an aliased column. When rooms
+come back (§3.4), the expression gains a `'room' THEN 3` branch.
 
 The selected table must contain a cell for the booking's basis. If it
 does not, the resolver falls through to the next most specific candidate
@@ -547,13 +627,13 @@ for each night:
   rate = cells[basis][night_type]
 ```
 
-A `RoomClosure.custom_price_per_night` on that room and date replaces
-the computed rate for that night, before discounts and overrides.
+Price specials for a given night or range of nights come from
+`PricingOverride` (§3.8), applied after the base rate is selected.
 
 #### Why a `cells` blob and not separate rows per (basis, night_type)?
 
 - **One row per pricing scenario.** An admin setting "summer rates"
-  creates one row, not 6 rows. Editing a single rate touches one
+  creates one row, not 4 rows. Editing a single rate touches one
   field, not multiple rows. Reasoning is simpler.
 - **Basis flexibility.** New price bases can be supported without
   schema changes — just add a new key to `cells`.
@@ -564,24 +644,6 @@ The trade-off: querying "which tables have a Saturday rate over $100?"
 is harder (requires jsonb path expressions) than it would be with
 separate columns. This is acceptable because admin reports don't need
 this kind of cross-cutting query.
-
-#### The room rate is the price of the room, not a discount on its beds
-
-A `room` cell of 140.00 against a `bed` cell of 70.00 in a six-bed room
-means the whole room costs 140.00 per night — **not** 6 × 70.00 = 420.00.
-
-This produces a deliberate price cliff: five beds at 70.00 (350.00) may
-cost more than the whole room at 140.00. That is the point of a room
-rate — the club is selling the space, not the beds. The admin UI should
-warn when a room rate is set below `beds_total × bed rate` so the
-consequence is visible at configuration time.
-
-The room rate is the *price* of the room, not a floor. There is no
-`max()` against the per-bed sum: if the admin configures a room rate
-below the per-bed sum, the room rate stands and the cliff is
-intentional.
-
----
 
 ### 3.8 PricingOverride
 
@@ -600,13 +662,13 @@ covers the common admin scenarios without requiring rule composition.
 | `id` | UUID | |
 | `name` | string | admin-facing label, e.g. "Labour Weekend 2025 — 50% off" |
 | `description` | text | plain-language explanation shown to bookers when the override applies, e.g. "50% off all stays at Lodge X over Labour Weekend." **Authored by the admin** who creates the override; free text, no templating. |
-| `scope_kind` | enum | `lodge` \| `room` \| `accommodation_type` |
+| `scope_kind` | enum | `lodge` \| `accommodation_type` (`room` may return — see §3.4) |
 | `scope_id` | FK (polymorphic by `scope_kind`) | the bookable target this override applies to |
 | `date_from` | date | inclusive |
 | `date_to` | date | inclusive |
 | `effect_type` | enum | `percentage_off` \| `fixed_price` \| `free` |
 | `effect_value` | decimal, nullable | percentage (0–100) for `percentage_off`; price amount for `fixed_price`; null for `free` |
-| `applies_to_price_bases` | jsonb array, nullable | list of price bases (`"bed"`, `"room"`, `"lodge"`); null = applies to all |
+| `applies_to_price_bases` | jsonb array, nullable | list of price bases (`"bed"`, `"lodge"`); null = applies to all |
 | `applies_to_member_tiers` | jsonb array, nullable | list of tier codes (`"RM30"`, `"RM40"`, ...); null = applies to all (members and non-members) |
 | `priority` | int | higher wins when multiple overrides match; default 0 |
 | `active` | bool | |
@@ -615,7 +677,7 @@ covers the common admin scenarios without requiring rule composition.
 | `created_by_admin_id` | FK → AdminUser | |
 
 **`applies_to_price_bases`** lets an override target a price basis — for
-example "50% off when a whole room is taken" applies to the `room` basis
+example "50% off when the whole lodge is taken" applies to the `lodge` basis
 only. `null` means the override applies regardless of basis.
 
 #### Lookup at booking time
@@ -630,7 +692,6 @@ WHERE active = true
   AND date_to >= :booking_start_date
   AND (
     (scope_kind = 'lodge'              AND scope_id = :lodge_id) OR
-    (scope_kind = 'room'               AND scope_id = :room_id) OR
     (scope_kind = 'accommodation_type' AND scope_id = :accom_type_id)
   )
   AND (
@@ -697,11 +758,10 @@ The central record. Captures everything about a reservation.
 | `id` | UUID | |
 | `confirmation_token_hash` | string (unique, indexed) | hashed; raw token emailed |
 | `confirmation_token_rotated_at` | datetime, nullable | when the token was last rotated (re-sent); null = original token still active |
-| `target_kind` | enum | `bed` \| `room` \| `lodge` — what the booking selects |
-| `target_id` | FK (polymorphic by `target_kind`) | the Bed, Room, or Lodge selected |
-| `price_basis` | enum | `bed` \| `room` \| `lodge` — how it is priced; see §4.5 |
+| `target_kind` | enum | `bed` \| `lodge` — what the booking selects (`room` may return — see §3.4) |
+| `target_id` | FK (polymorphic by `target_kind`) | the Lodge selected |
+| `price_basis` | enum | `bed` \| `lodge` — how it is priced; see §4.5 |
 | `accommodation_type_id` | FK → AccommodationType, nullable | nullable if not applicable |
-| `room_id` | FK → Room, nullable | **derived** from the beds assigned; denormalised for admin filtering |
 | `lodge_id` | FK → Lodge, nullable | **derived** from the beds assigned; denormalised for admin filtering |
 | `bed_count` | int | **derived** — count of beds assigned |
 | `requires_admin_approval` | bool | derived from the target kind and policy; admin can override |
@@ -735,24 +795,39 @@ The central record. Captures everything about a reservation.
 
 `target_kind` + `target_id` record **what was selected** — the unit the
 member chose to book. `price_basis` records **how it is priced**, which
-for a whole-room or whole-lodge target differs from the sum of the
-underlying bed rates (§3.7).
+for a whole-lodge target differs from the sum of the underlying bed rates
+(§3.7).
 
 The two are recorded separately and **frozen at booking time**. A later
-change to the club's rates, to the room's policy, or to the room's bed
+change to the club's rates, to the lodge's policy, or to the lodge's bed
 composition does not re-price an existing booking.
 
-`target_kind` and `price_basis` usually agree — a `room` target is
-priced on the `room` basis — but they are stored separately because the
+`target_kind` and `price_basis` usually agree — a `lodge` target is
+priced on the `lodge` basis — but they are stored separately because the
 pricing basis is what the rate lookup and the overrides key off, and
-keeping them distinct lets a future policy express "this room is sold
+keeping them distinct lets a future policy express "this lodge is sold
 as a unit but priced per bed" without a schema change.
+
+#### The `bed` target is a count, not a selection
+
+A `bed` target does not name particular beds. It means **"this many beds
+at this lodge"**, and the system allocates which beds those are at
+booking time (§4.5).
+
+This is the consequence of removing rooms (§3.4). The guest does not
+choose "Bed 4" and does not choose a room; they choose a count, and the
+club allocates the physical beds on arrival.
+
+The count is not stored as a separate request field. `bed_count` already
+exists as the count of beds *assigned*, and it serves as the request:
+the guest asks for 3 beds, 3 beds are allocated, and `bed_count` is 3.
+Because allocation is deterministic and runs before the booking is
+written, the request and the result are the same number.
 
 #### Derived location fields
 
-`room_id`, `lodge_id`, and `bed_count` are **derived** from the beds
-assigned to the booking (§3.11). They are stored as denormalised
-columns because:
+`lodge_id` and `bed_count` are **derived** from the beds assigned to the
+booking (§3.10). They are stored as denormalised columns because:
 
 - the admin booking list filters and groups by them, and a join per row
   render would be wasteful;
@@ -761,17 +836,15 @@ columns because:
 They are written once, when the beds are assigned, and never change
 afterwards. **The beds assigned to a booking are themselves frozen** —
 if a bed is later deactivated, the booking still holds it and still
-reports the same `room_id`.
+reports the same `bed_count`.
 
-A `bed` target whose beds span two rooms (two beds in different rooms)
-yields a single `room_id` only if all its beds share a room; otherwise
-`room_id` is null and `lodge_id` is set. The `BedAssignment` rows are
-always the authority.
+`room_id` is gone with rooms (§3.4). Every booking now has exactly one
+location: the lodge. The `BedAssignment` rows are always the authority.
 
 **Indexes:** `contact_email` is indexed but **not unique** — one person
 may hold multiple bookings. `confirmation_token_hash` is unique and
 indexed. `status` and `start_date` are indexed for the admin booking list.
-`room_id` and `lodge_id` are indexed for the admin filters.
+`lodge_id` is indexed for the admin filters.
 
 Non-uniqueness of `contact_email` is intentional, not an oversight.
 Several bookings under one address is normal (a member booking for
@@ -781,21 +854,14 @@ for the booking system's purposes, so the system does not pretend to
 tell them apart. Admin-facing search by email returns everything
 associated with that address.
 
-Relationships:
-- `Booking belongs_to AccommodationType` (nullable)
-- `Booking belongs_to Room` (nullable, denormalised)
-- `Booking belongs_to Lodge` (nullable, denormalised)
-- `Booking has many LineItem`
-- `Booking has many BookingEvent`
-- `Booking has one BookingCancellation`
-- `Booking has many BedAssignment`
-- `Booking has many Payment`
+#### Token rotation (re-sendable links)
 
-**Confirmation token:** Generated at booking creation via cryptographically
-secure source (~32 URL-safe chars). Stored as SHA-256 hash. Raw token
-emailed once. URL: `/bookings/{token}`. The same URL grants access to
-view and cancel.
+The link must be re-sendable — a member who lost the email needs a way
+back in. Rotation is the mechanism:
 
+1. Generate a fresh random token.
+2. Overwrite `confirmation_token_hash` with the new token's hash.
+3. Set `confirmation_token_rotated_at` to now.
 #### Token rotation (re-sendable links)
 
 The link must be re-sendable — a member who lost the email needs a way
@@ -857,7 +923,7 @@ deliberately the finest granularity:
   Thu–Sun) is representable and queryable.
 
 The cost is row count. At the club's scale (a few lodges, dozens of
-rooms, dozens of bookings per week) this is negligible.
+beds each, dozens of bookings per week) this is negligible.
 
 The alternative — one row per bed with a date range, plus a Postgres
 `EXCLUDE USING gist (bed_id WITH =, daterange(...) WITH &&)` constraint —
@@ -868,16 +934,24 @@ reasonable future optimisation; it is not the v1 choice.
 #### Assignment is frozen at booking time
 
 The rows written for a booking are **never reassigned**. If a bed is
-later deactivated, moved to another room, or a new bed is added to a
-room, existing bookings are unaffected: they still hold the beds they
-were given, and `Booking.room_id` / `lodge_id` / `bed_count` still
-report what they reported at booking time.
+later deactivated, or a new bed is added to a lodge, existing bookings
+are unaffected: they still hold the beds they were given, and
+`Booking.lodge_id` / `bed_count` still report what they reported at
+booking time.
 
-This is what makes the room and lodge rollups (§4.6) stable over time,
-and it is why "is this room fully booked" is computed against the
-beds **assigned**, compared with the beds **active at the time of
+This is what makes the lodge rollup (§4.6) stable over time, and it is
+why "is this lodge fully booked" is computed against the beds
+**assigned**, compared with the beds **active at the time of
 inquiry** — with the frozen snapshot in `pricing_snapshot` recording the
 basis that was actually charged.
+
+**The assignment is a planning record, not a physical guarantee.** It
+records what the system allocated at booking time so that availability
+can be computed and so that the club has a plan for who is expected
+where. It does not bind the club to a particular bed. Guests are
+allocated to beds and rooms on arrival by whoever checks them in
+(§3.4), and the physical arrangement may differ from the plan without
+invalidating the booking or its pricing.
 
 #### The `pending` hold
 
@@ -939,13 +1013,13 @@ Itemised bill line.
 |---|---|---|
 | `id` | UUID | |
 | `booking_id` | FK → Booking | |
-| `description` | string | "Sat night × Bed", "Room 3 (whole) × 2 nights", "Member discount 30%" |
-| `quantity` | decimal | nights, beds, or rooms — depends on the line's `kind` |
+| `description` | string | "Sat night × Bed", "Whole lodge × 2 nights", "Member discount 30%" |
+| `quantity` | decimal | nights or beds — depends on the line's `kind` |
 | `unit_price` | decimal | effective price after tier discount |
 | `base_price` | decimal, nullable | pre-discount price (null for non-accommodation items) |
 | `discount_amount` | decimal, nullable | per-line discount |
 | `amount` | decimal (signed) | positive for charges, negative for discounts |
-| `kind` | enum | `bed_charge` \| `room_charge` \| `lodge_charge` \| `discount` \| `fee` \| `extra` \| `refund` |
+| `kind` | enum | `bed_charge` \| `lodge_charge` \| `discount` \| `fee` \| `extra` \| `refund` |
 | `display_order` | int | for presentation |
 
 Sum of `amount` should equal `Booking.total` (with `discount` lines
@@ -956,7 +1030,6 @@ The accommodation lines reflect the booking's **price basis** (§3.9):
 | Basis | Line shape |
 |---|---|
 | `bed` | one line per bed per night, or one line per night with `quantity = bed_count` |
-| `room` | one line per night with `quantity = 1` at the room rate |
 | `lodge` | one line per night with `quantity = 1` at the lodge rate |
 
 The line description is generated from the snapshot, not from the live
@@ -1277,7 +1350,7 @@ States:
 - `cancelled` — booking cancelled (with `BookingCancellation` record)
 - `abandoned` — left in `pending_payment` too long, auto-finalised
 
-### 4.2 Whole-room and whole-lodge bookings (admin approval)
+### 4.2 Whole-lodge bookings (admin approval)
 
 ```
                               admin_declined
@@ -1314,6 +1387,9 @@ Because the hold is the same row type as a confirmed booking, there is
 no separate "pending" state to keep in sync — the old
 `RoomAvailability.status = pending` problem disappears.
 
+**Whole-room bookings are gone** (§3.4), so `pending_admin_approval` is
+reachable only from a whole-lodge target.
+
 **The hold window.** `Booking.pending_expires_at` records when the hold
 lapses. `AbandonPendingPaymentJob` runs hourly and transitions any
 booking in `pending_payment` past `pending_expires_at` to `abandoned`,
@@ -1347,18 +1423,22 @@ concrete target with a price. The options offered are governed by
 `Policy` (§3.6a):
 
 ```
-Lodge X — Room 3 (4 beds)
+Lodge X (24 beds)
   ○ 1 bed                      $70/night
   ○ 2 beds                    $140/night
   ○ 3 beds                    $210/night
-  ○ Room 3 (whole)            $140/night    ← only if allows_whole_target
-  ○ 1 double bed              $—/night      ← only if the room has one, and the
-                                                rate is configured
+  ○ 4 beds                    $280/night
+  ○ Whole lodge               $600/night    ← only if allows_whole_target
+  ○ 1 double bed              $—/night      ← only if the lodge has one, and
+                                                the rate is configured
 ```
 
 A `bed`-kind target with a count is **not** a set of pre-chosen beds —
-it is a request for *N* beds in a room, and the system allocates which
+it is a request for *N* beds at a lodge, and the system allocates which
 ones (§4.6).
+
+The guest is not told which beds, or which rooms those beds are in. The
+allocation is a plan for the club, not a promise to the guest (§3.10).
 
 #### Target resolution
 
@@ -1366,13 +1446,11 @@ Every target resolves to a set of beds:
 
 | Target kind | Resolves to |
 |---|---|
-| `bed` (count + room) | `N` beds in that room, chosen by the allocation rule |
-| `bed` (specific bed) | that one bed |
-| `room` | every active bed in that room |
-| `lodge` | every active bed in every active room of that lodge |
+| `bed` (count) | `N` beds at the lodge, chosen by the allocation rule |
+| `lodge` | every active bed at that lodge |
 
 The resolution happens **at booking time** and the resulting beds are
-frozen (§3.10). A room that gains a bed tomorrow does not retroactively
+frozen (§3.10). A lodge that gains a bed tomorrow does not retroactively
 change today's booking.
 
 #### Price basis
@@ -1383,14 +1461,13 @@ of what the selection happens to cover:
 | Target selected | Price basis |
 |---|---|
 | "1 bed", "2 beds", "3 beds" | `bed` |
-| "Room 3 (whole)" | `room` |
 | "Whole lodge" | `lodge` |
 
-**This is the answer to "what if a member books exactly the number of
-beds in a room?"** They are charged per bed, because that is the target
-they selected. The room rate applies only when the room itself is
-selected as the target — which is an admin-controlled decision (§3.6a),
-not an arithmetic accident.
+**This is the answer to "what if a member books most of the beds at a
+lodge?"** They are charged per bed, because that is the target they
+selected. The lodge rate applies only when the lodge itself is selected
+as the target — which is an admin-controlled decision (§3.6a), not an
+arithmetic accident.
 
 The basis is stored on the booking (§3.9) and drives the rate lookup
 (§3.7) and override matching (§3.8).
@@ -1401,8 +1478,8 @@ A target is bookable for a date range when:
 
 1. the `Policy` for the target permits it (§3.6a);
 2. every bed it resolves to is free for **every** night in the range —
-   no `BedAssignment` row exists for that bed and date, and the room
-   has no `RoomClosure` for that date;
+   no `BedAssignment` row exists for that bed and date, and no
+   `LodgeClosure` covers that bed on that date;
 3. the party's size fits the resolved beds' capacity.
 
 The check is performed under a lock, and the assignment rows are
@@ -1410,10 +1487,34 @@ written in the same transaction. The unique constraint on
 `(bed_id, night_date)` is the backstop if two requests somehow reach
 the write concurrently.
 
+#### The lock is taken on the lodge
+
+Because the guest does not name a room, the room is not known until the
+allocation has run — so the room cannot be the lock key. The lodge is
+known from the start, and it is the scope of the decision: allocating
+three beds at a lodge affects what is left for everyone else at that
+lodge.
+
+```ruby
+with_advisory_lock("lodge:#{lodge.id}") do
+  # find candidate beds, allocate, write the assignment rows
+end
+```
+
+One lock per lodge. A request for beds at a different lodge proceeds
+concurrently; requests for the same lodge queue.
+
+**The lock serialises; the check produces the error.** A second request
+waits for the lock, then re-runs the availability check, and *that* check
+fails — producing a domain error the caller can explain ("those beds were
+just taken"), rather than a unique-constraint violation naming a database
+index. The unique index remains the correctness guarantee; the lock is
+what keeps the failure clean.
+
 ### 4.6 Bed allocation
 
-When a member asks for *N* beds in a room (rather than a whole room),
-the system chooses which beds. Members do not pick individual beds.
+When a member asks for *N* beds at a lodge, the system chooses which
+beds. Members do not pick individual beds.
 
 #### The rule
 
@@ -1421,7 +1522,7 @@ Sort the candidate beds by **capacity ascending**, then take them in
 order until the accumulated capacity is at least the party size.
 
 ```
-Room 3: 4 × bunk (capacity 1), 1 × double (capacity 2)
+Lodge X: 4 × bunk (capacity 1), 1 × double (capacity 2)
 Party of 2 → bunk, bunk                     (2 beds, capacity 2)
 Party of 3 → bunk, bunk, bunk               (3 beds, capacity 3)
 Party of 5 → bunk, bunk, bunk, bunk, double (5 beds, capacity 6)
@@ -1461,25 +1562,28 @@ bed. A double bed taken by one person is under-occupied, not
 partially booked. This keeps occupancy in one unit — beds — and keeps
 availability a single indexed lookup (§3.10).
 
-#### Room and lodge rollups
+#### Lodge rollups
 
-With the beds assigned, the room and lodge states are derived:
+With the beds assigned, the lodge state is derived:
 
 ```
-room.beds_taken      = count of beds in the room assigned on that night
-room.is_fully_booked = beds_taken == beds_active_in_room
-lodge.is_fully_booked = every active room in the lodge is fully booked
+lodge.beds_taken      = count of beds at the lodge assigned on that night
+lodge.is_fully_booked = beds_taken == beds_active_at_lodge
 ```
 
-**"Fully booked" is measured in beds, not people.** A room with four
+**"Fully booked" is measured in beds, not people.** A lodge with four
 bunks and one double bed is fully booked when all five beds are
 occupied, even if only five of the six people it can hold are present.
 
 The rollup compares beds *assigned* against beds *active at the time of
 inquiry*. A bed deactivated after a booking was made still counts as
-assigned to that booking (§3.10), so a room can show as fully booked
+assigned to that booking (§3.10), so a lodge can show as fully booked
 while containing a bed that is no longer offered. That is correct: the
 bed is still occupied.
+
+**A closed bed is not available.** Beds covered by a `LodgeClosure`
+(§3.6) for that night are excluded from the available count — a bed that
+is out for maintenance is not a bed the lodge can sell.
 
 #### The `Policy` gate
 
@@ -1620,7 +1724,7 @@ admin_login (admin-side), system_cleanup
 
 `target_changed` and `price_basis_changed` cover an admin moving a
 booking between targets — for example re-scoping a bed booking to a
-whole-room booking. Both are business facts about the booking and are
+whole-lodge booking. Both are business facts about the booking and are
 recorded in the diff (§10.2).
 
 `beds_released` records the release of held beds when a booking is
@@ -1666,23 +1770,23 @@ basis applied, which `MemberDiscount` tier applied, which
 {
   "computed_at": "2025-11-15T10:30:00Z",
   "target": {
-    "kind": "room",
+    "kind": "bed",
     "id": "uuid",
-    "label": "Room 3 (whole)",
+    "label": "3 beds at Lodge X",
     "lodge_id": "uuid",
-    "room_ids": ["uuid"]
+    "bed_ids": ["uuid", "uuid", "uuid"]
   },
-  "price_basis": "room",
-  "beds_occupied": 5,
+  "price_basis": "bed",
+  "beds_occupied": 3,
   "party_size": 2,
-  "bed_capacities": [1, 1, 1, 1, 2],
+  "bed_capacities": [1, 1, 1],
   "accommodation_type": "self_catered",
   "flat_rate_override_applied": false,
   "base_pricing": {
     "table_id": "uuid",
     "table_name": "Lodge X — Summer 2025",
     "scope_kind": "lodge",
-    "matched_cell": "room.saturday",
+    "matched_cell": "bed.saturday",
     "policy_id": "uuid",
     "policy_pricing_table_id": null
   },
@@ -1709,30 +1813,30 @@ basis applied, which `MemberDiscount` tier applied, which
     {
       "date": "2025-11-15",
       "night_type": "saturday",
-      "beds": 5,
-      "base_price": "160.00",
-      "base_price_basis": "room_rate",
+      "beds": 3,
+      "base_price": "240.00",
+      "base_price_basis": "bed_rate",
       "member_discount_pct": 30,
-      "member_discount_amount": "48.00",
+      "member_discount_amount": "72.00",
       "override_discount_amount": "28.00",
-      "final_price": "84.00"
+      "final_price": "140.00"
     },
     {
       "date": "2025-11-16",
       "night_type": "weekday",
-      "beds": 5,
-      "base_price": "140.00",
-      "base_price_basis": "room_rate",
+      "beds": 3,
+      "base_price": "210.00",
+      "base_price_basis": "bed_rate",
       "member_discount_pct": 30,
-      "member_discount_amount": "42.00",
+      "member_discount_amount": "63.00",
       "override_discount_amount": "0.00",
-      "final_price": "98.00"
+      "final_price": "147.00"
     }
   ],
-  "subtotal": "300.00",
-  "member_discount_total": "90.00",
+  "subtotal": "450.00",
+  "member_discount_total": "135.00",
   "override_discount_total": "28.00",
-  "total": "182.00",
+  "total": "287.00",
   "currency": "NZD",
   "flat_rate_override_amount": null
 }
@@ -1745,8 +1849,8 @@ basis applied, which `MemberDiscount` tier applied, which
 | `target` | What was actually selected. Answers "what did the member book?" without re-deriving it from the beds. |
 | `price_basis` | The basis the rate lookup used. **The single most important field** — without it, the base price is unexplainable six months later. |
 | `beds_occupied` | How many beds the booking took. |
-| `bed_capacities` | The capacity of each allocated bed, in allocation order. Records *why* a party of 2 could occupy 5 beds. |
-| `base_price_basis` | Per night: whether the rate came from a `bed` rate, a `room` rate, a `lodge` rate, or a `RoomClosure` override. Distinguishes "160.00 because the room rate is 160" from "160.00 because 2 beds × 80". |
+| `bed_capacities` | The capacity of each allocated bed, in allocation order. Records *why* a party of 2 could occupy 3 beds. |
+| `base_price_basis` | Per night: whether the rate came from a `bed` rate or a `lodge` rate. Distinguishes "240.00 because 3 beds × 80" from "240.00 because the lodge rate is 240". |
 | `base_pricing.policy_id` | Which `Policy` was in force, and whether it pinned a pricing table. |
 | `base_pricing.policy_pricing_table_id` | Non-null when the policy overrode the scope-based lookup — makes an unusual price traceable. |
 
@@ -1758,26 +1862,29 @@ record.
 
 | Value | Meaning |
 |---|---|
-| `bed_rate` | `beds × cells.bunk[night_type]` |
-| `room_rate` | `cells.room[night_type]` for the whole room |
+| `bed_rate` | `beds × cells.bed[night_type]` |
 | `lodge_rate` | `cells.lodge[night_type]` for the whole lodge |
-| `closure_override` | `RoomClosure.custom_price_per_night` for that room and date |
 | `flat_rate` | an admin flat-rate override replaced the calculation |
 
-#### Worked example — the price cliff
+The `room_rate` and `closure_override` values are gone with rooms
+(§3.4) and with the closure price field (§3.6). `bed_by_type_rate` will
+be added if per-kind pricing is implemented (§11.17 #3).
 
-A room with four bunks (capacity 1) and one double bed (capacity 2):
+#### Worked example — a bed booking
+
+A lodge with four bunks (capacity 1) and one double bed (capacity 2),
+bed rate 70.00 and lodge rate 600.00:
 
 | Target selected | Base price per night | Basis |
 |---|---|---|
 | 2 beds | 70.00 × 2 = **140.00** | `bed_rate` |
 | 4 beds | 70.00 × 4 = **280.00** | `bed_rate` |
-| Room 3 (whole) — 5 beds | **140.00** | `room_rate` |
+| Whole lodge — 5 beds | **600.00** | `lodge_rate` |
 
-Booking 4 beds costs more than booking the whole room. That is
-intentional: the room rate is the price of the space, not a discount
-against the bed sum (§3.7). The snapshot records which basis applied,
-so the difference is always explainable.
+Booking 4 beds costs less than booking the whole lodge, and the
+snapshot records which basis applied, so the difference is always
+explainable. There is no cliff: the room rate that made one possible is
+gone (§3.4, §11.14).
 
 ### 6.3 `BookingCancellation.policy_snapshot`
 
@@ -1953,14 +2060,14 @@ retrieval is the deliberate trade-off.
 |---|---|---|---|
 | Booking confirmed (bed-level) | Booker | "Booking confirmed — {lodge}" | details, view/cancel link |
 | Booking link re-sent | Booker | "Your booking link" | same details as confirmation, plus a note that this link replaces any previous one for this booking |
-| Booking requested (whole-room/whole-lodge) | Booker | "Booking request submitted" | details, "we'll be in touch" |
+| Booking requested (whole-lodge) | Booker | "Booking request submitted" | details, "we'll be in touch" |
 | Booking approved by admin | Booker | "Booking approved — please pay" | details, payment link |
 | Booking declined by admin | Booker | "Booking could not be approved" | reason, contact info |
 | Booking cancelled by self | Booker | "Booking cancelled" | refund amount, the rule explanation, when the money lands |
 | Booking cancelled by admin | Booker | "Your booking has been cancelled" | reason, refund amount, the rule explanation or override reason, when the money lands |
 | Payment succeeded | Booker | "Payment received" | receipt |
 | Refund processed | Booker | "Refund processed" | amount, ETA |
-| New booking (whole-room/lodge) | All admins | "New booking request — {lodge}" | details, approve/decline link |
+| New booking (whole-lodge) | All admins | "New booking request — {lodge}" | details, approve/decline link |
 
 Template ownership: rendered server-side; transactional provider
 (Resend or Postmark) for delivery.
@@ -2125,7 +2232,7 @@ information the system has no way to anticipate or classify.
 | `explanation` | BookingCancellation | **booker** | May describe personal circumstances |
 | `flat_rate_reason` | Booking | admin | Usually commercial, but may reference a person |
 | `notes` | BookingEvent | admin | May contain judgements about a guest |
-| `notes` | RoomClosure | admin | Operational; rarely personal |
+| `notes` | LodgeClosure | admin | Operational; rarely personal |
 | `notes` | PricingTable, PricingOverride, MemberDiscount, CancellationPolicyRule | admin | Commercial |
 
 **Treatment:** all free-text fields are personal information once they
@@ -2303,8 +2410,8 @@ indispensable:
 
 - Availability is tracked **per bed per night**. One indexed lookup
   answers "is this bed free?".
-- The room and lodge rollups are computed from the assigned beds.
-- A `room` or `lodge` target resolves to a set of beds, and that set is
+- The lodge rollup is computed from the assigned beds.
+- A `bed` or `lodge` target resolves to a set of beds, and that set is
   what gets recorded.
 - The unique constraint on `(bed_id, night_date)` makes double-booking
   structurally impossible, replacing the old `pending` availability
@@ -2613,22 +2720,21 @@ The resolved model separates the two:
 | What was selected | `Booking.target_kind` + `target_id` | §3.9 |
 | What it costs | `Booking.price_basis` | §3.9, §3.7 |
 | Whether it may be offered | `Policy` | §3.6a |
-| Whether it is free | `BedAssignment` + `RoomClosure` | §3.10, §3.6 |
+| Whether it is free | `BedAssignment` + `LodgeClosure` | §3.10, §3.6 |
 
-Every target — bed, room, or lodge — resolves to a set of beds, and
-occupancy is recorded uniformly at that level. Conflicts between
-targets are therefore impossible by construction: there is only one kind
-of row.
+Every target — bed or lodge — resolves to a set of beds, and occupancy
+is recorded uniformly at that level. Conflicts between targets are
+therefore impossible by construction: there is only one kind of row.
 
 ### 11.13 The price basis follows the target, not the arithmetic (decided)
 
-A member who books exactly the number of beds in a room is charged
-**per bed**, because that is the target they selected. The room rate
-applies only when the room itself is selected as the target.
+A member who books most of the beds at a lodge is charged **per bed**,
+because that is the target they selected. The lodge rate applies only
+when the lodge itself is selected as the target.
 
 This was chosen over the automatic alternative because an automatic
 trigger makes the price unpredictable for the member and ungovernable
-for the admin: two members booking the same room on different days
+for the admin: two members booking at the same lodge on different days
 could be charged different amounts for the same beds, with no
 configuration involved.
 
@@ -2638,18 +2744,39 @@ The admin controls which targets exist via `Policy` (§3.6a):
 |---|---|---|
 | false | true | Per bed only |
 | true | true | Either offered, at different prices |
-| true | false | Whole unit only |
+| true | false | Whole lodge only |
 
-### 11.14 The room rate is the price of the room (decided)
+### 11.14 Rooms are not part of v1 (decided)
 
-A `room` cell is the price of the space, **not** a discount against the
-sum of its bed rates. A six-bed room with a 70.00 bed rate and a 140.00
-room rate costs 140.00 whole, and five of those beds cost 350.00.
+The earlier revision of this document decided that a `room` cell in a
+`PricingTable` is the price of the space, **not** a discount against the
+sum of its bed rates, and that the resulting price cliff was deliberate
+— the club was selling the space, not the beds (§3.7, §11.12).
 
-The resulting price cliff is deliberate — the club is selling the space,
-not the beds. The admin UI warns when a room rate is set below
-`beds_total × bed rate`, so the consequence is visible at configuration
-time. There is no `max()` against the per-bed sum: the room rate stands.
+**That decision is now superseded.** Rooms have been removed from the
+model entirely (§3.4). The club operates self-serve on arrival: guests
+are allocated to beds and rooms by whoever checks them in, and the
+booking does not name a room. A room is therefore not a thing the club
+sells, and there is no room rate to price.
+
+**What this gives up.** Per-room price differentiation is not
+expressible — a lodge cannot say "the good room costs more", because
+the guest is not told which room they are in, so such a promise could
+not be kept. The price cliff disappears with it. The middle granularity
+between "a bed" and "the whole lodge" goes too.
+
+**What this buys.** The booking model loses its third target kind, its
+third price basis, its room-grid availability view, and the whole-room
+admin-approval flow. Availability becomes a bed count per lodge-night,
+allocation becomes a single lodge-scoped decision, and the advisory lock
+becomes one level rather than a hierarchy. The service layer can be
+written against the simplified model from the start, rather than being
+retrofitted later.
+
+**Rooms may return.** See §3.4 for what would need to change, and for
+why the polymorphic `scope_kind`/`scope_id` and `target_kind`/`target_id`
+pairs are kept in their current shape so that returning them is a data
+change rather than a schema change.
 
 ### 11.15 A bed is booked whole; pricing is per bed, not per person (decided)
 
@@ -2670,9 +2797,9 @@ Consequently:
 
 ### 11.16 Bed allocation (decided)
 
-When a member requests *N* beds rather than a whole room, the system
-allocates them: **sort candidate beds by capacity ascending, take them
-until the accumulated capacity reaches the party size.**
+When a member requests *N* beds at a lodge, the system allocates them:
+**sort candidate beds by capacity ascending, take them until the
+accumulated capacity reaches the party size.**
 
 Preferring smaller beds keeps larger ones free for parties that need
 them, and the rule is deterministic and explainable. A member may
@@ -2689,7 +2816,7 @@ falling back.
 | 3 | **Per-kind pricing** — a double bed priced differently from a bunk. | The `cells` blob can carry a `bed_by_type` section with no schema change; only the resolver and the admin form would change. |
 | 4 | **`BedKind` as a lookup table** — `kind` is a string column with an inclusion validation for v1. | Promote to a table if the club needs admin-editable kinds. |
 | 5 | **Snapshot schema drift** — the jsonb snapshot shapes have no enforced schema. | Needs a version field or shape validation. |
-| 6 | **`Policy` on beds** — beds do not carry a policy; per-bed pricing comes from the room. | Revisit if per-bed or per-kind pricing is introduced. |
+| 6 | **`Policy` on beds** — beds do not carry a policy; per-bed pricing comes from the lodge. | Revisit if per-bed or per-kind pricing is introduced. |
 
 ### 11.18 Open questions (privacy and operations)
 
@@ -2711,7 +2838,7 @@ For reference, concepts from riparide that were considered and rejected:
 | Concept | Reason rejected |
 |---|---|
 | Conflated `users` table for members and guests | We split: members external, guests in-line on booking |
-| STI listing hierarchy (`Accommodation` / `Experience` / etc.) | We use proper hierarchy (Lodge → Room → Bed) |
+| STI listing hierarchy (`Accommodation` / `Experience` / etc.) | We use a flat hierarchy (Lodge → Bed) |
 | Double-entry accounting (`accounting_*` tables) | Stripe's reports are sufficient |
 | In-app messaging (`conversations`, `messages`) | Email only for v1 |
 | Marketplace features (hosts, host payouts, ratings) | N/A — single owner (the club) |
@@ -2725,7 +2852,7 @@ For reference, concepts from riparide that were considered and rejected:
 The following riparide tables were studied as concept reference. Listed
 here for traceability.
 
-- `listings`, `listings/accommodation.rb` → Lodge, Room (concept)
+- `listings`, `listings/accommodation.rb` → Lodge (concept)
 - `availabilities`, `availabilities/status.rb` → BedAssignment (concept);
   riparide's availability rows are the ancestor of the old
   `RoomAvailability`, which the bed-centric model replaced (§3.6)

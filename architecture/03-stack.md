@@ -77,7 +77,7 @@ is deliberately not copied (see `01-domain-model.md` §12).
 ### 2.2 The state machine is a solved, proven problem
 
 Domain §4 defines a booking state machine with two variants
-(per-bunk self-serve; whole-room/whole-lodge with admin approval),
+(per-bed self-serve; whole-lodge with admin approval),
 guards, and auto-transitions (`payment_failed`, `abandoned` timeout,
 `completed` after `end_date`).
 
@@ -239,17 +239,16 @@ All of the above require Ruby ≥ 3.x. ActiveAdmin 3.5.2 requires Ruby
 
 ### 4.1 Entity mapping
 
-The 19 entities in `01-domain-model.md` §2 map onto ActiveRecord models
+The 18 entities in `01-domain-model.md` §2 map onto ActiveRecord models
 with no structural compromise:
 
 | Domain entity | Model | Notes |
 |---|---|---|
-| `Lodge` | `Lodge` | `has_many :rooms`, `:pricing_tables`, `:cancellation_policy_rules`, `:member_discounts` |
-| `Room` | `Room` | `belongs_to :lodge`, `:accommodation_type`; `has_many :beds`, `:room_closures`; `has_one :policy` |
-| `Bed` | `Bed` | `belongs_to :room`; `kind` string with inclusion validation, `capacity` int |
+| `Lodge` | `Lodge` | `has_many :beds`, `:pricing_tables`, `:cancellation_policy_rules`, `:member_discounts` |
+| `Bed` | `Bed` | `belongs_to :lodge`; `kind` string with inclusion validation, `capacity` int |
 | `AccommodationType` | `AccommodationType` | Seeded with `catered`, `self_catered` |
 | `LodgeAccommodationType` | `LodgeAccommodationType` | Join model, composite unique index |
-| `RoomClosure` | `RoomClosure` | Admin-blocked dates and per-night price overrides; composite unique `(room_id, date)` |
+| `LodgeClosure` | `LodgeClosure` | Admin-blocked dates; whole lodge or specific beds; composite unique `(lodge_id, bed_id, date)` |
 | `Policy` | `Policy` | Polymorphic `target_kind` / `target_id`; gates which targets are offered (domain §3.6a) |
 | `PricingTable` | `PricingTable` | Polymorphic `scope_kind` / `scope_id`; `cells` jsonb blob keyed by price basis |
 | `PricingOverride` | `PricingOverride` | Polymorphic `scope_kind` / `scope_id`; `applies_to_member_tiers` and `applies_to_price_bases` jsonb arrays |
@@ -282,7 +281,7 @@ raw SQL and bulk operations also get keys.
 **Enums.** `target_kind`, `price_basis`, `status`, `reason`, `event_type`,
 `scope_kind`, `effect_type`, `night_type`, and `Bed.kind` are all
 enumerations. Rails enums are integers by default; the domain model
-specifies symbolic values and integer statuses for `RoomClosure`.
+specifies symbolic values and integer statuses for `LodgeClosure`.
 Use Rails' integer-backed enums consistently and document the mapping,
 matching the `riparide` convention (`enum status: { initiated: 0, ... }`).
 
@@ -318,10 +317,10 @@ bookings).
 model's "not stored" list (domain §10.1), do **not** add IP address,
 user agent, or any behavioural tracking to these.
 
-**Derived location fields on `Booking`.** `room_id`, `lodge_id`, and
-`bed_count` are derived from the booking's `BedAssignment` rows (domain
-§3.9). They are denormalised onto the booking so the admin list can
-filter and group without a join per row.
+**Derived location fields on `Booking`.** `lodge_id` and `bed_count`
+are derived from the booking's `BedAssignment` rows (domain §3.9). They
+are denormalised onto the booking so the admin list can filter and group
+without a join per row.
 
 They are written **once**, in the same transaction that writes the
 `BedAssignment` rows, and never recomputed. This is important: the
@@ -447,20 +446,27 @@ BedAssignment.transaction do
 end
 ```
 
-`with_advisory_lock` remains available for the wider-scope case — a
-whole-lodge booking touches beds in every room, and locking the lodge
-first prevents two lodge-wide requests from interleaving their
-allocations:
+`with_advisory_lock` is the mechanism for the wider-scope case. Because
+the guest does not name a room (domain §3.4), the room is not known until
+the allocation has run — so the room cannot be the lock key. The lodge
+is known from the start and is the scope of the decision:
 
 ```ruby
 with_advisory_lock("lodge:#{lodge_id}") do
-  # allocate beds across all rooms, then write the assignment rows
+  # find candidate beds, allocate, write the assignment rows
 end
 ```
 
-The rule is **always acquire the broadest lock first** (lodge, then
-room, then bed), so two requests cannot deadlock by taking the same
-locks in different orders.
+One lock per lodge. Requests for different lodges proceed concurrently;
+requests for the same lodge queue.
+
+**The lock serialises; the check produces the error.** The second
+request waits for the lock, then re-runs the availability check, and
+*that* check fails — producing a domain error the caller can explain
+("those beds were just taken") rather than a unique-constraint violation
+naming a database index. The unique index on `(bed_id, night_date)`
+remains the correctness guarantee; the lock is what keeps the failure
+clean.
 
 **Bed allocation** (domain §4.6) happens inside the same lock: sort
 candidate beds by capacity ascending, take until the party's
@@ -687,8 +693,8 @@ This is a scaling escape hatch, not a v1 requirement.
 
 ### 4.10 File storage
 
-Domain §3.1 and §3.4 specify `photos` as "array (refs to assets)" on
-`Lodge` and `Room`.
+Domain §3.1 specifies `photos` as "array (refs to assets)" on `Lodge`.
+(`Room` also specified it, but rooms are not part of v1 — domain §3.4.)
 
 Use **Active Storage** with an S3-compatible service (Cloudflare R2,
 Backblaze B2, or AWS S3) — not local disk. `02-operations.md` §6.4
@@ -724,31 +730,31 @@ Key registrations and their non-obvious requirements:
   `app/admin/booking.rb`) and it is correct: a generic edit form
   would bypass the state machine and the audit trail.
 
-**`Bed`** — the beds within a room. Simple CRUD, but the form must
+**`Bed`** — the beds at a lodge. Simple CRUD, but the form must
 expose `kind` as a select from `Bed::KINDS` and pre-fill `capacity`
 from `Bed::DEFAULT_CAPACITY` when the kind changes. The capacity field
 stays editable — it is authoritative and may legitimately diverge from
 the kind's default.
 
-**`RoomClosure`** — the admin's blocked dates and per-night price
-overrides. A calendar or date-range editor rather than a row editor:
-the admin's intent is usually "block these dates" or "price this
-weekend differently", not "edit row 4,212".
+**`LodgeClosure`** — the admin's blocked dates. A calendar or
+date-range editor rather than a row editor: the admin's intent is
+usually "block these dates", not "edit row 4,212". The form should
+offer both scopes — "the whole lodge" and "these specific beds" — since
+that is the difference between taking the property out of service and
+closing a few beds for maintenance.
 
-**`Policy`** — the per-room and per-lodge switches for what may be
-booked. This is the admin's most consequential control in the new
-model, so the form should make the consequence explicit: setting
-`allows_whole_target = false` means "this room is sold per bed only",
-and `allows_bed_target = false` means "this room is sold only as a
-unit". Where both are permitted, the form should show the two prices
-side by side, since that is what the member will see.
+**`Policy`** — the per-lodge switches for what may be booked. This is
+the admin's most consequential control in the new model, so the form
+should make the consequence explicit: setting `allows_whole_target =
+false` means "this lodge is sold per bed only", and `allows_bed_target
+= false` means "this lodge is sold only as a unit". Where both are
+permitted, the form should show the two prices side by side, since that
+is what the member will see.
 
 **`PricingTable`** — the `cells` jsonb blob needs a structured editor,
 not raw JSON. Build a form that renders one field per
-`(price_basis, night_type)` cell — that is, `bed`, `room`, and `lodge`
-bases each with `weekday` and `saturday` rates. Where a room rate is
-entered, warn when it is below `beds_total × bed rate`, so the price
-cliff is visible at configuration time (domain §3.7).
+`(price_basis, night_type)` cell — that is, `bed` and `lodge` bases
+each with `weekday` and `saturday` rates.
 
 **`PricingOverride`** — `applies_to_member_tiers` and
 `applies_to_price_bases` are jsonb arrays; render as multi-selects.
@@ -764,18 +770,17 @@ database trigger enforces this; the UI must not offer it.
 ### 4.11a The availability calendar
 
 The old model showed a room-night status. The new model shows a
-**bed count per room-night**: "Room 3 — 3 of 5 beds taken, 15 Nov".
+**bed count per lodge-night**: "Lodge X — 3 of 24 beds taken, 15 Nov".
 
-The calendar is therefore a grid of rooms against dates, with each cell
+The calendar is therefore a grid of lodges against dates, with each cell
 showing either a free-bed count or a closed/blocked marker. This is
-built from the `BedAssignment` rows aggregated by room and date, plus
-`RoomClosure` rows for closures.
+built from the `BedAssignment` rows aggregated by lodge and date, plus
+`LodgeClosure` rows for closures.
 
-At the club's scale (a few lodges, dozens of rooms, a year of nights)
-the aggregation is cheap — a single grouped query over
-`bed_assignments` joined to `beds`. A materialised summary table is
-not required for v1; if the query proves slow, one can be added
-without changing the domain.
+At the club's scale (a few lodges, a year of nights) the aggregation is
+cheap — a single grouped query over `bed_assignments` joined to `beds`.
+A materialised summary table is not required for v1; if the query proves
+slow, one can be added without changing the domain.
 
 ### 4.12 Public booking flow (non-admin)
 
@@ -1254,17 +1259,14 @@ Priority coverage, in order of risk:
    (scope specificity, override priority, tier-specific overrides not
    applying to non-members, flat-rate override).
 2. **Bed allocation** — the ascending-capacity rule: a party of 2 takes
-   two singles rather than one double; a party of 5 in a room of four
+   two singles rather than one double; a party of 5 at a lodge of four
    bunks and one double takes all five; a kind filter that cannot be
    satisfied is refused rather than falling back (domain §4.6).
 3. **Availability and exclusivity** — the unique constraint on
    `(bed_id, night_date)` holds; a second concurrent request for the
-   same beds fails cleanly; a room-level and a lodge-level target
+   same beds fails cleanly; a bed-level and a lodge-level target
    cannot both take the same bed.
-4. **Target → price basis** — a booking of exactly `beds_total` beds in
-   a room is priced per bed, not at the room rate; a whole-room
-   target is priced at the room rate; the price basis is frozen
-   (domain §11.13).
+4. **Target → price basis** — a booking of
 5. **Cancellation policy resolver** — rule matching by specificity and
    days-until-check-in, the default no-refund case, admin override.
 6. **Booking state machine** — legal and illegal transitions, the
@@ -1276,7 +1278,7 @@ Priority coverage, in order of risk:
 
 System tests for the booking flow and the cancellation flow (the two
 user-facing paths with money implications), and for the booking form's
-option list — that the whole-room option appears with its price when
+option list — that the whole-lodge option appears with its price when
 the policy permits it (domain §3.6a).
 
 ---
@@ -1328,7 +1330,7 @@ each addition is a new thing that can fail.
 | **Ruby 3.4 / Rails 8.1 toolchain upgrade** | Prerequisite to everything. Ruby 2.7.6 → 3.4.x, Bundler 2.2 → 2.6+. Must be done before `rails new`. | Dev |
 | **nginx in front of Thruster** | Thruster terminates TLS, but nginx must remain in the chain for token redaction (§6.1). This is a deliberate extra hop — confirm the VPS has capacity for it. | Dev / Ops |
 | **Log retention in containers** | Docker's size-based log rotation is not a 30-day cap (§5.6). Needs an exact retention mechanism. | Dev |
-| **Availability calendar UI** | ActiveAdmin's flat list is insufficient for per-night availability across dozens of rooms. A custom calendar page is required (§4.11). | Dev |
+| **Availability calendar UI** | ActiveAdmin's flat list is insufficient for per-night availability across a year of nights. A custom calendar page is required (§4.11). | Dev |
 | **Pricing table `cells` editor** | The jsonb blob needs a structured form, not raw JSON editing (§4.11). | Dev |
 | **Database role bootstrap** | The four Postgres roles and the `REVOKE` must be created out-of-band on the VPS. Not automatable via migrations, since migrations run as the migrator role. | Ops |
 | **Snapshot schema drift** | `jsonb` snapshot structures are frozen records but have no enforced schema. A version field or shape validation is needed to detect drift across deploys. | Dev |
@@ -1339,8 +1341,8 @@ each addition is a new thing that can fail.
 |---|---|---|
 | **Target resolution and bed allocation** | The piece with the most new mechanics and the least prior art: target → candidate beds, ascending-capacity allocation, availability check, assignment write (domain §4.5–§4.6). | Dev |
 | **`Policy` admin UI** | The `allows_whole_target` / `allows_bed_target` switches are the club's most consequential pricing control, and the form must make the consequence explicit (domain §3.6a). | Dev |
-| **Bed-level availability calendar** | The old room-night status is now a bed count per room-night. A grid of rooms against dates, each cell showing a free-bed count or a closure marker (domain §4.11a). | Dev |
-| **Pricing editor by basis** | The `cells` form now renders a `(price_basis, night_type)` grid, and must warn when a room rate is below `beds_total × bed rate` (domain §3.7). | Dev |
+| **Bed-level availability calendar** | The old room-night status is now a bed count per lodge-night. A grid of lodges against dates, each cell showing a free-bed count or a closure marker (domain §4.11a). | Dev |
+| **Pricing editor by basis** | The `cells` form now renders a `(price_basis, night_type)` grid (domain §3.7). | Dev |
 | **`actor_identifier` vs. erasure** | Blocks the privacy policy — see domain §11.18. | Dev / Legal |
 | **Rate limiting** | No mechanism specified for the public booking form or the member credential endpoint. | Dev / Ops |
 | **Email bounce handling** | A bounced booking email leaves the booking invisible to the booker. | Dev / Ops |
@@ -1373,11 +1375,11 @@ Ordered so that each step is verifiable.
    `rails new bookings -d postgresql --skip-jbuilder --skip-action-mailbox --skip-action-text`
    (Solid Queue, Solid Cache, Kamal, Thruster, Propshaft, and the
    Dockerfile are included by default in Rails 8.1.)
-3. **Set up the model layer.** Generate migrations for all 19 entities
+3. **Set up the model layer.** Generate migrations for all 18 entities
    per domain §3. UUID primary keys, the enum mappings, the jsonb
    snapshot columns, and the indexes — in particular the composite
    unique on `bed_assignments (bed_id, night_date)`, the composite
-   unique on `room_closures (room_id, date)`, and the unique
+   unique on `lodge_closures (lodge_id, bed_id, date)`, and the unique
    `contact_email`-on-`booking_events` constraints.
 4. **Implement the audit trail.** `BookingEvent` model, the `fx` trigger
    migration, the PII-excluding diff, and the `after_save` hooks that
@@ -1387,7 +1389,7 @@ Ordered so that each step is verifiable.
 6. **Implement the target resolution and bed allocation.** Per domain
    §4.5–§4.6: target → candidate beds, the ascending-capacity
    allocation rule, the availability check, and the assignment write
-   under the broadest-first lock.
+   under the lodge-level advisory lock.
 7. **Implement the rules engine.** Pricing calculator and cancellation
    policy resolver per §4.4, keyed on the booking's price basis.
 8. **Implement authentication.** Shared credential, `AdminUser` with

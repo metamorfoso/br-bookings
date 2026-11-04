@@ -576,7 +576,7 @@ These are unresolved and will need decisions before implementation.
 | 5 | **Which email provider?** | A processor under the privacy policy; retention of message content matters because emails contain booking tokens (§11.7) |
 | 6 | **Does the club have an existing privacy policy?** | Must exist before launch; discloses the club as controller and all processors |
 | 7 | **Retention schedule for booking data itself** | Not yet decided (§10 domain model). Backups inherit the longest of these |
-| 8 | **Where do lodge/room photos live?** | Object storage vs. local disk determines §6.4 |
+| 8 | **Where do lodge photos live?** | Object storage vs. local disk determines §6.4 |
 | 9 | **Who are the admins, and how many?** | Determines whether `AdminUser` needs more than `super_admin`, and how seriously to treat access control |
 | 10 | **Container or bare metal?** | Bare metal + systemd is simpler to reason about; containers improve isolation and deployment consistency |
 
