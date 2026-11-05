@@ -2,7 +2,7 @@
 
 Tracks decisions made and work remaining across the architecture docs.
 
-**Last updated:** after the bed-centric model revision
+**Last updated:** after the roomless v1 model implementation
 
 ---
 
@@ -10,13 +10,14 @@ Tracks decisions made and work remaining across the architecture docs.
 
 | Area | State |
 |---|---|
-| Domain model | **Revised** — 19 entities; bed-centric model settled (§11.12–§11.16), 6 open items (§11.17) |
+| Domain model | **Implemented** — roomless bed-centric model; 18 entities in the roomless schema, 6 open items (§11.17) |
 | Operations / logging / access | **Draft** — 4 open items (§9) |
 | Stack decision | **Decided** — Rails 8.1 + Ruby 3.4 + Postgres + Kamal (`03-stack.md`) |
 | Privacy policy | **Not started** — required before launch |
 | Retention schedule | **Draft** — periods identified, values undecided |
 
 **Docs:**
+- `STATUS.md` — brief high-level status and next-work summary
 - `01-domain-model.md` — entities, state machines, snapshots, auth model, PII inventory, decisions log (§11)
 - `02-operations.md` — logging, access control, backups, secrets, deployment
 - `03-stack.md` — application stack: framework, runtime, DB, deployment tooling, entity mapping
@@ -77,9 +78,9 @@ Tracks decisions made and work remaining across the architecture docs.
 
 Built per `04-implementation-plan.md`.
 
-- [x] **Schema** — 18 entities in 7 migrations, UUID primary keys with
-      `gen_random_uuid()` defaults, `pgcrypto` enabled, `decimal(10,2)`
-      money, `jsonb` snapshots (plan Phase 1)
+- [x] **Schema** — 18 roomless entities in 8 migrations, UUID primary
+      keys with `gen_random_uuid()` defaults, `pgcrypto` enabled,
+      `decimal(10,2)` money, `jsonb` snapshots (plan Phase 1)
 - [x] **Append-only audit trail at the database level** — `fx`-managed
       function and trigger blocking `UPDATE`/`DELETE` on `booking_events`;
       verified against both the app role and raw SQL (plan Phase 1, step 7)
@@ -88,6 +89,9 @@ Built per `04-implementation-plan.md`.
       inclusion validation; the polymorphic `target_kind`/`scope_kind`
       pairs stay strings because they are discriminators, not value
       vocabularies (plan Phase 2)
+- [x] **Rooms removed from the implementation** — `Room` and `RoomClosure`
+      are gone; `Bed` belongs directly to `Lodge`, and `LodgeClosure`
+      covers either the whole lodge or one bed (domain §3.4, §3.6)
 - [x] **Booking state machine** — AASM with 7 states and 10 events,
       `whiny_persistence: true`, every transition appending a
       `BookingEvent` (plan Phase 2)
@@ -105,7 +109,7 @@ Built per `04-implementation-plan.md`.
       cancellation policy rules; idempotent, and shared with the test
       suite so tests exercise the rows a fresh deployment would have
       (plan Phase 4)
-- [x] **Tests** — 140 model tests covering the diff rule, append-only
+- [x] **Tests** — 134 model tests covering the diff rule, append-only
       enforcement, state machine legality, token rotation, rule-model
       specificity ordering, and snapshot shape validation (plan Phase 5)
 - [x] **Verification** — `db:prepare` + stable `db:schema:dump`,
@@ -123,9 +127,10 @@ Built per `04-implementation-plan.md`.
         domain's admin surface and state machine
       - `03-stack.md` §2 records the comparison against Django,
         SvelteKit+TS, and Phoenix
-- [x] **Gem set** — ActiveAdmin 3.5, AASM 6.0, Solid Queue 1.1,
-      `fx` 0.12 (booking_events immutability trigger),
-      `with_advisory_lock` 7.6, `scenic` 1.9, Propshaft, Kamal 2.12
+- [x] **Gem set** — AASM 6.0, Solid Queue 1.1, `fx` 0.12
+      (booking_events immutability trigger), Propshaft, and Kamal 2.12 are
+      installed. ActiveAdmin 3.5, `with_advisory_lock` 7.6, and `scenic`
+      1.9 remain selected for their later implementation slices.
 - [x] **Explicitly excluded** — GraphQL, Action Cable, Redis/Sidekiq,
       Devise, `acts_as_paranoid`, PaperTrail, Shrine, error trackers,
       JS runtime in the image (stack doc §8)
@@ -250,14 +255,14 @@ relevant.
 2. ~~**Generate the application**~~ — **done**: `rails new` in the repo
    root, with Solid Queue/Cache, Kamal, Thruster, Propshaft, Dockerfile
    and Active Storage generated (stack doc §10 step 2)
-3. ~~**Schema / migrations**~~ — **done**: 18 entities, UUID keys, enums,
-   jsonb snapshots, 7 migrations, `fx`-managed append-only trigger on
-   `booking_events` (stack doc §10 step 3; plan `04-implementation-plan.md`
-   Phase 1)
+3. ~~**Schema / migrations**~~ — **done**: 18 roomless entities, UUID
+   keys, enums, jsonb snapshots, 8 migrations, `fx`-managed append-only
+   trigger on `booking_events` (stack doc §10 step 3; plan
+   `04-implementation-plan.md` Phase 1)
 4. ~~**Domain model layer**~~ — **done**: 18 models with validations,
    associations, enums, the AASM state machine, the audit trail with the
    PII-excluding diff rule, and versioned snapshot value objects
-   (plan Phase 2–3). 140 model tests green.
+   (plan Phase 2–3). 134 model tests green.
 5. **Service layer** — pricing calculator, target resolver, bed allocator,
    cancellation resolver. The `Booking#submit` transition is a marked
    seam: it moves the state graph and records the event, but does not yet

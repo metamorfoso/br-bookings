@@ -1,8 +1,10 @@
 # br-bookings
 
-Bookings system for a club with several lodges, rooms, and bunk beds.
+Bookings system for a club with several lodges and a pool of beds at
+each lodge.
 
-The design is documented in [`architecture/`](architecture/) — read
+The design is documented in [`architecture/`](architecture/) — start with
+`architecture/STATUS.md` for a brief status summary, then read
 `architecture/01-domain-model.md` (the domain), `architecture/03-stack.md`
 (the technical stack), and `architecture/02-operations.md` (logging, access,
 backups, deployment) before changing anything structural.
@@ -43,7 +45,7 @@ booking does not yet actually hold beds. The seam is marked in
 - **Enums.** Integer-backed Rails enums are used for the closed value
   vocabularies (`Booking.status`, `Booking.price_basis`,
   `Payment.kind/status/processor`, `AdminUser.role`,
-  `RoomClosure.reason`, `BookingCancellation.reason/cancelled_by_kind`,
+  `LodgeClosure.reason`, `BookingCancellation.reason/cancelled_by_kind`,
   `BookingEvent.event_type/actor_kind`, `LineItem.kind`).
   `Bed.kind` is a plain string with an inclusion validation against
   `Bed::KINDS` (domain §3.5), and the polymorphic discriminator pairs

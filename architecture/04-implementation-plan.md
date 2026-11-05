@@ -3,9 +3,9 @@
 **Repo:** `br-bookings` — Rails 8.1.4 / Ruby 3.4.12 / PostgreSQL 17, freshly
 generated. Zero models, zero migrations at the time of writing.
 
-**Source of truth:** `01-domain-model.md` (18 entities, bed-centric model,
-decisions §11.12–§11.16), `03-stack.md` (§4.1–§4.7 Rails mapping, §4.2
-conventions), `TODO.md` (open items).
+**Source of truth:** `01-domain-model.md` (18 entities in the roomless
+bed-centric model, decisions §11.12–§11.16), `03-stack.md` (§4.1–§4.7
+Rails mapping, §4.2 conventions), `TODO.md` (open items).
 
 **Scope:** the domain model layer — schema, models, validations,
 associations, enums, audit trail, state machine, snapshot value objects,
@@ -15,16 +15,16 @@ seeds, model tests.
 allocator, cancellation resolver), booking flow UI, admin UI, mailers,
 deployment.
 
-**Status:** accepted. Implementation to follow.
+**Status:** accepted and implemented.
 
-> **Revision note (rooms removed).** This plan was written against the
-> room-bearing model. `01-domain-model.md` §3.4 and §11.14 have since
-> removed `Room` from v1 — the club operates self-serve on arrival, so the
-> booking does not name a room. The plan's shape is unchanged; the entity
-> list drops `Room` and `RoomClosure` (becoming `LodgeClosure`), the
-> `room` price basis is dropped, and the affected model notes below are
-> marked. The domain document is the source of truth where the two
-> differ.
+> **Revision note (rooms removed — implemented).** This plan was
+> written against the room-bearing model. `01-domain-model.md` §3.4 and
+> §11.14 removed `Room` from v1: the club operates self-serve on arrival,
+> so the booking does not name a room. The implementation drops `Room` and
+> `RoomClosure` (becoming `LodgeClosure`), adds `bed.lodge_id`, and drops
+> the `room` price basis. The historical migration remains in the schema
+> history, followed by `20251121000001_remove_rooms_from_v1.rb`; the
+> domain document remains the source of truth.
 
 ---
 
@@ -94,7 +94,7 @@ inserts on the next shape change.
 integer-backed Rails enums (mapping documented per stack §4.2),
 `decimal(10,2)` money, `jsonb` snapshots, `timestamptz` timestamps.
 
-7 migrations in dependency order:
+8 migrations in dependency order:
 
 | # | Migration | Tables | Key constraints |
 |---|---|---|---|
@@ -105,6 +105,7 @@ integer-backed Rails enums (mapping documented per stack §4.2),
 | 5 | `create_policies_and_rules` | `policies`, `member_discounts`, `cancellation_policy_rules`, `lodge_closures` | unique `policies (target_kind, target_id)`; unique `lodge_closures (lodge_id, bed_id, date)` |
 | 6 | `create_bookings` | `bookings`, `bed_assignments`, `line_items`, `booking_cancellations`, `booking_events`, `payments` | **unique `bed_assignments (bed_id, night_date)`**; unique `booking_cancellations.booking_id`; unique `bookings.confirmation_token_hash` |
 | 7 | `create_booking_events_immutability` | *(trigger only)* | `fx`-managed function + trigger blocking UPDATE/DELETE on `booking_events` |
+| 8 | `remove_rooms_from_v1` | *(schema change)* | drops `rooms`; moves `beds` to `lodge_id`; renames `room_closures` to `lodge_closures`; drops room targets/scopes and closure pricing |
 
 ### Notable schema details
 

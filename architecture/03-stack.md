@@ -239,8 +239,8 @@ All of the above require Ruby ≥ 3.x. ActiveAdmin 3.5.2 requires Ruby
 
 ### 4.1 Entity mapping
 
-The 18 entities in `01-domain-model.md` §2 map onto ActiveRecord models
-with no structural compromise:
+The 18 entities in the roomless `01-domain-model.md` §2 model map onto
+ActiveRecord models with no structural compromise:
 
 | Domain entity | Model | Notes |
 |---|---|---|
