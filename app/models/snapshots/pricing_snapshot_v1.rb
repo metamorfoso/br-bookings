@@ -41,7 +41,7 @@ module Snapshots
     ].freeze
 
     # The per-night `base_price_basis` values (domain §6.2).
-    BASE_PRICE_BASES = %w[bed_rate room_rate lodge_rate closure_override flat_rate].freeze
+    BASE_PRICE_BASES = %w[bed_rate lodge_rate flat_rate].freeze
 
     def self.required_keys
       REQUIRED_KEYS

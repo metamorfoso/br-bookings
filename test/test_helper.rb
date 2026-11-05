@@ -46,21 +46,11 @@ module ActiveSupport
       end
     end
 
-    def build_room(lodge: nil, **attributes)
+    def build_bed(lodge: nil, **attributes)
       lodge ||= build_lodge
-      Room.create!(
-        lodge: lodge,
-        accommodation_type: attributes[:accommodation_type] || build_accommodation_type,
-        name: attributes.fetch(:name, "Room 1"),
-        **attributes.except(:name, :accommodation_type)
-      )
-    end
-
-    def build_bed(room: nil, **attributes)
-      room ||= build_room
       kind = attributes.fetch(:kind, "bunk")
       Bed.create!(
-        room: room,
+        lodge: lodge,
         kind: kind,
         capacity: attributes.fetch(:capacity, Bed::DEFAULT_CAPACITY.fetch(kind, 1)),
         **attributes.except(:kind, :capacity)
@@ -90,9 +80,8 @@ module ActiveSupport
 
     def build_booking_record(attributes)
       lodge = attributes[:lodge]
-      room = attributes[:room]
       target_kind = attributes.fetch(:target_kind, "bed")
-      target_id = attributes[:target_id] || attributes[:bed]&.id || room&.id || lodge&.id
+      target_id = attributes[:target_id] || attributes[:bed]&.id || lodge&.id
 
       Booking.new(
         confirmation_token_hash: attributes.fetch(:confirmation_token_hash, SecureRandom.hex(32)),
@@ -100,7 +89,6 @@ module ActiveSupport
         target_id: target_id || SecureRandom.uuid,
         price_basis: attributes.fetch(:price_basis, target_kind),
         lodge: lodge,
-        room: room,
         start_date: attributes.fetch(:start_date, Date.new(2025, 12, 1)),
         end_date: attributes.fetch(:end_date, Date.new(2025, 12, 3)),
         contact_name: attributes.fetch(:contact_name, "Test Booker"),
@@ -108,7 +96,7 @@ module ActiveSupport
         contact_phone: attributes.fetch(:contact_phone, "021 555 0123"),
         **attributes.except(
           :confirmation_token_hash, :target_kind, :target_id, :price_basis,
-          :lodge, :room, :start_date, :end_date,
+          :lodge, :start_date, :end_date,
           :contact_name, :contact_email, :contact_phone
         )
       )
@@ -120,13 +108,12 @@ module ActiveSupport
       {
         "computed_at" => "2025-11-15T10:30:00Z",
         "target" => {
-          "kind" => "room",
+          "kind" => "lodge",
           "id" => SecureRandom.uuid,
-          "label" => "Room 3 (whole)",
-          "lodge_id" => SecureRandom.uuid,
-          "room_ids" => [ SecureRandom.uuid ]
+          "label" => "Lodge X",
+          "lodge_id" => SecureRandom.uuid
         },
-        "price_basis" => "room",
+        "price_basis" => "bed",
         "beds_occupied" => 5,
         "party_size" => 2,
         "bed_capacities" => [ 1, 1, 1, 1, 2 ],
@@ -136,7 +123,7 @@ module ActiveSupport
           "table_id" => SecureRandom.uuid,
           "table_name" => "Lodge X — Summer 2025",
           "scope_kind" => "lodge",
-          "matched_cell" => "room.saturday",
+          "matched_cell" => "bed.saturday",
           "policy_id" => SecureRandom.uuid,
           "policy_pricing_table_id" => nil
         },
@@ -165,7 +152,7 @@ module ActiveSupport
             "night_type" => "saturday",
             "beds" => 5,
             "base_price" => "160.00",
-            "base_price_basis" => "room_rate",
+            "base_price_basis" => "bed_rate",
             "member_discount_pct" => 30,
             "member_discount_amount" => "48.00",
             "override_discount_amount" => "28.00",

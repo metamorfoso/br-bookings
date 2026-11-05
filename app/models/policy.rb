@@ -1,11 +1,11 @@
 # Admin-controlled rules about *what may be booked* and *at what price*
-# (domain §3.6a). Hangs off a Room or a Lodge.
+# (domain §3.6a). Hangs off a Lodge.
 #
 # The target is a `target_kind` / `target_id` pair rather than a Rails
 # polymorphic association (stack §4.2): the set of kinds is fixed and a
 # `case` in the resolver is clearer than a dynamically-resolved association.
 class Policy < ApplicationRecord
-  TARGET_KINDS = %w[room lodge].freeze
+  TARGET_KINDS = %w[lodge].freeze
 
   belongs_to :pricing_table, optional: true
 
@@ -19,7 +19,6 @@ class Policy < ApplicationRecord
 
   def target
     case target_kind
-    when "room" then Room.find_by(id: target_id)
     when "lodge" then Lodge.find_by(id: target_id)
     end
   end

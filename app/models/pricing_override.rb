@@ -3,7 +3,7 @@
 #
 # Not a rules engine: one flat, predictable row per scenario.
 class PricingOverride < ApplicationRecord
-  SCOPE_KINDS = %w[lodge room accommodation_type].freeze
+  SCOPE_KINDS = %w[lodge accommodation_type].freeze
   EFFECT_TYPES = %w[percentage_off fixed_price free].freeze
 
   belongs_to :created_by_admin, class_name: "AdminUser", optional: true

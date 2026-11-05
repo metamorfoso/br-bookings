@@ -142,16 +142,17 @@ class RuleOrderingTest < ActiveSupport::TestCase
 
   # --- PricingTable (domain §3.7) ----------------------------------------
 
-  test "a room-scoped table beats a lodge-scoped table" do
-    room = build_room
-    lodge = room.lodge
-    lodge_table = build_pricing_table(name: "lodge table", scope_kind: "lodge", scope_id: lodge.id)
-    room_table = build_pricing_table(name: "room table", scope_kind: "room", scope_id: room.id)
+  test "a lodge-scoped table beats an accommodation type table" do
+    type = build_accommodation_type(code: "self_catered")
+    lodge_table = build_pricing_table(name: "lodge table", scope_kind: "lodge",
+                                       scope_id: build_lodge.id)
+    type_table = build_pricing_table(name: "type table", scope_kind: "accommodation_type",
+                                      scope_id: type.id)
 
-    ordered = ordered_pricing_tables(lodge_table, room_table)
+    ordered = ordered_pricing_tables(type_table, lodge_table)
 
-    assert_equal room_table, ordered.first
-    assert_equal lodge_table, ordered.last
+    assert_equal lodge_table, ordered.first
+    assert_equal type_table, ordered.last
   end
 
   test "an accommodation type table is the least specific" do
@@ -168,10 +169,10 @@ class RuleOrderingTest < ActiveSupport::TestCase
   end
 
   test "a more recent table wins when specificity ties" do
-    room = build_room
-    older = build_pricing_table(name: "older", scope_kind: "room", scope_id: room.id,
+    lodge = build_lodge
+    older = build_pricing_table(name: "older", scope_kind: "lodge", scope_id: lodge.id,
                                  valid_from: Date.new(2025, 1, 1))
-    newer = build_pricing_table(name: "newer", scope_kind: "room", scope_id: room.id,
+    newer = build_pricing_table(name: "newer", scope_kind: "lodge", scope_id: lodge.id,
                                  valid_from: Date.new(2025, 6, 1))
 
     ordered = ordered_pricing_tables(older, newer)
@@ -187,12 +188,12 @@ class RuleOrderingTest < ActiveSupport::TestCase
       scope_id: build_lodge.id,
       cells: {
         "bed" => { "weekday" => 70.0, "saturday" => 80.0 },
-        "room" => { "weekday" => 140.0, "saturday" => 160.0 }
+        "lodge" => { "weekday" => 140.0, "saturday" => 160.0 }
       }
     )
 
     assert_equal({ "weekday" => 70.0, "saturday" => 80.0 }, table.cells_for("bed"))
-    assert_equal 160.0, table.rate_for("room", "saturday")
+    assert_equal 160.0, table.rate_for("lodge", "saturday")
   end
 
   test "a basis with no entry is not priceable" do
@@ -203,7 +204,6 @@ class RuleOrderingTest < ActiveSupport::TestCase
       cells: { "bed" => { "weekday" => 70.0 } }
     )
 
-    assert_not table.priceable?("room")
     assert_not table.priceable?("lodge")
     assert table.priceable?("bed")
   end

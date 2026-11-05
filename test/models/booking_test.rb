@@ -68,8 +68,8 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "target kind and price basis are restricted to the documented set" do
-    assert_equal %w[bed room lodge], Booking::TARGET_KINDS
-    assert_equal %w[bed room lodge], Booking::PRICE_BASES
+    assert_equal %w[bed lodge], Booking::TARGET_KINDS
+    assert_equal %w[bed lodge], Booking::PRICE_BASES
 
     booking = new_booking
 
@@ -86,12 +86,10 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "price basis is stored separately from target kind" do
-    # A room sold as a unit but priced per bed is expressible without a
-    # schema change (domain §3.9).
-    room = build_room
-    booking = build_booking(target_kind: "room", target_id: room.id, price_basis: "bed", room: room)
+    lodge = build_lodge
+    booking = build_booking(target_kind: "lodge", target_id: lodge.id, price_basis: "bed", lodge: lodge)
 
-    assert_equal "room", booking.target_kind
+    assert_equal "lodge", booking.target_kind
     assert_equal "bed", booking.price_basis
   end
 
@@ -259,7 +257,7 @@ class BookingTest < ActiveSupport::TestCase
 
   test "a price basis change appends a price basis changed event" do
     booking = build_booking
-    booking.update!(price_basis: "room")
+    booking.update!(price_basis: "lodge")
 
     assert_equal "price_basis_changed", booking.booking_events.reload.last.event_type
   end
@@ -350,7 +348,7 @@ class BookingTest < ActiveSupport::TestCase
 
     snapshot = booking.pricing_snapshot!
 
-    assert_equal "room", snapshot.price_basis
+    assert_equal "bed", snapshot.price_basis
     assert_equal BigDecimal("182.00"), snapshot.total
     # The stored payload keeps the exact string; the reader parses it to a
     # BigDecimal so no float rounding can creep in.

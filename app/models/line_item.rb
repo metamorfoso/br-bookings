@@ -5,12 +5,11 @@
 class LineItem < ApplicationRecord
   enum :kind, {
     bed_charge: 0,
-    room_charge: 1,
-    lodge_charge: 2,
-    discount: 3,
-    fee: 4,
-    extra: 5,
-    refund: 6
+    lodge_charge: 1,
+    discount: 2,
+    fee: 3,
+    extra: 4,
+    refund: 5
   }, prefix: true
 
   belongs_to :booking

@@ -7,16 +7,16 @@
 #    `case` in the target resolver is clearer than a dynamically-resolved
 #    association.
 #
-# 2. `room_id`, `lodge_id` and `bed_count` are *derived* from the assigned
-#    beds but *stored* denormalised, written once when the beds are assigned
-#    and never recomputed (domain §3.9). The assigned beds are frozen, so a
-#    bed deactivated later does not change what the booking reports.
+# 2. `lodge_id` and `bed_count` are *derived* from the assigned beds but
+#    *stored* denormalised, written once when the beds are assigned and never
+#    recomputed (domain §3.9). The assigned beds are frozen, so a bed
+#    deactivated later does not change what the booking reports.
 class Booking < ApplicationRecord
   include AASM
   include PersistingEvents
 
-  TARGET_KINDS = %w[bed room lodge].freeze
-  PRICE_BASES = %w[bed room lodge].freeze
+  TARGET_KINDS = %w[bed lodge].freeze
+  PRICE_BASES = %w[bed lodge].freeze
   CURRENCY = "NZD".freeze
 
   # The actor identifiers used by the audit trail (domain §1, §9).
@@ -43,12 +43,10 @@ class Booking < ApplicationRecord
   # polymorphic pair (`target_kind` + `target_id`), not a value vocabulary.
   enum :price_basis, {
     bed: 0,
-    room: 1,
-    lodge: 2
+    lodge: 1
   }, prefix: true
 
   belongs_to :accommodation_type, optional: true
-  belongs_to :room, optional: true
   belongs_to :lodge, optional: true
   belongs_to :approved_by_admin, class_name: "AdminUser", optional: true
   belongs_to :flat_rate_set_by_admin, class_name: "AdminUser", optional: true
@@ -190,7 +188,6 @@ class Booking < ApplicationRecord
   def target
     case target_kind
     when "bed" then Bed.find_by(id: target_id)
-    when "room" then Room.find_by(id: target_id)
     when "lodge" then Lodge.find_by(id: target_id)
     end
   end

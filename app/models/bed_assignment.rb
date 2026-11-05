@@ -7,7 +7,7 @@
 class BedAssignment < ApplicationRecord
   belongs_to :booking
   belongs_to :bed
-  has_one :room, through: :bed
+  has_one :lodge, through: :bed
 
   validates :night_date, presence: true
   validates :bed_id, uniqueness: { scope: :night_date }

@@ -9,8 +9,8 @@ class SnapshotsTest < ActiveSupport::TestCase
   test "a well formed pricing snapshot parses" do
     snapshot = Snapshots::PricingSnapshot.from_h(pricing_snapshot_payload, version: 1)
 
-    assert_equal "room", snapshot.price_basis
-    assert_equal "room", snapshot.target_kind
+    assert_equal "bed", snapshot.price_basis
+    assert_equal "lodge", snapshot.target_kind
     assert_equal 5, snapshot.beds_occupied
     assert_equal 2, snapshot.party_size
     assert_equal [ 1, 1, 1, 1, 2 ], snapshot.bed_capacities
@@ -56,7 +56,7 @@ class SnapshotsTest < ActiveSupport::TestCase
 
     assert_equal 1, nights.size
     assert_equal "saturday", nights.first["night_type"]
-    assert_equal "room_rate", nights.first["base_price_basis"]
+    assert_equal "bed_rate", nights.first["base_price_basis"]
     assert_equal "160.00", nights.first["base_price"]
   end
 
@@ -129,7 +129,7 @@ class SnapshotsTest < ActiveSupport::TestCase
   test "a booking reads its pricing snapshot by the recorded version" do
     booking = build_booking(pricing_snapshot: pricing_snapshot_payload, pricing_snapshot_version: 1)
 
-    assert_equal "room", booking.pricing_snapshot!.price_basis
+    assert_equal "bed", booking.pricing_snapshot!.price_basis
   end
 
   test "a booking raises when its snapshot version has no reader" do

@@ -1,4 +1,4 @@
-# A bookable sleeping unit within a room (domain §3.5). This is the atomic
+# A bookable sleeping unit within a lodge (domain §3.5). This is the atomic
 # unit of inventory: availability is tracked per bed per night.
 class Bed < ApplicationRecord
   # The kind of sleeping unit. Deliberately a string column with an inclusion
@@ -12,8 +12,9 @@ class Bed < ApplicationRecord
     "king" => 2, "sofa" => 2, "triple" => 3, "other" => 1
   }.freeze
 
-  belongs_to :room
+  belongs_to :lodge
   has_many :bed_assignments, dependent: :destroy
+  has_many :lodge_closures, dependent: :destroy
 
   validates :kind, inclusion: { in: KINDS }
   validates :capacity, numericality: { greater_than: 0 }

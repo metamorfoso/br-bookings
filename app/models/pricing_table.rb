@@ -3,17 +3,16 @@
 #
 # `scope_kind` and the price basis are orthogonal axes:
 #
-#   scope_kind — *which entity* the table prices (room / lodge /
+#   scope_kind — *which entity* the table prices (lodge /
 #                accommodation_type)
-#   cells key  — *at what granularity* the rate applies (bed / room / lodge)
+#   cells key  — *at what granularity* the rate applies (bed / lodge)
 class PricingTable < ApplicationRecord
-  SCOPE_KINDS = %w[room lodge accommodation_type].freeze
-  PRICE_BASES = %w[bed room lodge].freeze
+  SCOPE_KINDS = %w[lodge accommodation_type].freeze
+  PRICE_BASES = %w[bed lodge].freeze
   NIGHT_TYPES = %w[weekday saturday].freeze
 
-  # Specificity weights: room beats lodge beats accommodation_type (domain §3.7).
+  # Specificity weights: lodge beats accommodation_type (domain §3.7).
   SCOPE_SPECIFICITY = {
-    "room" => 3,
     "lodge" => 2,
     "accommodation_type" => 1
   }.freeze
@@ -33,7 +32,6 @@ class PricingTable < ApplicationRecord
   # The entity this table prices.
   def scope_entity
     case scope_kind
-    when "room" then Room.find_by(id: scope_id)
     when "lodge" then Lodge.find_by(id: scope_id)
     when "accommodation_type" then AccommodationType.find_by(id: scope_id)
     end
@@ -51,7 +49,6 @@ class PricingTable < ApplicationRecord
     order(
       Arel.sql(<<~SQL.squish),
         CASE scope_kind
-          WHEN 'room' THEN 3
           WHEN 'lodge' THEN 2
           WHEN 'accommodation_type' THEN 1
         END DESC,

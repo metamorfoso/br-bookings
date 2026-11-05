@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2025_11_20_000008) do
+ActiveRecord::Schema[8.1].define(version: 2025_11_21_000001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -49,15 +49,14 @@ ActiveRecord::Schema[8.1].define(version: 2025_11_20_000008) do
   end
 
   create_table "beds", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
-    t.uuid "room_id", null: false
     t.string "kind", default: "bunk", null: false
     t.string "label"
     t.integer "capacity", default: 1, null: false
     t.boolean "active", default: true, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.index ["room_id", "active"], name: "index_beds_on_room_id_and_active"
-    t.index ["room_id"], name: "index_beds_on_room_id"
+    t.uuid "lodge_id", null: false
+    t.index ["lodge_id", "active"], name: "index_beds_on_lodge_id_and_active"
   end
 
   create_table "booking_cancellations", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -99,7 +98,6 @@ ActiveRecord::Schema[8.1].define(version: 2025_11_20_000008) do
     t.uuid "target_id", null: false
     t.integer "price_basis", null: false
     t.uuid "accommodation_type_id"
-    t.uuid "room_id"
     t.uuid "lodge_id"
     t.integer "bed_count", default: 0, null: false
     t.integer "status", default: 0, null: false
@@ -137,8 +135,6 @@ ActiveRecord::Schema[8.1].define(version: 2025_11_20_000008) do
     t.index ["flat_rate_set_by_admin_id"], name: "index_bookings_on_flat_rate_set_by_admin_id"
     t.index ["lodge_id", "start_date"], name: "index_bookings_on_lodge_id_and_start_date"
     t.index ["lodge_id"], name: "index_bookings_on_lodge_id"
-    t.index ["room_id", "start_date"], name: "index_bookings_on_room_id_and_start_date"
-    t.index ["room_id"], name: "index_bookings_on_room_id"
     t.index ["start_date"], name: "index_bookings_on_start_date"
     t.index ["status"], name: "index_bookings_on_status"
   end
@@ -189,6 +185,18 @@ ActiveRecord::Schema[8.1].define(version: 2025_11_20_000008) do
     t.index ["accommodation_type_id"], name: "index_lodge_accommodation_types_on_accommodation_type_id"
     t.index ["lodge_id", "accommodation_type_id"], name: "index_lodge_accommodation_types_on_lodge_and_type", unique: true
     t.index ["lodge_id"], name: "index_lodge_accommodation_types_on_lodge_id"
+  end
+
+  create_table "lodge_closures", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.date "date", null: false
+    t.integer "reason", null: false
+    t.text "notes"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.uuid "lodge_id", null: false
+    t.uuid "bed_id"
+    t.index ["bed_id"], name: "index_lodge_closures_on_bed_id"
+    t.index ["lodge_id", "bed_id", "date"], name: "index_lodge_closures_on_lodge_and_bed_and_date", unique: true
   end
 
   create_table "lodges", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -304,36 +312,9 @@ ActiveRecord::Schema[8.1].define(version: 2025_11_20_000008) do
     t.index ["valid_from", "valid_to"], name: "index_pricing_tables_on_valid_from_and_valid_to"
   end
 
-  create_table "room_closures", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
-    t.uuid "room_id", null: false
-    t.date "date", null: false
-    t.integer "reason", null: false
-    t.decimal "custom_price_per_night", precision: 10, scale: 2
-    t.text "notes"
-    t.datetime "created_at", null: false
-    t.datetime "updated_at", null: false
-    t.index ["room_id", "date"], name: "index_room_closures_on_room_id_and_date", unique: true
-    t.index ["room_id"], name: "index_room_closures_on_room_id"
-  end
-
-  create_table "rooms", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
-    t.uuid "lodge_id", null: false
-    t.uuid "accommodation_type_id", null: false
-    t.string "name", null: false
-    t.text "description"
-    t.jsonb "photos", default: [], null: false
-    t.boolean "active", default: true, null: false
-    t.datetime "created_at", null: false
-    t.datetime "updated_at", null: false
-    t.index ["accommodation_type_id"], name: "index_rooms_on_accommodation_type_id"
-    t.index ["active"], name: "index_rooms_on_active"
-    t.index ["lodge_id", "name"], name: "index_rooms_on_lodge_id_and_name"
-    t.index ["lodge_id"], name: "index_rooms_on_lodge_id"
-  end
-
   add_foreign_key "bed_assignments", "beds"
   add_foreign_key "bed_assignments", "bookings"
-  add_foreign_key "beds", "rooms"
+  add_foreign_key "beds", "lodges"
   add_foreign_key "booking_cancellations", "admin_users", column: "cancelled_by_admin_id"
   add_foreign_key "booking_cancellations", "bookings"
   add_foreign_key "booking_cancellations", "payments", column: "refund_payment_id"
@@ -342,20 +323,18 @@ ActiveRecord::Schema[8.1].define(version: 2025_11_20_000008) do
   add_foreign_key "bookings", "admin_users", column: "approved_by_admin_id"
   add_foreign_key "bookings", "admin_users", column: "flat_rate_set_by_admin_id"
   add_foreign_key "bookings", "lodges"
-  add_foreign_key "bookings", "rooms"
   add_foreign_key "cancellation_policy_rules", "accommodation_types"
   add_foreign_key "cancellation_policy_rules", "lodges"
   add_foreign_key "line_items", "bookings"
   add_foreign_key "lodge_accommodation_types", "accommodation_types"
   add_foreign_key "lodge_accommodation_types", "lodges"
+  add_foreign_key "lodge_closures", "beds"
+  add_foreign_key "lodge_closures", "lodges"
   add_foreign_key "member_discounts", "accommodation_types"
   add_foreign_key "member_discounts", "lodges"
   add_foreign_key "payments", "bookings"
   add_foreign_key "policies", "pricing_tables"
   add_foreign_key "pricing_overrides", "admin_users", column: "created_by_admin_id"
-  add_foreign_key "room_closures", "rooms"
-  add_foreign_key "rooms", "accommodation_types"
-  add_foreign_key "rooms", "lodges"
 
   create_function :booking_events_immutable, sql_definition: <<-'SQL'
       CREATE OR REPLACE FUNCTION public.booking_events_immutable()

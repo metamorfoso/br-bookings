@@ -1,7 +1,7 @@
 require "test_helper"
 
 class PolicyTest < ActiveSupport::TestCase
-  test "target kind must be a room or a lodge" do
+  test "target kind must be a lodge" do
     policy = Policy.new(target_kind: "bed", target_id: SecureRandom.uuid, valid_from: Date.today)
 
     assert_not policy.valid?
@@ -9,10 +9,10 @@ class PolicyTest < ActiveSupport::TestCase
   end
 
   test "a target can only have one policy" do
-    room = build_room
-    Policy.create!(target_kind: "room", target_id: room.id, valid_from: Date.today)
+    lodge = build_lodge
+    Policy.create!(target_kind: "lodge", target_id: lodge.id, valid_from: Date.today)
 
-    duplicate = Policy.new(target_kind: "room", target_id: room.id, valid_from: Date.today)
+    duplicate = Policy.new(target_kind: "lodge", target_id: lodge.id, valid_from: Date.today)
 
     assert_not duplicate.valid?
     assert_includes duplicate.errors[:target_id], "has already been taken"
@@ -20,7 +20,7 @@ class PolicyTest < ActiveSupport::TestCase
 
   test "valid to must not be before valid from" do
     policy = Policy.new(
-      target_kind: "room",
+      target_kind: "lodge",
       target_id: SecureRandom.uuid,
       valid_from: Date.new(2025, 6, 1),
       valid_to: Date.new(2025, 1, 1)
@@ -31,12 +31,12 @@ class PolicyTest < ActiveSupport::TestCase
   end
 
   test "a policy may pin a pricing table" do
-    room = build_room
+    lodge = build_lodge
     table = PricingTable.create!(
-      name: "Premium", scope_kind: "room", scope_id: room.id, valid_from: Date.today
+      name: "Premium", scope_kind: "lodge", scope_id: lodge.id, valid_from: Date.today
     )
     policy = Policy.create!(
-      target_kind: "room", target_id: room.id, valid_from: Date.today,
+      target_kind: "lodge", target_id: lodge.id, valid_from: Date.today,
       pricing_table: table
     )
 
@@ -44,22 +44,22 @@ class PolicyTest < ActiveSupport::TestCase
   end
 
   test "a policy without a pricing table falls back to the scope lookup" do
-    room = build_room
+    lodge = build_lodge
     policy = Policy.create!(
-      target_kind: "room", target_id: room.id, valid_from: Date.today
+      target_kind: "lodge", target_id: lodge.id, valid_from: Date.today
     )
 
     assert_nil policy.pricing_table
   end
 
-  test "a room finds its own policy" do
-    room = build_room
+  test "a lodge finds its own policy" do
+    lodge = build_lodge
     policy = Policy.create!(
-      target_kind: "room", target_id: room.id, valid_from: Date.today,
+      target_kind: "lodge", target_id: lodge.id, valid_from: Date.today,
       allows_whole_target: true
     )
 
-    assert_equal policy, room.policy
+    assert_equal policy, lodge.policy
   end
 end
 
@@ -101,9 +101,9 @@ class AdminUserTest < ActiveSupport::TestCase
   end
 end
 
-class RoomClosureTest < ActiveSupport::TestCase
+class LodgeClosureTest < ActiveSupport::TestCase
   test "reason must be a known reason" do
-    closure = RoomClosure.new(room: build_room, date: Date.today)
+    closure = LodgeClosure.new(lodge: build_lodge, date: Date.today)
 
     # Rails 8 enums reject an unknown value at assignment time rather than
     # at validation time.
@@ -112,31 +112,33 @@ class RoomClosureTest < ActiveSupport::TestCase
     end
   end
 
-  test "a room cannot be closed twice for the same date" do
-    room = build_room
-    RoomClosure.create!(room: room, date: Date.new(2025, 12, 25), reason: "closed_season")
+  test "the same lodge and date cannot be closed twice" do
+    lodge = build_lodge
+    LodgeClosure.create!(lodge: lodge, date: Date.new(2025, 12, 25), reason: "closed_season")
 
-    duplicate = RoomClosure.new(room: room, date: Date.new(2025, 12, 25), reason: "maintenance")
+    duplicate = LodgeClosure.new(lodge: lodge, date: Date.new(2025, 12, 25), reason: "maintenance")
 
     assert_not duplicate.valid?
   end
 
-  test "a closure may carry a custom nightly price" do
-    closure = RoomClosure.create!(
-      room: build_room, date: Date.new(2025, 12, 25),
-      reason: "admin_block", custom_price_per_night: BigDecimal("120.00")
-    )
+  test "a closure may target one bed at the lodge" do
+    lodge = build_lodge
+    bed = build_bed(lodge: lodge)
+    closure = LodgeClosure.create!(lodge: lodge, bed: bed, date: Date.today, reason: "maintenance")
 
-    assert_equal BigDecimal("120.00"), closure.custom_price_per_night
+    assert_equal bed, closure.bed
   end
 
-  test "a custom nightly price cannot be negative" do
-    closure = RoomClosure.new(
-      room: build_room, date: Date.today, reason: "admin_block",
-      custom_price_per_night: BigDecimal("-1.00")
+  test "a closure bed must belong to the lodge" do
+    closure = LodgeClosure.new(
+      lodge: build_lodge,
+      bed: build_bed(lodge: build_lodge),
+      date: Date.today,
+      reason: "maintenance"
     )
 
     assert_not closure.valid?
+    assert_includes closure.errors[:bed], "must belong to the lodge"
   end
 end
 
