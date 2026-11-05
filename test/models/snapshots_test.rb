@@ -4,6 +4,12 @@ require "test_helper"
 # (domain §6, stack §4.5). Amounts are strings, and a shape change is a
 # version bump rather than a silent drift.
 class SnapshotsTest < ActiveSupport::TestCase
+  # A booking always names the lodge it is for, and a lodge is created when
+  # the system is set up (domain §11.19). These tests are not about the
+  # lodge, so one is created for the class.
+  setup do
+    @lodge = build_lodge
+  end
   # --- PricingSnapshot (domain §6.2) --------------------------------------
 
   test "a well formed pricing snapshot parses" do
@@ -127,13 +133,13 @@ class SnapshotsTest < ActiveSupport::TestCase
   # --- The booking-level readers ------------------------------------------
 
   test "a booking reads its pricing snapshot by the recorded version" do
-    booking = build_booking(pricing_snapshot: pricing_snapshot_payload, pricing_snapshot_version: 1)
+    booking = build_booking(lodge: @lodge, pricing_snapshot: pricing_snapshot_payload, pricing_snapshot_version: 1)
 
     assert_equal "bed", booking.pricing_snapshot!.price_basis
   end
 
   test "a booking raises when its snapshot version has no reader" do
-    booking = build_booking(pricing_snapshot: pricing_snapshot_payload, pricing_snapshot_version: 42)
+    booking = build_booking(lodge: @lodge, pricing_snapshot: pricing_snapshot_payload, pricing_snapshot_version: 42)
 
     assert_raises Snapshots::Snapshot::ShapeError do
       booking.pricing_snapshot!
@@ -141,7 +147,7 @@ class SnapshotsTest < ActiveSupport::TestCase
   end
 
   test "a cancellation reads its policy snapshot by the recorded version" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
     cancellation = booking.create_booking_cancellation!(
       reason: "guest_requested",
       cancelled_by_kind: "self_service",

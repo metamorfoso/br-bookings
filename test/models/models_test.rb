@@ -186,30 +186,42 @@ class PricingOverrideTest < ActiveSupport::TestCase
 end
 
 class BedAssignmentTest < ActiveSupport::TestCase
+  # A booking always names the lodge it is for, and a lodge is created when
+  # the system is set up (domain §11.19). These tests are not about the
+  # lodge, so one is created for the class.
+  setup do
+    @lodge = build_lodge
+  end
   test "a bed cannot be assigned twice on the same night" do
     bed = build_bed
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
     BedAssignment.create!(booking: booking, bed: bed, night_date: Date.new(2025, 12, 1))
 
-    duplicate = BedAssignment.new(booking: build_booking, bed: bed, night_date: Date.new(2025, 12, 1))
+    duplicate = BedAssignment.new(booking: build_booking(lodge: @lodge), bed: bed, night_date: Date.new(2025, 12, 1))
 
     assert_not duplicate.valid?
   end
 
   test "the same bed can be assigned on a different night" do
     bed = build_bed
-    BedAssignment.create!(booking: build_booking, bed: bed, night_date: Date.new(2025, 12, 1))
+    BedAssignment.create!(booking: build_booking(lodge: @lodge), bed: bed, night_date: Date.new(2025, 12, 1))
 
-    other = BedAssignment.new(booking: build_booking, bed: bed, night_date: Date.new(2025, 12, 2))
+    other = BedAssignment.new(booking: build_booking(lodge: @lodge), bed: bed, night_date: Date.new(2025, 12, 2))
 
     assert other.valid?
   end
 end
 
 class PaymentTest < ActiveSupport::TestCase
+  # A booking always names the lodge it is for, and a lodge is created when
+  # the system is set up (domain §11.19). These tests are not about the
+  # lodge, so one is created for the class.
+  setup do
+    @lodge = build_lodge
+  end
   test "kind, status and processor must be known values" do
     payment = Payment.new(
-      booking: build_booking, kind: "charge", status: "succeeded", processor: "stub",
+      booking: build_booking(lodge: @lodge), kind: "charge", status: "succeeded", processor: "stub",
       amount: BigDecimal("100.00"), currency: "NZD"
     )
 
@@ -234,7 +246,7 @@ class PaymentTest < ActiveSupport::TestCase
 
   test "a charge is positive and a refund is negative" do
     charge = Payment.create!(
-      booking: build_booking, kind: "charge", status: "succeeded", processor: "stub",
+      booking: build_booking(lodge: @lodge), kind: "charge", status: "succeeded", processor: "stub",
       amount: BigDecimal("100.00"), currency: "NZD"
     )
     refund = Payment.create!(
@@ -249,9 +261,15 @@ class PaymentTest < ActiveSupport::TestCase
 end
 
 class LineItemTest < ActiveSupport::TestCase
+  # A booking always names the lodge it is for, and a lodge is created when
+  # the system is set up (domain §11.19). These tests are not about the
+  # lodge, so one is created for the class.
+  setup do
+    @lodge = build_lodge
+  end
   test "kind must be a known kind" do
     line_item = LineItem.new(
-      booking: build_booking, description: "Nope",
+      booking: build_booking(lodge: @lodge), description: "Nope",
       quantity: BigDecimal("1"), amount: BigDecimal("10.00")
     )
 
@@ -264,7 +282,7 @@ class LineItemTest < ActiveSupport::TestCase
 
   test "a discount line contributes negatively" do
     line_item = LineItem.create!(
-      booking: build_booking, kind: "discount", description: "Member discount 30%",
+      booking: build_booking(lodge: @lodge), kind: "discount", description: "Member discount 30%",
       quantity: BigDecimal("1"), amount: BigDecimal("-54.00")
     )
 
@@ -273,8 +291,14 @@ class LineItemTest < ActiveSupport::TestCase
 end
 
 class BookingCancellationTest < ActiveSupport::TestCase
+  # A booking always names the lodge it is for, and a lodge is created when
+  # the system is set up (domain §11.19). These tests are not about the
+  # lodge, so one is created for the class.
+  setup do
+    @lodge = build_lodge
+  end
   test "a booking can only be cancelled once" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
     booking.create_booking_cancellation!(
       reason: "guest_requested", cancelled_by_kind: "self_service",
       cancelled_at: Time.current
@@ -290,7 +314,7 @@ class BookingCancellationTest < ActiveSupport::TestCase
 
   test "the other reason requires an explanation" do
     cancellation = BookingCancellation.new(
-      booking: build_booking, reason: "other",
+      booking: build_booking(lodge: @lodge), reason: "other",
       cancelled_by_kind: "self_service", cancelled_at: Time.current
     )
 
@@ -300,7 +324,7 @@ class BookingCancellationTest < ActiveSupport::TestCase
 
   test "an admin cancellation requires the admin" do
     cancellation = BookingCancellation.new(
-      booking: build_booking, reason: "admin_cancelled",
+      booking: build_booking(lodge: @lodge), reason: "admin_cancelled",
       cancelled_by_kind: "admin", cancelled_at: Time.current
     )
 
@@ -310,7 +334,7 @@ class BookingCancellationTest < ActiveSupport::TestCase
 
   test "a self service cancellation needs no admin" do
     cancellation = BookingCancellation.new(
-      booking: build_booking, reason: "guest_requested",
+      booking: build_booking(lodge: @lodge), reason: "guest_requested",
       cancelled_by_kind: "self_service", cancelled_at: Time.current
     )
 

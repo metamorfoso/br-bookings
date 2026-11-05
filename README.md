@@ -23,6 +23,12 @@ audit event, but it does **not** write `BedAssignment` rows — so a pending
 booking does not yet actually hold beds. The seam is marked in
 `app/models/booking.rb` rather than faked.
 
+A booking records **what was requested**: `booking_kind` (the kind of
+booking), `lodge_id` (where), and a mix of `BookingBedRequest` rows
+saying which bed kinds and how many of each — rather than a polymorphic
+`target_kind`/`target_id` pair or a bare bed count. See
+`architecture/01-domain-model.md` §11.19 and §11.21.
+
 ## Stack
 
 | Layer | Choice |
@@ -49,8 +55,18 @@ booking does not yet actually hold beds. The seam is marked in
   `BookingEvent.event_type/actor_kind`, `LineItem.kind`).
   `Bed.kind` is a plain string with an inclusion validation against
   `Bed::KINDS` (domain §3.5), and the polymorphic discriminator pairs
-  (`target_kind`, `scope_kind`) stay strings because they pair with a UUID
-  and are matched as string literals in the domain's SQL.
+  (`Policy.target_kind`, `PricingTable.scope_kind`) stay strings because
+  they pair with a UUID and are matched as string literals in the
+  domain's SQL.
+- **The booking target.** `Booking.booking_kind` is the *kind of booking*
+  (`"bed"` or `"lodge"`) and `Booking.lodge_id` is the lodge — both
+  recorded up front from the booking form, because the lodge is the scope
+  of the policy gate, the rate lookup and the advisory lock. It is not a
+  polymorphic pointer to "the thing that was booked" (domain §11.19).
+- **The request.** `BookingBedRequest` records what was asked for: one
+  row per bed kind, with how many of that kind. The allocator fulfils
+  that mix exactly, or refuses and says why — it never substitutes a
+  different kind (domain §3.9a, §11.21).
 - **Audit trail.** `booking_events` is append-only at both layers: the
   model refuses updates and destroys, and an `fx`-managed Postgres trigger
   blocks `UPDATE`/`DELETE` outright. `diff_snapshot` never carries a PII

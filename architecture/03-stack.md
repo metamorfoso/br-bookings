@@ -239,7 +239,7 @@ All of the above require Ruby ≥ 3.x. ActiveAdmin 3.5.2 requires Ruby
 
 ### 4.1 Entity mapping
 
-The 18 entities in the roomless `01-domain-model.md` §2 model map onto
+The 19 entities in the roomless `01-domain-model.md` §2 model map onto
 ActiveRecord models with no structural compromise:
 
 | Domain entity | Model | Notes |
@@ -249,12 +249,13 @@ ActiveRecord models with no structural compromise:
 | `AccommodationType` | `AccommodationType` | Seeded with `catered`, `self_catered` |
 | `LodgeAccommodationType` | `LodgeAccommodationType` | Join model, composite unique index |
 | `LodgeClosure` | `LodgeClosure` | Admin-blocked dates; whole lodge or specific beds; composite unique `(lodge_id, bed_id, date)` |
-| `Policy` | `Policy` | Polymorphic `target_kind` / `target_id`; gates which targets are offered (domain §3.6a) |
+| `Policy` | `Policy` | Polymorphic `target_kind` / `target_id`; gates which kinds of booking are offered (domain §3.6a) |
 | `PricingTable` | `PricingTable` | Polymorphic `scope_kind` / `scope_id`; `cells` jsonb blob keyed by price basis |
 | `PricingOverride` | `PricingOverride` | Polymorphic `scope_kind` / `scope_id`; `applies_to_member_tiers` and `applies_to_price_bases` jsonb arrays |
 | `MemberDiscount` | `MemberDiscount` | Per-lodge tier overrides |
 | `CancellationPolicyRule` | `CancellationPolicyRule` | Per-lodge overrides; rule engine in §4.4 |
-| `Booking` | `Booking` | Central record; `target_kind` / `target_id` / `price_basis`; see §4.2 |
+| `Booking` | `Booking` | Central record; `booking_kind` / `lodge_id` / `bed_count` / `price_basis`; see §4.2 |
+| `BookingBedRequest` | `BookingBedRequest` | What was asked for: one row per bed kind, with a count; composite unique `(booking_id, bed_kind)` (domain §3.9a) |
 | `BedAssignment` | `BedAssignment` | **Occupancy record**; composite unique `(bed_id, night_date)` (domain §3.10) |
 | `BookingCancellation` | `BookingCancellation` | `booking_id` uniquely indexed — one per booking, ever |
 | `LineItem` | `LineItem` | |
@@ -278,12 +279,17 @@ Use `gen_random_uuid()` (pgcrypto is built in from PostgreSQL 13) as the
 database default rather than generating UUIDs in Ruby, so inserts from
 raw SQL and bulk operations also get keys.
 
-**Enums.** `target_kind`, `price_basis`, `status`, `reason`, `event_type`,
+**Enums.** `booking_kind`, `price_basis`, `status`, `reason`, `event_type`,
 `scope_kind`, `effect_type`, `night_type`, and `Bed.kind` are all
 enumerations. Rails enums are integers by default; the domain model
 specifies symbolic values and integer statuses for `LodgeClosure`.
 Use Rails' integer-backed enums consistently and document the mapping,
 matching the `riparide` convention (`enum status: { initiated: 0, ... }`).
+
+`booking_kind` and `Policy.target_kind` are strings with inclusion
+validations, not Rails enums: both are discriminator halves of a pair
+whose companion is a UUID, and the domain matches them as string literals.
+`booking_kind` is not a discriminator in the polymorphic sense — see §4.2.
 
 **`Bed.kind` is deliberately not a Rails enum.** It is a string column
 with an inclusion validation against `Bed::KINDS`, because the
@@ -317,26 +323,57 @@ bookings).
 model's "not stored" list (domain §10.1), do **not** add IP address,
 user agent, or any behavioural tracking to these.
 
-**Derived location fields on `Booking`.** `lodge_id` and `bed_count`
-are derived from the booking's `BedAssignment` rows (domain §3.9). They
-are denormalised onto the booking so the admin list can filter and group
-without a join per row.
+**The location on `Booking` is an input.** `lodge_id` is the lodge the
+booking is for, and it is known from the moment the member selects it in
+the booking form (domain §3.9, §11.19). It is a required foreign key, not
+a field derived from the `BedAssignment` rows.
 
-They are written **once**, in the same transaction that writes the
-`BedAssignment` rows, and never recomputed. This is important: the
-beds assigned to a booking are frozen (domain §3.10), so a bed that is
-deactivated later does not change what the booking reports.
+The direction of derivation runs the other way: the assignment rows are
+resolved *from* `lodge_id` and the allocation rule. This is what lets a
+draft booking be located, filtered and priced before it holds any beds,
+and it is why the advisory lock is taken on the lodge before allocation
+runs (domain §4.5).
+
+`bed_count` is the **total** number of beds requested — the sum of the
+booking's `BookingBedRequest` rows (domain §3.9a). It is written with
+those rows, in the same transaction, and never changed. It exists so the
+admin list can filter and group by booking size without an aggregate,
+and so the pricing line quantity (domain §3.12) and the pricing
+snapshot's `beds_occupied` (domain §6.2) have a column to read.
+
+**`BookingBedRequest` is the request, not the allocation.** One row per
+bed kind in the request, with how many of that kind were wanted. The
+rows are written together in one transaction and validated as a set —
+`bed_count` on the booking must equal their sum. A whole-lodge booking
+has no request rows: "every active bed at the lodge" is a rule, not a
+list the member composed.
+
+This is not the same shape as `BedAssignment`. `BedAssignment` rows
+record a fact about the world — this bed is occupied on this night — and
+their unique index on `(bed_id, night_date)` is the structural
+double-booking guarantee (domain §3.10). `BookingBedRequest` rows record
+a wish; their unique index on `(booking_id, bed_kind)` prevents a
+malformed request. One is the authority, the other is the record of an
+intention (domain §11.21).
 
 **`Bed.kind`** is a plain string column with an inclusion validation
 against `Bed::KINDS` — not a Rails enum, and not a lookup table in v1
-(domain §3.5).
+(domain §3.5). `BookingBedRequest.bed_kind` is validated against the
+same constant, so a request can only ask for a kind the inventory model
+knows about.
 
-**`Booking.target_kind` / `target_id`** is a polymorphic pair, like
-`PricingTable.scope_kind` / `scope_id`. There is no Rails polymorphic
-association here, because the target is read far less often than it is
-written and the set of kinds is fixed — a `case` on `target_kind` in
-the target resolver (domain §4.5) is clearer than an association that
-must be resolved dynamically.
+**`Booking.booking_kind` is not a polymorphic discriminator.** It is a
+*product descriptor*: `"bed"` (a mix of beds at the lodge) or `"lodge"`
+(the whole lodge). Every booking is at exactly one lodge, so there is no
+table to discriminate — the field selects the `Policy` switch, the
+approval route and which request shape applies instead (domain §11.19).
+
+The genuinely polymorphic pairs in the model are `Policy.target_kind` /
+`Policy.target_id` and `PricingTable.scope_kind` / `PricingTable.scope_id`
+(and the same on `PricingOverride`). Those use a `case` on the
+discriminator rather than a Rails polymorphic association, because the
+discriminator is read far less often than it is written and the set of
+kinds is fixed. `Booking` is not one of them.
 
 ### 4.3 The append-only audit trail
 
@@ -1375,7 +1412,7 @@ Ordered so that each step is verifiable.
    `rails new bookings -d postgresql --skip-jbuilder --skip-action-mailbox --skip-action-text`
    (Solid Queue, Solid Cache, Kamal, Thruster, Propshaft, and the
    Dockerfile are included by default in Rails 8.1.)
-3. **Set up the model layer.** Generate migrations for all 18 entities
+3. **Set up the model layer.** Generate migrations for all 19 entities
    per domain §3. UUID primary keys, the enum mappings, the jsonb
    snapshot columns, and the indexes — in particular the composite
    unique on `bed_assignments (bed_id, night_date)`, the composite

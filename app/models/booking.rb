@@ -1,21 +1,24 @@
 # The central record (domain §3.9). Captures everything about a reservation.
 #
-# Two structural decisions are load-bearing here:
+# A booking records *what was requested*: which lodge, which kind of
+# booking, and which beds of which kinds. Two structural decisions are
+# load-bearing here:
 #
-# 1. `target_kind` / `target_id` is a polymorphic *pair*, not a Rails
-#    polymorphic association (stack §4.2). The set of kinds is fixed and a
-#    `case` in the target resolver is clearer than a dynamically-resolved
-#    association.
+# 1. `booking_kind` is the **kind of booking** — a product descriptor, not a
+#    pointer to a polymorphic target. Every booking is at exactly one lodge,
+#    so there is no table to discriminate; the field selects the policy
+#    switch, the approval route and which request shape applies instead
+#    (domain §11.19).
 #
-# 2. `lodge_id` and `bed_count` are *derived* from the assigned beds but
-#    *stored* denormalised, written once when the beds are assigned and never
-#    recomputed (domain §3.9). The assigned beds are frozen, so a bed
-#    deactivated later does not change what the booking reports.
+# 2. `lodge_id` and `bed_count` are **inputs**, known from the booking form
+#    before any bed is assigned. The beds themselves are recorded in
+#    BedAssignment rows, which are the authority on occupancy (domain
+#    §3.10). `bed_count` is the total across the booking's request rows.
 class Booking < ApplicationRecord
   include AASM
   include PersistingEvents
 
-  TARGET_KINDS = %w[bed lodge].freeze
+  BOOKING_KINDS = %w[bed lodge].freeze
   PRICE_BASES = %w[bed lodge].freeze
   CURRENCY = "NZD".freeze
 
@@ -36,18 +39,18 @@ class Booking < ApplicationRecord
   }, prefix: true
 
   # The basis the rate lookup keyed off (domain §3.9). Stored separately
-  # from `target_kind` because the pricing basis is what the rate lookup and
-  # the overrides key off.
-  #
-  # `target_kind` stays a plain string: it is the discriminator half of a
-  # polymorphic pair (`target_kind` + `target_id`), not a value vocabulary.
+  # from `booking_kind` because the pricing basis is what the rate lookup
+  # and the overrides key off, and keeping them distinct lets a future
+  # policy express "this lodge is sold as a unit but priced per bed"
+  # without a schema change. It is set explicitly by the booking-creation
+  # path, not derived from `booking_kind` (domain §11.19).
   enum :price_basis, {
     bed: 0,
     lodge: 1
   }, prefix: true
 
   belongs_to :accommodation_type, optional: true
-  belongs_to :lodge, optional: true
+  belongs_to :lodge
   belongs_to :approved_by_admin, class_name: "AdminUser", optional: true
   belongs_to :flat_rate_set_by_admin, class_name: "AdminUser", optional: true
 
@@ -57,6 +60,9 @@ class Booking < ApplicationRecord
   # letting the database's foreign key raise a raw constraint error.
   has_many :booking_events, dependent: :restrict_with_error
   has_one  :booking_cancellation, dependent: :destroy
+  # What was asked for: which bed kinds, and how many of each (domain
+  # §3.9a). The rows are written together and never changed.
+  has_many :bed_requests, class_name: "BookingBedRequest", dependent: :destroy
   has_many :bed_assignments, dependent: :destroy
   has_many :beds, through: :bed_assignments
   has_many :payments, dependent: :destroy
@@ -67,7 +73,7 @@ class Booking < ApplicationRecord
   validates :start_date, presence: true
   validates :end_date, presence: true
   validates :party_size, numericality: { greater_than: 0 }
-  validates :target_kind, inclusion: { in: TARGET_KINDS }
+  validates :booking_kind, inclusion: { in: BOOKING_KINDS }
   validates :currency, presence: true
   validate :end_date_after_start_date
 
@@ -184,14 +190,6 @@ class Booking < ApplicationRecord
     (start_date...end_date).to_a
   end
 
-  # The entity this booking targets.
-  def target
-    case target_kind
-    when "bed" then Bed.find_by(id: target_id)
-    when "lodge" then Lodge.find_by(id: target_id)
-    end
-  end
-
   # ---------------------------------------------------------------------
   # Confirmation token (domain §3.9, §11.4)
   # ---------------------------------------------------------------------
@@ -279,8 +277,9 @@ class Booking < ApplicationRecord
     "start_date" => "dates_changed",
     "end_date" => "dates_changed",
     "party_size" => "party_size_changed",
-    "target_kind" => "target_changed",
-    "target_id" => "target_changed",
+    "booking_kind" => "target_changed",
+    "lodge_id" => "target_changed",
+    "bed_count" => "target_changed",
     "price_basis" => "price_basis_changed",
     "flat_rate_override" => "flat_rate_override_applied",
     "contact_email" => "contact_details_changed",

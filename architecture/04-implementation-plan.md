@@ -3,7 +3,7 @@
 **Repo:** `br-bookings` — Rails 8.1.4 / Ruby 3.4.12 / PostgreSQL 17, freshly
 generated. Zero models, zero migrations at the time of writing.
 
-**Source of truth:** `01-domain-model.md` (18 entities in the roomless
+**Source of truth:** `01-domain-model.md` (19 entities in the roomless
 bed-centric model, decisions §11.12–§11.16), `03-stack.md` (§4.1–§4.7
 Rails mapping, §4.2 conventions), `TODO.md` (open items).
 
@@ -90,11 +90,11 @@ inserts on the next shape change.
 
 ## Phase 1 — Schema & migrations
 
-18 entities. UUID primary keys throughout, `gen_random_uuid()` DB default,
+19 entities. UUID primary keys throughout, `gen_random_uuid()` DB default,
 integer-backed Rails enums (mapping documented per stack §4.2),
 `decimal(10,2)` money, `jsonb` snapshots, `timestamptz` timestamps.
 
-8 migrations in dependency order:
+9 migrations in dependency order:
 
 | # | Migration | Tables | Key constraints |
 |---|---|---|---|
@@ -106,17 +106,24 @@ integer-backed Rails enums (mapping documented per stack §4.2),
 | 6 | `create_bookings` | `bookings`, `bed_assignments`, `line_items`, `booking_cancellations`, `booking_events`, `payments` | **unique `bed_assignments (bed_id, night_date)`**; unique `booking_cancellations.booking_id`; unique `bookings.confirmation_token_hash` |
 | 7 | `create_booking_events_immutability` | *(trigger only)* | `fx`-managed function + trigger blocking UPDATE/DELETE on `booking_events` |
 | 8 | `remove_rooms_from_v1` | *(schema change)* | drops `rooms`; moves `beds` to `lodge_id`; renames `room_closures` to `lodge_closures`; drops room targets/scopes and closure pricing |
+| 9 | `refactor_booking_target_to_booking_kind` | `booking_bed_requests` | renames `bookings.target_kind` → `booking_kind`; drops `bookings.target_id`; `bookings.lodge_id` NOT NULL; **unique `booking_bed_requests (booking_id, bed_kind)`**; `check (bed_count > 0)` |
+
+Migration 9 is guarded: it refuses to run against a database that has
+bookings, because there were no records to backfill and silently losing
+them would be worse than failing loudly.
 
 ### Notable schema details
 
 **`bookings`**
 
-- `target_kind` / `target_id` polymorphic pair — **no Rails polymorphic
-  association** (stack §4.2: "a `case` on `target_kind` in the target
-  resolver is clearer")
-- `price_basis` — the basis the rate lookup keyed off
-- Denormalised `lodge_id`, `bed_count` — written once, never
-  recomputed (§3.9)
+- `booking_kind` — the **kind of booking** (`"bed"` \| `"lodge"`); a
+  product descriptor, **not** a polymorphic discriminator (domain §11.19)
+- `price_basis` — the basis the rate lookup keyed off; set explicitly,
+  not derived from `booking_kind`
+- `lodge_id` — the lodge booked; **required**, and an **input** known from
+  the booking form, not derived from the assignment rows (§3.9, §11.19)
+- `bed_count` — the **total** number of beds requested; equals the sum of
+  the booking's `booking_bed_requests` rows (§3.9a, §11.21)
 - `discount_snapshot` jsonb, `pricing_snapshot` jsonb
 - `discount_snapshot_version` int `NOT NULL DEFAULT 1`,
   `pricing_snapshot_version` int `NOT NULL DEFAULT 1`
@@ -127,6 +134,10 @@ integer-backed Rails enums (mapping documented per stack §4.2),
 - `flat_rate_override` + `flat_rate_reason` + `flat_rate_set_by_admin_id` +
   `flat_rate_set_at`
 - `currency` — 3-letter string, `"NZD"`
+
+**`booking_bed_requests`** — what was asked for: one row per bed kind,
+with how many of that kind. Composite unique `(booking_id, bed_kind)`;
+`bed_count > 0`; `bed_kind` validated against `Bed::KINDS` (§3.9a).
 
 **`bed_assignments`** — one row per bed per night. The composite unique
 index is the structural double-booking prevention (§3.10). Indexes on
@@ -188,7 +199,7 @@ exclusive); `refund_percentage`; `priority`; `is_default`; `lodge_id` /
 
 ## Phase 2 — Models
 
-18 models. Beyond plain ActiveRecord:
+19 models. Beyond plain ActiveRecord:
 
 ### `Bed`
 
@@ -230,8 +241,9 @@ whiny_persistence: true`:
 (§10.2):
 
 - *Include* old/new: `status`, `start_date`, `end_date`, `party_size`,
-  `target_kind`, `target_id`, `price_basis`, `is_member_booking`,
-  `member_work_party_credits`, pricing/discount totals, `flat_rate_override`
+  `booking_kind`, `lodge_id`, `bed_count`, `price_basis`,
+  `is_member_booking`, `member_work_party_credits`, pricing/discount
+  totals, `flat_rate_override`
 - *Exclude values*: `contact_name`, `contact_email`, `contact_phone`,
   `special_notes`, `confirmation_token_hash` — record
   `{"field": …, "changed": true, "fingerprint": "sha256:…"}` only
@@ -377,6 +389,8 @@ not a runnable booking system.**
 - §11.17.3 per-kind pricing
 - §11.17.4 `BedKind` as lookup table
 - §11.17.6 `Policy` on beds
+- §11.17.7 whether a request ever names no kind
+- §11.17.8 per-kind availability for the booking form
 - §11.18.1 `actor_identifier` vs. erasure (blocks the privacy policy)
 - §11.18.3 rate limiting on the public booking form
 - §11.18.4 email delivery failure / bounce handling
@@ -384,6 +398,21 @@ not a runnable booking system.**
 - §11.18.6 timezone for `days_until_check_in`
 
 **Resolved by this slice:** §11.17.5 snapshot schema drift → decision (c).
+
+---
+
+## Applying the booking-target reframe
+
+The domain model was reworked after the model layer shipped: a booking
+records **what was requested** — `booking_kind`, `lodge_id`, and a mix of
+`BookingBedRequest` rows — rather than a polymorphic `target_kind` /
+`target_id` pair, and `lodge_id` is an input rather than a derived field
+(domain §11.19, §11.21).
+
+Migration 9 applies that to the schema; the models, test builders and
+tests follow it. **No behaviour changes** — the booking still holds no
+beds until the service layer lands. The allocation service is the next
+slice.
 
 ---
 

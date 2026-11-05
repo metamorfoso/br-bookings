@@ -97,6 +97,7 @@ Lodge ─< MemberDiscount (per-lodge tier overrides)
 
 Booking ─> AccommodationType
 Booking ─< BookingCancellation
+Booking ─< BookingBedRequest    (what was asked for: kind + count per kind)
 Booking ─< BedAssignment >─ Bed
 Booking ─< LineItem
 Booking ─< BookingEvent
@@ -106,16 +107,16 @@ AdminUser (separate identity, password auth)
 Payment (stub processor; will be Stripe later)
 ```
 
-**The two target kinds.** A booking targets exactly one of:
+**The two booking kinds.** A booking is one of:
 
-| Target kind | Selects | Price basis |
+| Booking kind | Selects | Price basis |
 |---|---|---|
-| `bed` | a count of beds at a lodge | `bed` |
+| `bed` | a named mix of beds at a lodge | `bed` |
 | `lodge` | every bed at a lodge | `lodge` |
 
-Every target resolves to a **set of beds**. Occupancy is recorded against
-those beds; the target is recorded separately and is what determines the
-price. See §3.9 and §4.5.
+Every booking resolves to a **set of beds**. Occupancy is recorded against
+those beds; the request is recorded separately and is what determines the
+price. See §3.9, §3.9a and §4.5.
 
 ---
 
@@ -201,21 +202,24 @@ those are at booking time.
 | `Policy` on a room | `Policy` is lodge-scoped only. |
 
 **Why this was worth it.** Retrospectively adding a target concept to a
-booking model means rethinking what `target_id` means, which price bases
-exist, what `Policy` decides, and what the availability rollup returns.
-Doing that later means doing it badly, on top of a working system. Doing
-it now, before the service layer exists, meant the service layer could be
-written against the simplified model from the start.
+booking model means rethinking what a booking records about what was
+requested, which price bases exist, what `Policy` decides, and what the
+availability rollup returns. Doing that later means doing it badly, on
+top of a working system. Doing it now, before the service layer exists,
+meant the service layer could be written against the simplified model
+from the start.
 
 **Rooms may come back.** If the club later wants to sell a specific room,
 or to let guests choose a particular bunk — which *is* located in a
 specific room — then `Room` returns, `bed.room_id` returns, and `room`
-joins the target kinds and price bases. The parts of the model that would
+joins the booking kinds and price bases. The parts of the model that would
 need to change are:
 
 - `beds` gains `room_id` (and `lodge_id` becomes derivable rather than
   stored)
-- `Booking.target_kind` gains `room`; `price_basis` gains `room`
+- `Booking.booking_kind` gains `room`; `price_basis` gains `room`;
+  `bookings.room_id` is added (a room is a *product* with its own
+  location, so it needs its own column — see §11.19)
 - `PricingTable.scope_kind` and `PricingOverride.scope_kind` gain `room`
 - `Policy.target_kind` gains `room`, and `allows_whole_target` /
   `allows_bed_target` gain their room-level meaning
@@ -224,10 +228,12 @@ need to change are:
 - allocation gains a room-scoped variant, and the specificity ordering
   (§3.7) gains its `room` tier
 
-The polymorphic `scope_kind`/`scope_id` and `target_kind`/`target_id`
-pairs are deliberately kept in this shape so that adding `room` back is a
-data change rather than a schema change. The `room` value is simply not
-currently offered.
+The polymorphic `scope_kind`/`scope_id` and `Policy.target_kind`/
+`Policy.target_id` pairs are deliberately kept in this shape so that
+adding `room` back is a data change rather than a schema change. The
+`room` value is simply not currently offered. The *booking* target is
+not one of these pairs: `Booking.booking_kind` is a product descriptor,
+not a pointer to an entity (§11.19).
 
 **Bed `kind` is unaffected.** `Bed.kind` (§3.5) survives the removal of
 rooms. The mix of bed types at a lodge — doubles, bunks, sofas — is real
@@ -418,8 +424,8 @@ change, not a schema change.
 
 A `Policy` answers **two questions**:
 
-1. **Is this target offered?** `allows_whole_target` — "may this lodge
-   be booked as a whole?" `allows_bed_target` — "may beds at it be
+1. **Is this kind of booking offered?** `allows_whole_target` — "may this
+   lodge be booked as a whole?" `allows_bed_target` — "may beds at it be
    booked?"
 2. **At what price?** `pricing_table_id` when set; otherwise the
    scope-based resolver in §3.7 is used.
@@ -430,9 +436,9 @@ and it is derived from `BedAssignment` (§3.10) and `LodgeClosure`
 
 | Concern | Owner |
 |---|---|
-| Which targets are offered | `Policy` |
+| Which kinds of booking are offered | `Policy` |
 | What each costs | `Policy` → `PricingTable` (or scope-based resolver) |
-| Whether a target is free for a date range | `BedAssignment` + `LodgeClosure` |
+| Whether the requested beds are free for a date range | `BedAssignment` + `LodgeClosure` |
 | How much of a lodge is taken | derived rollup |
 
 #### The consequence: filling a lodge does not change the price
@@ -444,11 +450,11 @@ member who happened to book twenty of twenty beds would be charged a
 different amount from one who booked nineteen, with no admin decision
 involved and no way for the member to predict it.
 
-Under the `Policy` model the price basis is **the target the member
-selected**, recorded on the booking at creation time and frozen there.
-Booking "3 beds" is priced per bed even if a later booking fills the
-lodge. Booking "the whole lodge" is priced at the lodge rate because
-that is the target that was selected.
+Under the `Policy` model the price basis is **the kind of booking the
+member selected**, recorded on the booking at creation time and frozen
+there. Booking three beds is priced per bed even if a later booking
+fills the lodge. Booking "the whole lodge" is priced at the lodge rate
+because that is the kind of booking that was selected.
 
 A lodge may be configured either way:
 
@@ -530,9 +536,9 @@ A lodge-scoped table can carry both bases. The specificity ordering
 
 The two keys correspond exactly to the two **price bases** (§3.9):
 
-| Key | Applies when the booking's target is… |
+| Key | Applies when the booking's kind is… |
 |---|---|
-| `bed` | a count of beds |
+| `bed` | a requested mix of beds |
 | `lodge` | the whole lodge (every bed at it) |
 
 A basis with no entry in `cells` is *not priceable*. Combined with
@@ -758,12 +764,11 @@ The central record. Captures everything about a reservation.
 | `id` | UUID | |
 | `confirmation_token_hash` | string (unique, indexed) | hashed; raw token emailed |
 | `confirmation_token_rotated_at` | datetime, nullable | when the token was last rotated (re-sent); null = original token still active |
-| `target_kind` | enum | `bed` \| `lodge` — what the booking selects (`room` may return — see §3.4) |
-| `target_id` | FK (polymorphic by `target_kind`) | the Lodge selected |
-| `price_basis` | enum | `bed` \| `lodge` — how it is priced; see §4.5 |
+| `booking_kind` | enum | `bed` \| `lodge` — **the kind of booking**; what product was selected (`room` may return — see §3.4, §11.19) |
+| `price_basis` | enum | `bed` \| `lodge` — how it is priced; see §4.5, §11.19 |
 | `accommodation_type_id` | FK → AccommodationType, nullable | nullable if not applicable |
-| `lodge_id` | FK → Lodge, nullable | **derived** from the beds assigned; denormalised for admin filtering |
-| `bed_count` | int | **derived** — count of beds assigned |
+| `lodge_id` | FK → Lodge | **the lodge booked** — known up front from the booking form; required (§11.19) |
+| `bed_count` | int | how many beds were asked for in total; equals the sum of the request rows (§3.9a) |
 | `requires_admin_approval` | bool | derived from the target kind and policy; admin can override |
 | `approved_by_admin_id` | FK → AdminUser, nullable | |
 | `approved_at` | datetime, nullable | |
@@ -791,55 +796,65 @@ The central record. Captures everything about a reservation.
 | `special_notes` | text, nullable | from booker |
 | `created_at`, `updated_at` | datetime | |
 
-#### Target and price basis
+#### What was requested
 
-`target_kind` + `target_id` record **what was selected** — the unit the
-member chose to book. `price_basis` records **how it is priced**, which
-for a whole-lodge target differs from the sum of the underlying bed rates
+`booking_kind` + `lodge_id` + the `BookingBedRequest` rows (§3.9a) record
+**what was requested** — which lodge, which kind of booking, and which
+beds of which kinds. `price_basis` records **how it is priced**, which for
+a whole-lodge booking differs from the sum of the underlying bed rates
 (§3.7).
 
 The two are recorded separately and **frozen at booking time**. A later
 change to the club's rates, to the lodge's policy, or to the lodge's bed
 composition does not re-price an existing booking.
 
-`target_kind` and `price_basis` usually agree — a `lodge` target is
+`booking_kind` and `price_basis` usually agree — a whole-lodge booking is
 priced on the `lodge` basis — but they are stored separately because the
 pricing basis is what the rate lookup and the overrides key off, and
 keeping them distinct lets a future policy express "this lodge is sold
-as a unit but priced per bed" without a schema change.
+as a unit but priced per bed" without a schema change. `price_basis` is
+therefore **not derivable** from `booking_kind`; the booking-creation
+path sets it explicitly (§11.19).
 
-#### The `bed` target is a count, not a selection
+`booking_kind` is not a pointer to a table. Every booking is at exactly
+one lodge, so there is nothing to discriminate — `booking_kind` selects
+the policy switch, the approval route and which request shape applies
+instead (§11.19).
 
-A `bed` target does not name particular beds. It means **"this many beds
-at this lodge"**, and the system allocates which beds those are at
-booking time (§4.5).
+#### The `bed` kind is a mix of kinds and counts, not a selection
+
+A `bed`-kind booking does not name particular beds. It names **how many
+beds of which kinds** it wants — "one double and two bunks" — and the
+system allocates which beds of each kind those are at booking time
+(§4.5, §4.6).
 
 This is the consequence of removing rooms (§3.4). The guest does not
-choose "Bed 4" and does not choose a room; they choose a count, and the
-club allocates the physical beds on arrival.
+choose "Bed 4" and does not choose a room; they choose a mix of bed
+kinds, and the club allocates the physical beds on arrival.
 
-The count is not stored as a separate request field. `bed_count` already
-exists as the count of beds *assigned*, and it serves as the request:
-the guest asks for 3 beds, 3 beds are allocated, and `bed_count` is 3.
-Because allocation is deterministic and runs before the booking is
-written, the request and the result are the same number.
+The request lives in `BookingBedRequest` rows (§3.9a). `bed_count` on the
+booking is the total across those rows, written once and never changed.
 
-#### Derived location fields
+#### The location is the lodge
 
-`lodge_id` and `bed_count` are **derived** from the beds assigned to the
-booking (§3.10). They are stored as denormalised columns because:
+`lodge_id` is **an input, not a derived field**. It is known from the
+moment the member selects a lodge in the booking form, and it is
+required. This is what makes the rest of the model work:
 
-- the admin booking list filters and groups by them, and a join per row
-  render would be wasteful;
-- the pricing and cancellation-policy lookups need them.
+- a draft booking is locatable, filterable and priceable before it holds
+  any beds;
+- the advisory lock is taken on the lodge before allocation runs
+  (§4.5:1569-1576);
+- the `Policy` gate and the rate lookup are both lodge-scoped (§3.6a,
+  §3.7).
 
-They are written once, when the beds are assigned, and never change
-afterwards. **The beds assigned to a booking are themselves frozen** —
-if a bed is later deactivated, the booking still holds it and still
-reports the same `bed_count`.
+`room_id` is gone with rooms (§3.4). Every booking has exactly one
+location: the lodge. The `BedAssignment` rows are always the authority
+on *which beds*; `lodge_id` says *where*, and the assignment rows are
+derived from it rather than the other way round.
 
-`room_id` is gone with rooms (§3.4). Every booking now has exactly one
-location: the lodge. The `BedAssignment` rows are always the authority.
+`lodge_id` is audited: moving a booking to another lodge is a
+`target_changed` event (§5:1820-1829).
 
 **Indexes:** `contact_email` is indexed but **not unique** — one person
 may hold multiple bookings. `confirmation_token_hash` is unique and
@@ -854,14 +869,6 @@ for the booking system's purposes, so the system does not pretend to
 tell them apart. Admin-facing search by email returns everything
 associated with that address.
 
-#### Token rotation (re-sendable links)
-
-The link must be re-sendable — a member who lost the email needs a way
-back in. Rotation is the mechanism:
-
-1. Generate a fresh random token.
-2. Overwrite `confirmation_token_hash` with the new token's hash.
-3. Set `confirmation_token_rotated_at` to now.
 #### Token rotation (re-sendable links)
 
 The link must be re-sendable — a member who lost the email needs a way
@@ -891,6 +898,70 @@ previous link for this booking").
 `confirmation_token_rotated_at` exists so support can answer "why does
 my old email not work?" without digging through the event log. The
 `link_resent` event additionally captures who asked for the re-send.
+
+### 3.9a BookingBedRequest
+
+**What was asked for.** One row per bed kind in the booking's request,
+with how many beds of that kind were wanted.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | UUID | |
+| `booking_id` | FK → Booking | not null |
+| `bed_kind` | string | a value from `Bed::KINDS` (§3.5) |
+| `bed_count` | int | how many beds of this kind; > 0 |
+| `created_at`, `updated_at` | datetime | |
+
+Composite unique index on `(booking_id, bed_kind)` — a booking cannot ask
+for two doubles.
+
+**The request is a mix.** A booking's request is a set of these rows:
+
+```
+booking_id | bed_kind | bed_count
+────────────────────────────────
+       1   | double  |    1
+       1   | bunk    |    2
+```
+
+One booking, one request, one mix. The rows are not independent facts
+about the world — they are the parts of a single request, and they are
+written together in one transaction.
+
+**The request is an input, not a result.** It records what the member
+asked for, not which physical beds were allocated. The allocation is
+recorded separately, in `BedAssignment` rows (§3.10), which are the
+authority on occupancy. A booking that asked for one double and two
+bunks might be allocated a different double or a different bunk on a
+different night; the request is unchanged either way.
+
+**A whole-lodge booking has no request rows.** `booking_kind = "lodge"`
+means "every active bed at the lodge" — that is a rule, not a list the
+member composed (§4.5). The rows are written only for a `bed`-kind
+booking.
+
+**`bed_count` on the booking is the total.** It equals the sum of the
+request rows' `bed_count`, and the two are written together and never
+changed. It exists so the admin list can filter and group by booking
+size without an aggregate, and so the pricing line quantity (§3.12) and
+the pricing snapshot's `beds_occupied` (§6.2) have a column to read.
+
+**Why a table rather than a jsonb column.** The mix is atomic — it
+arrives and leaves as one thing — which argues for a jsonb column. But
+the rows carry a vocabulary (`Bed::KINDS`) and a per-kind quantity, and
+admin reporting will want to ask "which bookings asked for a double?".
+A table gives that as a plain indexed join, and gives the database the
+constraints the project relies on elsewhere: the unique index on
+`(booking_id, bed_kind)` and a check on `bed_count > 0` (§3.9a). A jsonb
+column would leave both to Ruby.
+
+**This is not the same shape as `BedAssignment`.** `BedAssignment` rows
+record a *fact about the world* — this bed is occupied on this night —
+and its unique index on `(bed_id, night_date)` is the structural
+double-booking guarantee (§3.10). `BookingBedRequest` rows record a
+*wish*, and their unique index prevents a malformed request. The
+asymmetry is deliberate: one is the authority, the other is a record of
+an intention (§11.21).
 
 ### 3.10 BedAssignment
 
@@ -1414,40 +1485,47 @@ bookings for a day. The admin approval queue is where this is visible.
 
 ### 4.5 Target resolution and price basis
 
-How a member's selection becomes a target, a set of beds, and a price.
+How a member's selection becomes a set of beds and a price.
 
-#### From the form to a target
+#### From the form to a request
 
 The booking form offers a set of **options**, each of which is a
-concrete target with a price. The options offered are governed by
+concrete request with a price. The options offered are governed by
 `Policy` (§3.6a):
 
 ```
 Lodge X (24 beds)
-  ○ 1 bed                      $70/night
-  ○ 2 beds                    $140/night
-  ○ 3 beds                    $210/night
-  ○ 4 beds                    $280/night
+  ○ 1 double bed              $70/night
+  ○ 2 bunks                   $140/night
+  ○ 1 double + 2 bunks        $210/night
   ○ Whole lodge               $600/night    ← only if allows_whole_target
-  ○ 1 double bed              $—/night      ← only if the lodge has one, and
-                                                the rate is configured
 ```
 
-A `bed`-kind target with a count is **not** a set of pre-chosen beds —
-it is a request for *N* beds at a lodge, and the system allocates which
-ones (§4.6).
+The guest chooses **which kinds of beds they need and how many of each**.
+The form knows which kinds the lodge has and which are free for the
+chosen dates, so it offers only what is actually available — but what the
+guest submits is a **request**, not a booking of specific beds.
+
+The form produces four values, and they are exactly what the booking
+records (§11.19, §3.9a): the **lodge** (`lodge_id`), the **kind of
+booking** (`booking_kind`), the **mix** (the `BookingBedRequest` rows)
+and the **total** (`bed_count`).
+
+A `bed`-kind request is **not** a set of pre-chosen beds. It says "one
+double and two bunks, at this lodge, for these nights", and the system
+allocates which beds of each kind those are (§4.6).
 
 The guest is not told which beds, or which rooms those beds are in. The
 allocation is a plan for the club, not a promise to the guest (§3.10).
 
 #### Target resolution
 
-Every target resolves to a set of beds:
+Every request resolves to a set of beds:
 
-| Target kind | Resolves to |
+| `booking_kind` | Resolves to |
 |---|---|
-| `bed` (count) | `N` beds at the lodge, chosen by the allocation rule |
-| `lodge` | every active bed at that lodge |
+| `bed` | the requested mix of kinds, fulfilled from `lodge_id`'s free beds (§4.6) |
+| `lodge` | every active bed at `lodge_id` |
 
 The resolution happens **at booking time** and the resulting beds are
 frozen (§3.10). A lodge that gains a bed tomorrow does not retroactively
@@ -1455,32 +1533,33 @@ change today's booking.
 
 #### Price basis
 
-The price basis is the basis of the **selected target**, not a function
+The price basis is the basis of the **selected request**, not a function
 of what the selection happens to cover:
 
-| Target selected | Price basis |
+| Request | Price basis |
 |---|---|
-| "1 bed", "2 beds", "3 beds" | `bed` |
+| "1 double", "2 bunks", "1 double + 2 bunks" | `bed` |
 | "Whole lodge" | `lodge` |
 
 **This is the answer to "what if a member books most of the beds at a
-lodge?"** They are charged per bed, because that is the target they
-selected. The lodge rate applies only when the lodge itself is selected
-as the target — which is an admin-controlled decision (§3.6a), not an
-arithmetic accident.
+lodge?"** They are charged per bed, because that is the request they
+made. The lodge rate applies only when the lodge itself is selected —
+which is an admin-controlled decision (§3.6a), not an arithmetic
+accident.
 
 The basis is stored on the booking (§3.9) and drives the rate lookup
-(§3.7) and override matching (§3.8).
+(§3.7) and override matching (§3.8). It is set explicitly by the
+booking-creation path, not derived from `booking_kind` (§11.19).
 
 #### Availability check
 
-A target is bookable for a date range when:
+A request is bookable for a date range when:
 
-1. the `Policy` for the target permits it (§3.6a);
-2. every bed it resolves to is free for **every** night in the range —
-   no `BedAssignment` row exists for that bed and date, and no
-   `LodgeClosure` covers that bed on that date;
-3. the party's size fits the resolved beds' capacity.
+1. the `Policy` for the lodge permits the requested kind (§3.6a);
+2. **for every kind in the request**, enough beds of that kind are free
+   for **every** night in the range — no `BedAssignment` row exists for
+   that bed and date, and no `LodgeClosure` covers that bed on that date;
+3. the party's size fits the capacity of the beds it resolves to.
 
 The check is performed under a lock, and the assignment rows are
 written in the same transaction. The unique constraint on
@@ -1491,9 +1570,9 @@ the write concurrently.
 
 Because the guest does not name a room, the room is not known until the
 allocation has run — so the room cannot be the lock key. The lodge is
-known from the start, and it is the scope of the decision: allocating
-three beds at a lodge affects what is left for everyone else at that
-lodge.
+known from the start — it is `booking.lodge_id`, chosen in the form
+(§3.9, §11.19) — and it is the scope of the decision: allocating three
+beds at a lodge affects what is left for everyone else at that lodge.
 
 ```ruby
 with_advisory_lock("lodge:#{lodge.id}") do
@@ -1513,33 +1592,44 @@ what keeps the failure clean.
 
 ### 4.6 Bed allocation
 
-When a member asks for *N* beds at a lodge, the system chooses which
-beds. Members do not pick individual beds.
+A member asks for a **mix** of bed kinds and counts. The system chooses
+which beds of each kind. Members do not pick individual beds.
 
 #### The rule
 
-Sort the candidate beds by **capacity ascending**, then take them in
-order until the accumulated capacity is at least the party size.
+For each entry in the request, take that many free beds **of that kind**.
+Within a kind, take the smallest-capacity beds first, so the rule is
+deterministic and explainable.
 
 ```
 Lodge X: 4 × bunk (capacity 1), 1 × double (capacity 2)
-Party of 2 → bunk, bunk                     (2 beds, capacity 2)
-Party of 3 → bunk, bunk, bunk               (3 beds, capacity 3)
-Party of 5 → bunk, bunk, bunk, bunk, double (5 beds, capacity 6)
+
+Request: 1 double + 2 bunks
+  → 1 double (capacity 2)
+  → 2 bunks (capacity 2)
+  → 3 beds, capacity 4
+
+Request: 3 bunks
+  → 3 bunks (capacity 3)
 ```
 
-Preferring smaller beds keeps larger ones free for parties that need
-them, and the rule is deterministic and explainable.
+The member named the kinds, so the system does not second-guess them
+across kinds. Preferring the smallest bed *within* a kind keeps the
+larger beds of that kind free for parties that need the space, and
+matters only where one kind has beds of differing capacity (possible,
+because `Bed.capacity` is authoritative and overridable — §3.5).
 
-#### Optional kind filter
+#### Refusal, not substitution
 
-A member may narrow the request to a kind — "I need a double bed". The
-candidate set is then restricted to beds of that kind, and the same
-ascending-capacity rule applies within it.
+If a kind in the request cannot be fulfilled — no double free, or only
+one double free when two were asked for — the booking is **refused with
+an explanation**. It does not silently substitute a bed of another kind,
+and it does not quietly reduce the count.
 
-If the filter cannot be satisfied (no double bed free, or not enough
-capacity among doubles), the booking is refused with an explanation. It
-does not silently fall back to other kinds.
+This is the behaviour a member expects from a form that said "a double is
+available": if the double was taken in the meantime, the answer is "no,
+the double was just booked", not "here is a bunk instead" (§4.5, the
+lock and the check).
 
 #### Capacity validation
 
@@ -1548,12 +1638,17 @@ party_size <= sum(capacity of the allocated beds)
 ```
 
 A booking whose party exceeds the allocated capacity is **rejected** —
-the member is asked to reduce the party size or take another bed. There
-is no silent override.
+the member is asked to reduce the party size or request a larger bed.
+There is no silent override.
 
 Because a bed is booked **whole** and its capacity is a property of the
 bed, `party_size` may be *less* than the allocated capacity (one person
 in a double bed). It may never be *more*.
+
+The check applies to the **mix the member chose**, so it validates their
+own selection rather than a choice the system made for them. A member
+who asks for one bunk and brings two people is refused — correctly,
+because they asked for a bunk.
 
 #### A bed is booked whole
 
@@ -1724,8 +1819,16 @@ admin_login (admin-side), system_cleanup
 
 `target_changed` and `price_basis_changed` cover an admin moving a
 booking between targets — for example re-scoping a bed booking to a
-whole-lodge booking. Both are business facts about the booking and are
-recorded in the diff (§10.2).
+whole-lodge booking, or moving it to a different lodge. Both are
+business facts about the booking and are recorded in the diff (§10.2).
+
+The `target_changed` diff records `booking_kind`, `lodge_id` and
+`bed_count` — the fields that make up what was requested (§11.19). The
+per-kind breakdown lives in the `BookingBedRequest` rows (§3.9a); a
+change to the mix is recorded as a change to `bed_count` and to those
+rows. Events written before the fields were renamed carry the older
+`target_kind` and `target_id` keys instead; the trail is append-only and
+is not rewritten (§11.20).
 
 `beds_released` records the release of held beds when a booking is
 cancelled or abandoned, so the audit trail shows when a bed became
@@ -2252,7 +2355,7 @@ a contactable person, and collectively they form a profile.
 | `is_member_booking` | Booking | club membership |
 | `member_work_party_credits` | Booking | participation in club labour |
 | `member_tier_code` | discount_snapshot | status tier |
-| `target_kind`, `target_id`, `party_size`, `start_date`, `end_date` | Booking | travel patterns, group composition |
+| `booking_kind`, `lodge_id`, `party_size`, `start_date`, `end_date` | Booking | travel patterns, group composition |
 | `bed_count`, `beds_occupied`, `bed_capacities` | Booking, pricing_snapshot | size of the sleeping party in beds |
 | `applied` override + `applies_to_member_tiers` | pricing_snapshot | that a booking was member-targeted |
 
@@ -2282,9 +2385,9 @@ editing `special_notes` would permanently retain the old free text.
 the event*. Specifically:
 
 - **Include** changes to `status`, `start_date`, `end_date`, `party_size`,
-  `target_kind`, `target_id`, `price_basis`, `is_member_booking`,
-  `member_work_party_credits`, pricing and discount totals,
-  `flat_rate_override` — the business facts an event is about.
+  `booking_kind`, `lodge_id`, `bed_count`, `price_basis`,
+  `is_member_booking`, `member_work_party_credits`, pricing and discount
+  totals, `flat_rate_override` — the business facts an event is about.
 - **Exclude** `contact_name`, `contact_email`, `contact_phone`,
   `special_notes`, `confirmation_token_hash` — record *that* they
   changed and *when*, not their values.
@@ -2717,20 +2820,20 @@ The resolved model separates the two:
 | Concept | Owner | Where |
 |---|---|---|
 | What is taken | `BedAssignment` | §3.10 |
-| What was selected | `Booking.target_kind` + `target_id` | §3.9 |
+| What was requested | `Booking.booking_kind` + `lodge_id` + `BookingBedRequest` rows | §3.9, §3.9a, §11.19, §11.21 |
 | What it costs | `Booking.price_basis` | §3.9, §3.7 |
 | Whether it may be offered | `Policy` | §3.6a |
 | Whether it is free | `BedAssignment` + `LodgeClosure` | §3.10, §3.6 |
 
-Every target — bed or lodge — resolves to a set of beds, and occupancy
-is recorded uniformly at that level. Conflicts between targets are
+Every request — bed-kind or whole-lodge — resolves to a set of beds, and occupancy
+is recorded uniformly at that level. Conflicts between requests are
 therefore impossible by construction: there is only one kind of row.
 
 ### 11.13 The price basis follows the target, not the arithmetic (decided)
 
 A member who books most of the beds at a lodge is charged **per bed**,
-because that is the target they selected. The lodge rate applies only
-when the lodge itself is selected as the target.
+because that is the kind of booking they selected. The lodge rate applies
+only when the lodge itself is selected.
 
 This was chosen over the automatic alternative because an automatic
 trigger makes the price unpredictable for the member and ungovernable
@@ -2774,9 +2877,10 @@ written against the simplified model from the start, rather than being
 retrofitted later.
 
 **Rooms may return.** See §3.4 for what would need to change, and for
-why the polymorphic `scope_kind`/`scope_id` and `target_kind`/`target_id`
-pairs are kept in their current shape so that returning them is a data
-change rather than a schema change.
+why the polymorphic `scope_kind`/`scope_id` and `Policy.target_kind`/
+`Policy.target_id` pairs are kept in their current shape so that
+returning them is a data change rather than a schema change. The booking's
+own target is not one of these pairs — see §11.19.
 
 ### 11.15 A bed is booked whole; pricing is per bed, not per person (decided)
 
@@ -2797,15 +2901,48 @@ Consequently:
 
 ### 11.16 Bed allocation (decided)
 
-When a member requests *N* beds at a lodge, the system allocates them:
-**sort candidate beds by capacity ascending, take them until the
-accumulated capacity reaches the party size.**
+A member requests a **mix** of bed kinds and counts (§3.9a). The system
+allocates them: **for each kind in the request, take that many free beds
+of that kind**, smallest-capacity first within the kind.
 
-Preferring smaller beds keeps larger ones free for parties that need
-them, and the rule is deterministic and explainable. A member may
-narrow the request to a `kind` ("I need a double bed"); if the filter
-cannot be satisfied the booking is refused rather than silently
-falling back.
+```
+Lodge X: 4 × bunk (capacity 1), 1 × double (capacity 2)
+
+Request: 1 double + 2 bunks → 1 double (cap 2) + 2 bunks (cap 2) = capacity 4
+Request: 3 bunks           → 3 bunks (cap 3)
+```
+
+The member names the kinds, so the system does not second-guess them
+across kinds. Preferring the smallest bed *within* a kind keeps the
+larger beds of that kind free, and matters only where one kind has beds
+of differing capacity.
+
+**A kind that cannot be fulfilled is a refusal, not a substitution.** If
+the request asked for two doubles and only one is free, the booking is
+refused with an explanation. It does not fall back to another kind and
+it does not quietly reduce the count.
+
+**`party_size` constrains the allocation; it does not drive it.** It is
+a separate number from the request, and it is checked against the
+capacity of the beds the request resolves to:
+
+```
+party_size <= sum(capacity of the allocated beds)
+```
+
+It may be less (one person in a double bed); it may never be more. A
+member who asks for one bunk and brings two people is refused —
+correctly, because they asked for a bunk.
+
+> **Superseded wording — twice.** An earlier revision of this entry
+> said "take them until the accumulated capacity reaches the party size",
+> making the party size the driver and the requested count a derived
+> output. A later revision made the requested *count* the driver and
+> sorted candidates across kinds by capacity, which meant the system
+> chose the guest's bed kinds and could refuse a party of two for "1
+> bed" when a double was free. Both are replaced by the rule above: the
+> guest chooses the kinds and the counts, and the system fulfils exactly
+> that or explains why it cannot (§11.21).
 
 ### 11.17 Open questions (bed-centric model)
 
@@ -2813,10 +2950,12 @@ falling back.
 |---|---|---|
 | 1 | **`flat_per_stay`** — a flat charge for the whole stay regardless of night count. Dropped from v1; it is a *pricing axis* (per-stay rather than per-night), not a price basis, and it multiplies the combinatorics. | Reconsider if the club wants "one price for a weekend". |
 | 2 | **`BedAssignment` shape** — per bed per night is the v1 choice (§3.10). Per bed with a date range plus a Postgres `EXCLUDE USING gist` constraint is fewer rows and arguably cleaner. | A performance optimisation, not a correctness one. |
-| 3 | **Per-kind pricing** — a double bed priced differently from a bunk. | The `cells` blob can carry a `bed_by_type` section with no schema change; only the resolver and the admin form would change. |
+| 3 | **Per-kind pricing** — a double bed priced differently from a bunk. The request names kinds (§11.21) but the price does not yet vary by them. | The `cells` blob can carry a `bed_by_type` section with no schema change; only the resolver and the admin form would change. |
 | 4 | **`BedKind` as a lookup table** — `kind` is a string column with an inclusion validation for v1. | Promote to a table if the club needs admin-editable kinds. |
 | 5 | **Snapshot schema drift** — the jsonb snapshot shapes have no enforced schema. | Needs a version field or shape validation. |
 | 6 | **`Policy` on beds** — beds do not carry a policy; per-bed pricing comes from the lodge. | Revisit if per-bed or per-kind pricing is introduced. |
+| 7 | **Does a request ever name no kind?** The request names kinds explicitly (§11.21), which means the form's generic "1 bed / 2 beds" options have no representation — a request must say *which* beds. | Either the form always names kinds (the UI shows what is available), or a request-only `"any"` kind is introduced and the allocator fills it by ascending capacity across kinds. Not yet decided. |
+| 8 | **Per-kind availability in the booking form** — §4.5's form shows which kinds are available for the chosen dates, which is a per-kind availability query. §4.5's availability check is written per bed. | The query is straightforward (the same anti-join as the allocator, grouped by kind) but the public booking flow slice will need it specified. |
 
 ### 11.18 Open questions (privacy and operations)
 
@@ -2828,6 +2967,204 @@ falling back.
 | 4 | **Email delivery failure** — ten emails carry the bearer token and are the only channel to the booker. Bounce handling is unspecified. | A bounced booking email leaves the booking invisible to the booker. Needs a bounce webhook that flags the booking. |
 | 5 | **Admin edits vs. snapshot immutability** — if an admin changes the dates or the party size of a confirmed booking, the frozen `pricing_snapshot` no longer matches the booking. | Either a "re-price" action that supersedes the snapshot with a versioned replacement, or an explicit rule that prices are locked at booking time and corrections go through `flat_rate_override`. |
 | 6 | **Timezone for `days_until_check_in`** — the cancellation preview (§3.15) computes days to check-in, which is date-based. | Compute "today" in Pacific/Auckland, not UTC. |
+
+### 11.19 The booking target is a kind and a lodge, not a polymorphic pointer (decided)
+
+`Booking` records **what was requested**: which lodge, which kind of
+booking, and which beds of which kinds. It does not record a polymorphic
+pointer to "the thing that was booked".
+
+| Field | Records | Values |
+|---|---|---|
+| `booking_kind` | the **kind of booking** — what product the member selected | `"bed"` \| `"lodge"` |
+| `lodge_id` | the **lodge** the booking is for | a Lodge id, always |
+| `booking_bed_requests` | **which beds of which kinds** were asked for | one row per kind (§3.9a, §11.21) |
+| `bed_count` | how many beds were asked for in total | an integer |
+
+`booking_kind` is **not** a discriminator for "which table to look in".
+Every booking is at exactly one lodge, so there is no table to
+discriminate. `booking_kind` selects instead:
+
+- which `Policy` switch applies — `allows_bed_target` or
+  `allows_whole_target` (§3.6a:405-407);
+- which approval route the booking takes — a whole-lodge booking is the
+  only one that reaches `pending_admin_approval` (§4.2:1461-1462);
+- which request shape applies — a per-kind mix for a bed-kind booking,
+  every active bed at the lodge for a whole-lodge one (§4.5:1523-1529).
+
+The `price_basis` remains a separate field for the reason given in
+§3.9:808-816: it is the axis the rate lookup and the overrides key off,
+and keeping it distinct lets a future policy express "this lodge is sold
+as a unit but priced per bed" without a schema change. The two usually
+agree, but `price_basis` is **not derivable** from `booking_kind` and
+must be set explicitly by the booking-creation path.
+
+#### `lodge_id` is an input, not a derived field
+
+An earlier revision of this document described `lodge_id` and
+`bed_count` as "derived from the beds assigned" (§3.9, former §3.9
+"Derived location fields"). That was wrong, and it contradicted the
+rest of the model:
+
+- **The workflow knows the lodge first.** The booking form offers the
+  member a lodge and a mix of bed kinds before any bed is allocated
+  (§4.5:1492-1507). A draft booking must be locatable, filterable and
+  priceable before it holds any beds.
+- **The lock is lodge-scoped and taken before allocation.** "The lodge is
+  known from the start, and it is the scope of the decision" (§4.5:1569-1576).
+  If the lodge were only known after allocation, the lock could not be
+  taken.
+- **The policy and the pricing lookup are lodge-scoped.** Both need the
+  lodge at booking-creation time.
+- **The derivation is a no-op.** Every `BedAssignment` row carries a
+  `bed_id`, and every `Bed` carries a `lodge_id`. The stored column is a
+  cache of a join that the admin list would otherwise make per row — an
+  argument for caching, not for deriving.
+
+So `lodge_id` is written when the booking is created, is required, and
+is audited: moving a booking to another lodge is a `target_changed`
+event (§5:1820-1829).
+
+`bed_count` is the **total the member asked for** — the sum of the
+`BookingBedRequest` rows (§3.9a). It is an input, written when the
+booking is created alongside those rows, and never changed. It is the
+same number as the number of beds eventually allocated, because
+allocation fulfils the request exactly (§11.16, §11.21).
+
+#### What this replaces
+
+The earlier shape was `target_kind` (string, `"bed"` / `"lodge"`) plus
+`target_id` (uuid), described as a polymorphic pair whose `target_id`
+held "the Lodge selected" (§3.9, former field table). That was
+confusing in two ways:
+
+1. `target_kind` looked like a table discriminator, and the code
+   dutifully wrote a `case` that resolved it to a `Bed` for the `"bed"`
+   value — which the domain never meant. The member does not choose
+   "Bed 4" (§3.9:828-836); they choose a count.
+2. `target_id` was redundant with `lodge_id` once `lodge_id` stopped
+   being derived.
+
+The pair survives in the *policy* tables, where it does real work:
+`Policy.target_kind` / `Policy.target_id` is a genuine polymorphic
+pointer whose discriminator is currently always `"lodge"` and which
+gains `"room"` as a data change if rooms return (§3.6a:416-420). The
+booking target is not the same thing and is no longer shaped like it.
+
+#### If rooms return
+
+The room-era shape would have been `Booking.target_kind` gains `room`
+and the same pair carries a room id. Under the current shape it is
+instead:
+
+- `Booking.booking_kind` gains `"room"`;
+- `bookings.room_id` is added as a new column;
+- `Booking.lodge_id` stays as the location of the room's lodge, or
+  becomes derived from the room — a decision for that day.
+
+`Booking.booking_kind` remains a *product* descriptor, so a
+room-targeted booking would be a third product alongside "some beds" and
+"the whole lodge", priced on a `room` price basis (§3.7).
+
+### 11.20 The audit trail may hold two vocabularies (decided)
+
+`booking_events` is append-only at both the model and the database
+layer (§9), so an event written before a field was renamed keeps the old
+key names forever. Renaming `target_kind` to `booking_kind` and
+retiring `target_id` in favour of `lodge_id` therefore leaves two
+vocabularies in the trail:
+
+- events written before the change diff `"target_kind"` and
+  `"target_id"`;
+- events written after it diff `"booking_kind"` and `"lodge_id"`.
+
+This is correct and intended: the trail records what was true at the
+time, and rewriting it would destroy the very evidence the trail
+exists to hold. The admin audit view renders diffs as they were stored
+and does not normalise them. The only consequence is that a reader
+which aggregates diff keys across the whole trail must handle both
+spellings.
+
+### 11.21 The request names the bed kinds and counts (decided)
+
+A booking records **what was asked for**: which lodge, which kind of
+booking, and **which beds of which kinds**. The request lives in
+`BookingBedRequest` rows — one row per bed kind, with a count (§3.9a).
+
+```
+booking_id | bed_kind | bed_count
+────────────────────────────────
+       1   | double  |    1
+       1   | bunk    |    2
+```
+
+One booking, one request, one mix.
+
+#### Why the member names the kinds
+
+The alternative was a bare count — "3 beds" — with the system choosing
+the kinds by ascending capacity. That was rejected because it produced
+two bad outcomes:
+
+1. **The system second-guessed the member.** A member who needed a
+   double for themselves and two bunks for the rest of the party could
+   not say so; they would get whatever the capacity sort produced.
+2. **The refusal was baffling.** A member asking for "1 bed" for two
+   people was refused when a double sat free, because the sort had
+   picked a bunk. The refusal was an artefact of "prefer smaller", not
+   a rule anyone would have chosen.
+
+Naming the kinds makes the capacity check validate **the member's own
+selection** rather than a choice made for them, and makes a refusal
+explainable: "no double is free" is something the member can act on.
+
+#### The form shows what is available
+
+The booking form knows which kinds the lodge has and which are free for
+the chosen dates, and shows only what is actually available. So the
+member is choosing from a set of real options, not guessing. This also
+means the form needs a **per-kind availability query** — see §11.17
+question 8.
+
+#### The request is an input; the allocation is the result
+
+The request says "one double and two bunks". The allocation decides
+*which* double and *which* bunks, and is recorded in `BedAssignment`
+rows (§3.10). The request is frozen at booking creation and never
+changes; the allocation is made once, at submit.
+
+#### A whole-lodge booking has no request rows
+
+`booking_kind = "lodge"` means "every active bed at the lodge" — a rule,
+not a list the member composed. The rows are written only for a
+`bed`-kind booking.
+
+#### Why a table and not a jsonb column
+
+The mix is atomic — it arrives and leaves as one thing — which argues
+for a jsonb column on `bookings`. A table was chosen because:
+
+- admin reporting will want to ask "which bookings asked for a double?",
+  which is a plain indexed join rather than a jsonb containment
+  expression;
+- the database can enforce the constraints the project relies on
+  elsewhere: a unique index on `(booking_id, bed_kind)` and a check that
+  `bed_count > 0`;
+- the request is read on nearly every path that touches a booking, and a
+  table keeps it a first-class relation rather than a blob to be parsed.
+
+The cost is that the request is split across rows, so the rows must be
+written together in one transaction and validated as a set —
+`bed_count` on the booking must equal the sum of the rows.
+
+#### Not the same shape as `BedAssignment`
+
+`BedAssignment` rows record a **fact about the world** — this bed is
+occupied on this night — and their unique index on `(bed_id,
+night_date)` is the structural double-booking guarantee (§3.10).
+`BookingBedRequest` rows record a **wish**, and their unique index
+prevents a malformed request. The asymmetry is deliberate: one is the
+authority, the other is the record of an intention.
 
 ---
 

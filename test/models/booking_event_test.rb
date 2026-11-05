@@ -1,6 +1,12 @@
 require "test_helper"
 
 class BookingEventTest < ActiveSupport::TestCase
+  # A booking always names the lodge it is for, and a lodge is created when
+  # the system is set up (domain §11.19). These tests are not about the
+  # lodge, so one is created for the class.
+  setup do
+    @lodge = build_lodge
+  end
   # --- The PII diff rule (domain §10.2) -----------------------------------
 
   test "excluded fields record a fingerprint, never the value" do
@@ -48,7 +54,7 @@ class BookingEventTest < ActiveSupport::TestCase
   test "included business fields record old and new values" do
     included = %w[
       status start_date end_date party_size
-      target_kind target_id price_basis
+      booking_kind lodge_id bed_count price_basis
       is_member_booking member_work_party_credits
       base_price discount_amount total flat_rate_override
     ]
@@ -98,7 +104,7 @@ class BookingEventTest < ActiveSupport::TestCase
   # --- Append-only enforcement (domain §3.13, §9) -------------------------
 
   test "a persisted event is readonly" do
-    event = build_booking.booking_events.create!(
+    event = build_booking(lodge: @lodge).booking_events.create!(
       event_type: "requested", actor_kind: "guest", created_at: Time.current
     )
 
@@ -106,7 +112,7 @@ class BookingEventTest < ActiveSupport::TestCase
   end
 
   test "an event cannot be destroyed" do
-    event = build_booking.booking_events.create!(
+    event = build_booking(lodge: @lodge).booking_events.create!(
       event_type: "requested", actor_kind: "guest", created_at: Time.current
     )
 
@@ -118,7 +124,7 @@ class BookingEventTest < ActiveSupport::TestCase
   end
 
   test "an event cannot be updated" do
-    event = build_booking.booking_events.create!(
+    event = build_booking(lodge: @lodge).booking_events.create!(
       event_type: "requested", actor_kind: "guest", created_at: Time.current
     )
 
@@ -128,7 +134,7 @@ class BookingEventTest < ActiveSupport::TestCase
   end
 
   test "the database refuses to update or delete an event" do
-    event = build_booking.booking_events.create!(
+    event = build_booking(lodge: @lodge).booking_events.create!(
       event_type: "requested", actor_kind: "guest", created_at: Time.current
     )
 
@@ -166,7 +172,7 @@ class BookingEventTest < ActiveSupport::TestCase
 
   test "an unknown event type is rejected at assignment" do
     event = BookingEvent.new(
-      booking: build_booking, actor_kind: "system", created_at: Time.current
+      booking: build_booking(lodge: @lodge), actor_kind: "system", created_at: Time.current
     )
 
     assert_raises ArgumentError do
@@ -176,7 +182,7 @@ class BookingEventTest < ActiveSupport::TestCase
 
   test "an unknown actor kind is rejected at assignment" do
     event = BookingEvent.new(
-      booking: build_booking, event_type: "requested", created_at: Time.current
+      booking: build_booking(lodge: @lodge), event_type: "requested", created_at: Time.current
     )
 
     assert_raises ArgumentError do

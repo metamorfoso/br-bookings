@@ -1,24 +1,31 @@
 require "test_helper"
 
 class BookingTest < ActiveSupport::TestCase
+  # A booking always names the lodge it is for, and a lodge is created when
+  # the system is set up (domain §11.19). The tests here are not about the
+  # lodge, so one is created for the class.
+  setup do
+    @lodge = build_lodge
+  end
+
   # --- Email normalisation (domain §7.0) ---------------------------------
 
   test "contact email is trimmed and lowercased" do
-    booking = build_booking(contact_email: "  Alice@Example.COM  ")
+    booking = build_booking(lodge: @lodge, contact_email: "  Alice@Example.COM  ")
 
     assert_equal "alice@example.com", booking.contact_email
   end
 
   test "contact email is required" do
-    booking = new_booking(contact_email: "   ")
+    booking = new_booking(lodge: @lodge, contact_email: "   ")
 
     assert_not booking.valid?
     assert_includes booking.errors[:contact_email], "can't be blank"
   end
 
   test "contact email is not unique" do
-    build_booking(contact_email: "same@example.com")
-    second = build_booking(contact_email: "same@example.com")
+    build_booking(lodge: @lodge, contact_email: "same@example.com")
+    second = build_booking(lodge: @lodge, contact_email: "same@example.com")
 
     assert second.valid?, "one person may hold multiple bookings (domain §7.0)"
   end
@@ -26,20 +33,20 @@ class BookingTest < ActiveSupport::TestCase
   # --- Nights (domain §3.9) ----------------------------------------------
 
   test "nights is the difference between start and end date" do
-    booking = build_booking(start_date: Date.new(2025, 12, 1), end_date: Date.new(2025, 12, 4))
+    booking = build_booking(lodge: @lodge, start_date: Date.new(2025, 12, 1), end_date: Date.new(2025, 12, 4))
 
     assert_equal 3, booking.nights
   end
 
   test "end date is exclusive" do
-    booking = build_booking(start_date: Date.new(2025, 12, 1), end_date: Date.new(2025, 12, 2))
+    booking = build_booking(lodge: @lodge, start_date: Date.new(2025, 12, 1), end_date: Date.new(2025, 12, 2))
 
     assert_equal 1, booking.nights
     assert_equal [ Date.new(2025, 12, 1) ], booking.night_dates
   end
 
   test "end date must be after start date" do
-    booking = new_booking(start_date: Date.new(2025, 12, 1), end_date: Date.new(2025, 12, 1))
+    booking = new_booking(lodge: @lodge, start_date: Date.new(2025, 12, 1), end_date: Date.new(2025, 12, 1))
 
     assert_not booking.valid?
     assert_includes booking.errors[:end_date], "must be after start_date"
@@ -62,16 +69,16 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "status is persisted as an integer" do
-    booking = build_booking(status: :confirmed)
+    booking = build_booking(lodge: @lodge, status: :confirmed)
 
     assert_equal "confirmed", booking.reload.status
   end
 
-  test "target kind and price basis are restricted to the documented set" do
-    assert_equal %w[bed lodge], Booking::TARGET_KINDS
+  test "booking kind and price basis are restricted to the documented set" do
+    assert_equal %w[bed lodge], Booking::BOOKING_KINDS
     assert_equal %w[bed lodge], Booking::PRICE_BASES
 
-    booking = new_booking
+    booking = new_booking(lodge: @lodge)
 
     # The price basis is an integer-backed Rails enum, so an unknown value
     # is rejected at assignment time rather than at validation time.
@@ -79,24 +86,30 @@ class BookingTest < ActiveSupport::TestCase
       booking.price_basis = "tent"
     end
 
-    booking.target_kind = "tent"
+    booking.booking_kind = "tent"
 
     assert_not booking.valid?
-    assert_includes booking.errors[:target_kind], "is not included in the list"
+    assert_includes booking.errors[:booking_kind], "is not included in the list"
   end
 
-  test "price basis is stored separately from target kind" do
-    lodge = build_lodge
-    booking = build_booking(target_kind: "lodge", target_id: lodge.id, price_basis: "bed", lodge: lodge)
+  test "price basis is stored separately from booking kind" do
+    booking = build_booking(lodge: @lodge, booking_kind: "lodge", price_basis: "bed")
 
-    assert_equal "lodge", booking.target_kind
+    assert_equal "lodge", booking.booking_kind
     assert_equal "bed", booking.price_basis
+  end
+
+  test "a booking requires a lodge" do
+    booking = new_booking(lodge: nil)
+
+    assert_not booking.valid?
+    assert_includes booking.errors[:lodge], "must exist"
   end
 
   # --- AASM state machine (domain §4) ------------------------------------
 
   test "a transition persists the new state" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
 
     booking.submit
 
@@ -104,7 +117,7 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "a transition that is not permitted raises and leaves the state alone" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
 
     assert_raises AASM::InvalidTransition do
       booking.confirm
@@ -114,7 +127,7 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "the bed-level flow reaches confirmed" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
 
     assert booking.draft?
     assert booking.submit
@@ -126,7 +139,7 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "the whole-target flow goes through admin approval" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
 
     assert booking.submit_for_approval
     assert booking.pending_admin_approval?
@@ -137,7 +150,7 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "an admin can decline a pending approval" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
     booking.submit_for_approval
 
     assert booking.decline
@@ -146,7 +159,7 @@ class BookingTest < ActiveSupport::TestCase
 
   test "cancel is permitted from every cancellable state" do
     %i[draft pending_payment pending_admin_approval confirmed].each do |from|
-      booking = build_booking
+      booking = build_booking(lodge: @lodge)
       booking.update!(status: from)
 
       assert booking.cancel, "expected cancel to be permitted from #{from}"
@@ -156,7 +169,7 @@ class BookingTest < ActiveSupport::TestCase
 
   test "cancel is not permitted from completed, abandoned or cancelled" do
     %i[completed abandoned cancelled].each do |from|
-      booking = build_booking
+      booking = build_booking(lodge: @lodge)
       booking.update!(status: from)
 
       assert_raises AASM::InvalidTransition do
@@ -167,7 +180,7 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "an invalid transition raises rather than writing a bad state" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
 
     assert_raises AASM::InvalidTransition do
       booking.confirm
@@ -177,7 +190,7 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "whiny persistence raises rather than silently writing a bad state" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
 
     # `whiny_persistence: true` makes AASM raise instead of quietly
     # accepting a state write that no event sanctions.
@@ -189,7 +202,7 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "fail payment abandons the booking" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
     booking.submit
 
     assert booking.fail_payment
@@ -197,7 +210,7 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "a cancellation can be reversed back to confirmed" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
     booking.submit
     booking.confirm
     booking.cancel
@@ -209,7 +222,7 @@ class BookingTest < ActiveSupport::TestCase
   # --- Audit append (domain §4.3, §9) ------------------------------------
 
   test "every transition appends a booking event" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
     booking.submit
     booking.confirm
 
@@ -218,7 +231,7 @@ class BookingTest < ActiveSupport::TestCase
     assert_equal %w[requested confirmed], event_types
   end
 
-  test "events carry the actor identifier" do    member_booking = build_booking(is_member_booking: true)
+  test "events carry the actor identifier" do    member_booking = build_booking(lodge: @lodge, is_member_booking: true)
     member_booking.submit
 
     event = member_booking.booking_events.reload.last
@@ -228,7 +241,7 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "guest events are attributed to the contact email" do
-    guest_booking = build_booking(is_member_booking: false, contact_email: "guest@example.com")
+    guest_booking = build_booking(lodge: @lodge, is_member_booking: false, contact_email: "guest@example.com")
     guest_booking.submit
 
     event = guest_booking.booking_events.reload.last
@@ -238,7 +251,7 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "an attribute change appends an event" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
     booking.update!(party_size: 4)
 
     event = booking.booking_events.reload.last
@@ -249,21 +262,55 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "a date change appends a dates changed event" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
     booking.update!(start_date: Date.new(2025, 11, 28))
 
     assert_equal "dates_changed", booking.booking_events.reload.last.event_type
   end
 
   test "a price basis change appends a price basis changed event" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
     booking.update!(price_basis: "lodge")
 
     assert_equal "price_basis_changed", booking.booking_events.reload.last.event_type
   end
 
+  test "a booking kind change appends a target changed event" do
+    booking = build_booking(lodge: @lodge)
+    booking.update!(booking_kind: "lodge")
+
+    event = booking.booking_events.reload.last
+
+    assert_equal "target_changed", event.event_type
+    assert_equal "bed", event.diff_snapshot["booking_kind"]["old"]
+    assert_equal "lodge", event.diff_snapshot["booking_kind"]["new"]
+  end
+
+  test "a lodge change appends a target changed event" do
+    booking = build_booking(lodge: @lodge)
+    other_lodge = build_lodge
+    booking.update!(lodge: other_lodge)
+
+    event = booking.booking_events.reload.last
+
+    assert_equal "target_changed", event.event_type
+    assert_equal @lodge.id, event.diff_snapshot["lodge_id"]["old"]
+    assert_equal other_lodge.id, event.diff_snapshot["lodge_id"]["new"]
+  end
+
+  test "a bed count change appends a target changed event" do
+    booking = build_booking(lodge: @lodge)
+    booking.update!(bed_count: 3)
+
+    event = booking.booking_events.reload.last
+
+    assert_equal "target_changed", event.event_type
+    assert_equal 1, event.diff_snapshot["bed_count"]["old"]
+    assert_equal 3, event.diff_snapshot["bed_count"]["new"]
+  end
+
   test "a contact email change appends a contact details event with a fingerprint" do
-    booking = build_booking(contact_email: "before@example.com")
+    booking = build_booking(lodge: @lodge, contact_email: "before@example.com")
     booking.update!(contact_email: "after@example.com")
 
     event = booking.booking_events.reload.last
@@ -277,7 +324,7 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "a transition does not double record the status change" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
     booking.submit
 
     event_types = booking.booking_events.reload.pluck(:event_type)
@@ -289,7 +336,7 @@ class BookingTest < ActiveSupport::TestCase
   # --- Token rotation (domain §3.9, §11.4) -------------------------------
 
   test "rotate confirmation token stores a hash and returns the raw token" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
     raw = booking.rotate_confirmation_token!
 
     assert_equal 32, raw.length
@@ -298,7 +345,7 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "rotation invalidates the previous token" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
     first = booking.rotate_confirmation_token!
 
     assert_equal booking, Booking.find_by_confirmation_token(first)
@@ -311,7 +358,7 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "rotation records when the token was rotated" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
 
     assert_nil booking.confirmation_token_rotated_at
 
@@ -321,7 +368,7 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "rotation appends a link resent event" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
     booking.rotate_confirmation_token!
 
     assert_includes booking.booking_events.reload.pluck(:event_type), "link_resent"
@@ -333,7 +380,7 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "a booking with an audit trail cannot be destroyed" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
     booking.submit
 
     # The audit trail is a compliance record and outlives the booking
@@ -344,7 +391,7 @@ class BookingTest < ActiveSupport::TestCase
 
   # --- Snapshot readers (domain §6) ---------------------------------------
   test "the pricing snapshot is parsed against its recorded version" do
-    booking = build_booking(pricing_snapshot: pricing_snapshot_payload, pricing_snapshot_version: 1)
+    booking = build_booking(lodge: @lodge, pricing_snapshot: pricing_snapshot_payload, pricing_snapshot_version: 1)
 
     snapshot = booking.pricing_snapshot!
 
@@ -356,7 +403,7 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "an unknown snapshot version raises rather than yielding nil fields" do
-    booking = build_booking(pricing_snapshot: pricing_snapshot_payload, pricing_snapshot_version: 99)
+    booking = build_booking(lodge: @lodge, pricing_snapshot: pricing_snapshot_payload, pricing_snapshot_version: 99)
 
     assert_raises Snapshots::Snapshot::ShapeError do
       booking.pricing_snapshot!
@@ -364,7 +411,7 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "the discount snapshot is parsed against its recorded version" do
-    booking = build_booking(discount_snapshot: discount_snapshot_payload)
+    booking = build_booking(lodge: @lodge, discount_snapshot: discount_snapshot_payload)
 
     snapshot = booking.discount_snapshot!
 
@@ -373,7 +420,7 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "snapshot version columns default to 1" do
-    booking = build_booking
+    booking = build_booking(lodge: @lodge)
 
     assert_equal 1, booking.pricing_snapshot_version
     assert_equal 1, booking.discount_snapshot_version

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2025_11_21_000001) do
+ActiveRecord::Schema[8.1].define(version: 2025_11_22_000001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -59,6 +59,16 @@ ActiveRecord::Schema[8.1].define(version: 2025_11_21_000001) do
     t.index ["lodge_id", "active"], name: "index_beds_on_lodge_id_and_active"
   end
 
+  create_table "booking_bed_requests", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "booking_id", null: false
+    t.string "bed_kind", null: false
+    t.integer "bed_count", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["booking_id", "bed_kind"], name: "index_booking_bed_requests_on_booking_id_and_bed_kind", unique: true
+    t.check_constraint "bed_count > 0"
+  end
+
   create_table "booking_cancellations", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.uuid "booking_id", null: false
     t.integer "reason", null: false
@@ -94,11 +104,10 @@ ActiveRecord::Schema[8.1].define(version: 2025_11_21_000001) do
   create_table "bookings", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.string "confirmation_token_hash", null: false
     t.datetime "confirmation_token_rotated_at"
-    t.string "target_kind", null: false
-    t.uuid "target_id", null: false
+    t.string "booking_kind", null: false
     t.integer "price_basis", null: false
     t.uuid "accommodation_type_id"
-    t.uuid "lodge_id"
+    t.uuid "lodge_id", null: false
     t.integer "bed_count", default: 0, null: false
     t.integer "status", default: 0, null: false
     t.date "start_date", null: false
@@ -315,6 +324,7 @@ ActiveRecord::Schema[8.1].define(version: 2025_11_21_000001) do
   add_foreign_key "bed_assignments", "beds"
   add_foreign_key "bed_assignments", "bookings"
   add_foreign_key "beds", "lodges"
+  add_foreign_key "booking_bed_requests", "bookings"
   add_foreign_key "booking_cancellations", "admin_users", column: "cancelled_by_admin_id"
   add_foreign_key "booking_cancellations", "bookings"
   add_foreign_key "booking_cancellations", "payments", column: "refund_payment_id"

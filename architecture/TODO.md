@@ -10,7 +10,7 @@ Tracks decisions made and work remaining across the architecture docs.
 
 | Area | State |
 |---|---|
-| Domain model | **Implemented** — roomless bed-centric model; 18 entities in the roomless schema, 6 open items (§11.17) |
+| Domain model | **Implemented** — roomless bed-centric model; 19 entities in the roomless schema, 8 open items (§11.17) |
 | Operations / logging / access | **Draft** — 4 open items (§9) |
 | Stack decision | **Decided** — Rails 8.1 + Ruby 3.4 + Postgres + Kamal (`03-stack.md`) |
 | Privacy policy | **Not started** — required before launch |
@@ -84,11 +84,21 @@ Built per `04-implementation-plan.md`.
 - [x] **Append-only audit trail at the database level** — `fx`-managed
       function and trigger blocking `UPDATE`/`DELETE` on `booking_events`;
       verified against both the app role and raw SQL (plan Phase 1, step 7)
-- [x] **Models** — 18 models with validations, associations, and
+- [x] **Models** — 19 models with validations, associations, and
       integer-backed Rails enums; `Bed.kind` stays a string with an
-      inclusion validation; the polymorphic `target_kind`/`scope_kind`
-      pairs stay strings because they are discriminators, not value
-      vocabularies (plan Phase 2)
+      inclusion validation; the `Policy.target_kind`/`scope_kind`
+      discriminator pairs stay strings because they are discriminators,
+      not value vocabularies (plan Phase 2)
+- [x] **Booking target reframed** — `booking_kind` + `lodge_id` +
+      `bed_count` record what was requested; `target_kind`/`target_id`
+      are retired, and `lodge_id` is an input rather than a derived
+      field (domain §11.19). **Applied in code** by migration
+      `20251122000001_refactor_booking_target_to_booking_kind`.
+- [x] **The request names the bed kinds** — a booking's request is a mix
+      of kinds and counts, held in `booking_bed_requests` rows; the
+      allocator fulfils that mix exactly or explains why it cannot
+      (domain §3.9a, §11.21). **Applied in code** by the same
+      migration.
 - [x] **Rooms removed from the implementation** — `Room` and `RoomClosure`
       are gone; `Bed` belongs directly to `Lodge`, and `LodgeClosure`
       covers either the whole lodge or one bed (domain §3.4, §3.6)
@@ -255,21 +265,23 @@ relevant.
 2. ~~**Generate the application**~~ — **done**: `rails new` in the repo
    root, with Solid Queue/Cache, Kamal, Thruster, Propshaft, Dockerfile
    and Active Storage generated (stack doc §10 step 2)
-3. ~~**Schema / migrations**~~ — **done**: 18 roomless entities, UUID
-   keys, enums, jsonb snapshots, 8 migrations, `fx`-managed append-only
+3. ~~**Schema / migrations**~~ — **done**: 19 roomless entities, UUID
+   keys, enums, jsonb snapshots, 9 migrations, `fx`-managed append-only
    trigger on `booking_events` (stack doc §10 step 3; plan
    `04-implementation-plan.md` Phase 1)
-4. ~~**Domain model layer**~~ — **done**: 18 models with validations,
+4. ~~**Domain model layer**~~ — **done**: 19 models with validations,
    associations, enums, the AASM state machine, the audit trail with the
    PII-excluding diff rule, and versioned snapshot value objects
-   (plan Phase 2–3). 134 model tests green.
+   (plan Phase 2–3). 146 model tests green.
 5. **Service layer** — pricing calculator, target resolver, bed allocator,
    cancellation resolver. The `Booking#submit` transition is a marked
    seam: it moves the state graph and records the event, but does not yet
    write `BedAssignment` rows, so a booking in `pending_payment` does not
    actually hold beds.
 6. **Target resolution and bed allocation** — the piece with the most
-   new mechanics and the least prior art (§4.5–§4.6)
+   new mechanics and the least prior art (§4.5–§4.6). The request model
+   is settled: `booking_kind` + `lodge_id` + a mix of
+   `booking_bed_requests` rows (§3.9a, §11.21).
 7. **Admin UI design** — ActiveAdmin registrations; the workflows the
    model implies (`Policy`, `Bed`, availability calendar, pricing
    editors, approval queue) — stack doc §4.11

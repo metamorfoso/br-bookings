@@ -80,23 +80,22 @@ module ActiveSupport
 
     def build_booking_record(attributes)
       lodge = attributes[:lodge]
-      target_kind = attributes.fetch(:target_kind, "bed")
-      target_id = attributes[:target_id] || attributes[:bed]&.id || lodge&.id
+      booking_kind = attributes.fetch(:booking_kind, "bed")
 
       Booking.new(
         confirmation_token_hash: attributes.fetch(:confirmation_token_hash, SecureRandom.hex(32)),
-        target_kind: target_kind,
-        target_id: target_id || SecureRandom.uuid,
-        price_basis: attributes.fetch(:price_basis, target_kind),
+        booking_kind: booking_kind,
+        price_basis: attributes.fetch(:price_basis, booking_kind),
         lodge: lodge,
+        bed_count: attributes.fetch(:bed_count, 1),
         start_date: attributes.fetch(:start_date, Date.new(2025, 12, 1)),
         end_date: attributes.fetch(:end_date, Date.new(2025, 12, 3)),
         contact_name: attributes.fetch(:contact_name, "Test Booker"),
         contact_email: attributes.fetch(:contact_email, "booker@example.com"),
         contact_phone: attributes.fetch(:contact_phone, "021 555 0123"),
         **attributes.except(
-          :confirmation_token_hash, :target_kind, :target_id, :price_basis,
-          :lodge, :start_date, :end_date,
+          :confirmation_token_hash, :booking_kind, :price_basis,
+          :lodge, :bed_count, :start_date, :end_date,
           :contact_name, :contact_email, :contact_phone
         )
       )
