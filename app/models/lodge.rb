@@ -18,6 +18,22 @@ class Lodge < ApplicationRecord
     policies.find_by(target_kind: "lodge", target_id: id)
   end
 
+  # The policy in force for a given night. A policy is dated: it applies
+  # from `valid_from` until `valid_to` (exclusive of nil), and only while
+  # it is active (domain §3.6a).
+  #
+  # `policy` above returns the row without regard to dates, because a
+  # target has at most one policy row. Which of its switches apply to a
+  # particular booking is a date question, so it is answered here.
+  def effective_policy(on_date)
+    policies
+      .where(target_kind: "lodge", target_id: id)
+      .where(active: true)
+      .where(valid_from: ..on_date)
+      .where("valid_to IS NULL OR valid_to >= ?", on_date)
+      .first
+  end
+
   validates :name, presence: true
   validates :name, uniqueness: { case_sensitive: false }
 
@@ -28,5 +44,13 @@ class Lodge < ApplicationRecord
 
   def people_capacity
     beds.sum(:capacity)
+  end
+
+  # The beds the lodge currently offers, as opposed to the ones it has
+  # ever had. A whole-lodge booking resolves to these and to no others
+  # (domain §4.5), and the lodge rollup compares beds *assigned* against
+  # beds *active at the time of inquiry* (domain §4.6).
+  def active_beds
+    beds.active
   end
 end

@@ -19,4 +19,9 @@ class Bed < ApplicationRecord
   validates :kind, inclusion: { in: KINDS }
   validates :capacity, numericality: { greater_than: 0 }
   validates :capacity, numericality: { only_integer: true }
+
+  # The beds the lodge currently offers. A bed deactivated after a booking
+  # was made still counts as assigned to that booking (domain §3.10), so
+  # deactivation removes a bed from the *offer* but not from the record.
+  scope :active, -> { where(active: true) }
 end

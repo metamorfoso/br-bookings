@@ -11,6 +11,7 @@ Tracks decisions made and work remaining across the architecture docs.
 | Area | State |
 |---|---|
 | Domain model | **Implemented** — roomless bed-centric model; 19 entities in the roomless schema, 8 open items (§11.17) |
+| Service layer | **Partial** — target resolution and bed allocation implemented; pricing and cancellation not started |
 | Operations / logging / access | **Draft** — 4 open items (§9) |
 | Stack decision | **Decided** — Rails 8.1 + Ruby 3.4 + Postgres + Kamal (`03-stack.md`) |
 | Privacy policy | **Not started** — required before launch |
@@ -21,6 +22,7 @@ Tracks decisions made and work remaining across the architecture docs.
 - `01-domain-model.md` — entities, state machines, snapshots, auth model, PII inventory, decisions log (§11)
 - `02-operations.md` — logging, access control, backups, secrets, deployment
 - `03-stack.md` — application stack: framework, runtime, DB, deployment tooling, entity mapping
+- `05-service-layer-plan.md` — the allocation slice: what was built, what was decided, and the open test-suite problem
 
 ---
 
@@ -123,9 +125,62 @@ Built per `04-implementation-plan.md`.
       enforcement, state machine legality, token rotation, rule-model
       specificity ordering, and snapshot shape validation (plan Phase 5)
 - [x] **Verification** — `db:prepare` + stable `db:schema:dump`,
-      `db:schema:load` round-trip preserving the trigger, `bin/rails test`
-      green, `bin/rubocop` (omakase) clean, `bin/rails zeitwerk:check`
-      clean
+  `db:schema:load` round-trip preserving the trigger, `bin/rails test`
+  green, `bin/rubocop` (omakase) clean, `bin/rails zeitwerk:check`
+  clean
+
+### Service layer
+
+Built per `05-service-layer-plan.md`. This slice covers target resolution
+and bed allocation only.
+
+- [x] **Availability is defined in one place** — `Availability::BedAvailability`
+      is the single definition of "free": no `BedAssignment` for that bed
+      and date, and no `LodgeClosure` covering it (domain §4.5)
+- [x] **Target resolution** — `TargetResolver` applies the `Policy` gate
+      (`allows_bed_target` / `allows_whole_target`, honouring `active`,
+      `valid_from` and `valid_to`) and turns the request into groups: one
+      per `BookingBedRequest` row for a bed-kind booking, every active bed
+      for a whole-lodge one (domain §3.9a, §4.5)
+- [x] **Bed allocation** — for each request row, that many free beds **of
+      that kind**, smallest capacity first **within** a kind, with a
+      deterministic tiebreak (domain §4.6, §11.16)
+- [x] **Refusal, not substitution** — a kind that cannot be fulfilled
+      raises `BedRequestUnfulfillable` carrying the kind and both counts;
+      the count is never quietly reduced and a bed of another kind is never
+      substituted (domain §4.6, §11.21)
+- [x] **Capacity check** — `party_size <= sum(capacity of the allocated
+      beds)`; may be less, never more. The check validates the member's own
+      selection, so a party of two who asked for one bunk is refused even
+      when a double is free (domain §4.6, §11.16)
+- [x] **Lodge-scoped lock** — `with_advisory_lock!("lodge:<id>",
+      transaction: true)`, taken inside the transaction so it runs on the
+      same connection as the reads and the writes. The lock serialises; the
+      availability check produces the error; the unique index on
+      `(bed_id, night_date)` remains the correctness guarantee (domain §4.5)
+- [x] **Bed hold lifecycle** — assignments written on submit and deleted on
+      cancel / abandon / decline, with a `beds_released` audit event
+      (domain §4.4)
+- [x] **Ordering** — allocation runs *before* the state transition, so a
+      refused booking stays in `draft` with no assignments and no
+      `requested` event
+- [x] **Model stays clean** — the model has no dependency on `app/services`.
+      `BookingSubmitter` and `BookingReleaser` own the sequencing
+- [x] **Domain error hierarchy** — `BookingServiceError` and its subclasses
+      are the first domain errors in the app
+- [x] **Demo lodge seed** — a worked example with a bed mix (two bunks, two
+      doubles of differing capacity, a triple), a rate card with both
+      bases, and a policy permitting both products
+- [x] **Tests** — 58 service tests covering the availability rules, the
+      policy gate, the allocation rule and its refusals, the capacity
+      check, the hold lifecycle, and the ordering guarantee
+- [ ] **Concurrency test** — two threads racing for the last bed at one
+      lodge: one succeeds, the other gets a domain error rather than a
+      `RecordNotUnique`. Not yet written
+- [ ] **Full parallel suite is intermittent** — a native `pg` segfault in
+      `connect_start` under some full-suite runs. The model and service
+      suites pass reliably together. See `05-service-layer-plan.md` for the
+      investigation and the workaround
 
 ### Stack
 
@@ -138,9 +193,9 @@ Built per `04-implementation-plan.md`.
       - `03-stack.md` §2 records the comparison against Django,
         SvelteKit+TS, and Phoenix
 - [x] **Gem set** — AASM 6.0, Solid Queue 1.1, `fx` 0.12
-      (booking_events immutability trigger), Propshaft, and Kamal 2.12 are
-      installed. ActiveAdmin 3.5, `with_advisory_lock` 7.6, and `scenic`
-      1.9 remain selected for their later implementation slices.
+  (booking_events immutability trigger), Propshaft, Kamal 2.12, and
+  `with_advisory_lock` 7.6 are installed. ActiveAdmin 3.5 and `scenic`
+  1.9 remain selected for their later implementation slices.
 - [x] **Explicitly excluded** — GraphQL, Action Cable, Redis/Sidekiq,
       Devise, `acts_as_paranoid`, PaperTrail, Shrine, error trackers,
       JS runtime in the image (stack doc §8)
@@ -196,6 +251,14 @@ Built per `04-implementation-plan.md`.
 
 ### Needed before launch
 
+- [ ] **Upgrade `rails-html-sanitizer` to >= 1.7.2** — GHSA-h7wh-q2qr-458c,
+      "Possible XSS via shared scrubber state in concurrent
+      rails-html-sanitizer calls" (medium). Currently 1.7.1, a transitive
+      dependency of Rails. `bin/bundler-audit` fails on it, so CI
+      (`config/ci.rb`) is currently red
+      - Note: pre-existing, not introduced by any slice
+      - Fix: `bundle update rails-html-sanitizer` — a deliberate change to
+        the Rails dependency tree, so it belongs in its own commit
 - [ ] **Privacy policy** — club as controller, processors (host, email
       provider, payment provider), categories of personal information,
       rights of access and correction, retention periods
@@ -273,20 +336,34 @@ relevant.
    associations, enums, the AASM state machine, the audit trail with the
    PII-excluding diff rule, and versioned snapshot value objects
    (plan Phase 2–3). 146 model tests green.
-5. **Service layer** — pricing calculator, target resolver, bed allocator,
+5. ~~**Service layer** — pricing calculator, target resolver, bed allocator,
    cancellation resolver. The `Booking#submit` transition is a marked
    seam: it moves the state graph and records the event, but does not yet
    write `BedAssignment` rows, so a booking in `pending_payment` does not
    actually hold beds.
-6. **Target resolution and bed allocation** — the piece with the most
+   — **partly done**: the target resolver and bed allocator are built, and
+   the seam is now closed by `BookingSubmitter`, which allocates and then
+   fires the transition. **The pricing calculator and the cancellation
+   resolver remain.**
+6. ~~**Target resolution and bed allocation** — the piece with the most
    new mechanics and the least prior art (§4.5–§4.6). The request model
    is settled: `booking_kind` + `lodge_id` + a mix of
    `booking_bed_requests` rows (§3.9a, §11.21).
-7. **Admin UI design** — ActiveAdmin registrations; the workflows the
+   — **done**: see the Service layer section above.
+7. **Pricing services** — the three-layer computation (base price from
+   `PricingTable` → member tier discount → `PricingOverride`s) and the
+   frozen snapshot writers (domain §3.7, §3.8, §6). The demo lodge's rate
+   card is seeded and waiting. The `Policy.pricing_table_id` override, the
+   fall-through when the most specific table lacks a cell for the basis,
+   and the `applies_to_member_tiers` filtering are all still unimplemented.
+8. **Cancellation services** — resolve the policy rule, compute the refund,
+   write the cancellation snapshot, and release the beds (domain §3.15,
+   §4.7). `BookingReleaser` already handles the release half.
+9. **Admin UI design** — ActiveAdmin registrations; the workflows the
    model implies (`Policy`, `Bed`, availability calendar, pricing
    editors, approval queue) — stack doc §4.11
-8. **Email templates** — §8 enumerates ten transactional emails
-9. **Privacy policy** — must exist before launch
+10. **Email templates** — §8 enumerates ten transactional emails
+11. **Privacy policy** — must exist before launch
 
 ---
 

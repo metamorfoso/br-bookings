@@ -13,4 +13,5 @@ ReferenceDataSeeder.call
 
 puts "Seeded #{AccommodationType.count} accommodation types, " \
      "#{MemberDiscount.count} member discount tiers, " \
-     "#{CancellationPolicyRule.count} cancellation policy rules."
+     "#{CancellationPolicyRule.count} cancellation policy rules, " \
+     "#{Lodge.count} lodges with #{Bed.count} beds."

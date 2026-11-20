@@ -69,6 +69,43 @@ module ActiveSupport
       )
     end
 
+    # A booking's request: which bed kinds were asked for, and how many of
+    # each (domain §3.9a). The rows are the parts of a single request, so
+    # they are written together.
+    def build_booking_bed_request(booking:, **attributes)
+      BookingBedRequest.create!(
+        booking: booking,
+        bed_kind: attributes.fetch(:bed_kind, "bunk"),
+        bed_count: attributes.fetch(:bed_count, 1)
+      )
+    end
+
+    # The policy that governs what a lodge offers (domain §3.6a). A lodge
+    # with no policy cannot be booked at all.
+    def build_policy(lodge:, **attributes)
+      Policy.create!(
+        target_kind: "lodge",
+        target_id: lodge.id,
+        allows_whole_target: attributes.fetch(:allows_whole_target, false),
+        allows_bed_target: attributes.fetch(:allows_bed_target, true),
+        valid_from: attributes.fetch(:valid_from, Date.new(2000, 1, 1)),
+        valid_to: attributes.fetch(:valid_to, nil),
+        active: attributes.fetch(:active, true)
+      )
+    end
+
+    # A lodge with a policy that permits bed bookings, which is what the
+    # allocation tests need.
+    def build_bookable_lodge(**attributes)
+      lodge = build_lodge(**attributes.except(:allows_bed_target, :allows_whole_target))
+      build_policy(
+        lodge: lodge,
+        allows_bed_target: attributes.fetch(:allows_bed_target, true),
+        allows_whole_target: attributes.fetch(:allows_whole_target, false)
+      )
+      lodge
+    end
+
     # Builds (without saving) a booking. Use this for validation tests.
     def new_booking(**attributes)
       build_booking_record(attributes).tap { |booking| booking.validate }

@@ -17,6 +17,10 @@ gem "aasm", "~> 6.0"
 # Versions SQL functions and triggers as Rails migrations (architecture/03-stack.md §4.3)
 gem "fx", "~> 0.12"
 
+# Lodge-scoped advisory lock around the availability check and the bed
+# assignment write (architecture/01-domain-model.md §4.5)
+gem "with_advisory_lock", "~> 7.6"
+
 # Windows does not include zoneinfo files, so bundle the tzinfo-data gem
 gem "tzinfo-data", platforms: %i[ windows jruby ]
 

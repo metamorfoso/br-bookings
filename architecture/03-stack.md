@@ -505,9 +505,11 @@ naming a database index. The unique index on `(bed_id, night_date)`
 remains the correctness guarantee; the lock is what keeps the failure
 clean.
 
-**Bed allocation** (domain §4.6) happens inside the same lock: sort
-candidate beds by capacity ascending, take until the party's
-accumulated capacity is met.
+**Bed allocation** (domain §4.6) happens inside the same lock: for each
+entry in the request, take that many free beds **of that kind**, smallest
+capacity first **within** a kind. The kind is the member's choice, not the
+system's — the allocator never sorts across kinds and never substitutes a
+bed of another kind (domain §11.16).
 
 ### 4.5 Snapshot fields (jsonb)
 
@@ -1295,10 +1297,13 @@ Priority coverage, in order of risk:
    consequence-bearing code in the system and has many edge cases
    (scope specificity, override priority, tier-specific overrides not
    applying to non-members, flat-rate override).
-2. **Bed allocation** — the ascending-capacity rule: a party of 2 takes
-   two singles rather than one double; a party of 5 at a lodge of four
-   bunks and one double takes all five; a kind filter that cannot be
-   satisfied is refused rather than falling back (domain §4.6).
+2. **Bed allocation** — the request names the kinds and the counts, and the
+   system fulfils exactly that: a request for 1 double + 2 bunks gets a
+   double and two bunks, smallest capacity first *within* a kind; a party of
+   5 at a lodge of four bunks and one double takes all five; a kind filter
+   that cannot be satisfied is refused rather than falling back, and a
+   party of 2 who asked for one bunk is refused even when a double is free
+   (domain §4.6, §11.16).
 3. **Availability and exclusivity** — the unique constraint on
    `(bed_id, night_date)` holds; a second concurrent request for the
    same beds fails cleanly; a bed-level and a lodge-level target

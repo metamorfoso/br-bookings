@@ -103,10 +103,12 @@ class Booking < ApplicationRecord
     state :abandoned
 
     # NOTE: the bed-allocation hook that stack §4.6 shows here
-    # (`resolve_target_and_allocate_beds!`) belongs to the service layer,
-    # which is out of scope for the model-only slice. The seam is marked
-    # rather than faked: this transition moves the state graph and records
-    # the event, but does NOT yet write BedAssignment rows.
+    # (`resolve_target_and_allocate_beds!`) is deliberately NOT here.
+    # The model does not depend on the service layer; `BookingSubmitter`
+    # owns the ordering — it allocates the beds and then fires this
+    # transition, in one transaction (domain §4.4, §4.5). This transition
+    # moves the state graph and records the event; the assignment rows
+    # are the service layer's business.
     event :submit do
       after { record_event(:requested) }
       transitions from: :draft, to: :pending_payment
@@ -137,6 +139,8 @@ class Booking < ApplicationRecord
       transitions from: :pending_payment, to: :abandoned
     end
 
+    # Cancelling releases the bed hold (domain §4.4). `BookingReleaser`
+    # fires this transition and then deletes the `BedAssignment` rows.
     event :cancel do
       after { record_event(:cancelled) }
       transitions from: %i[draft pending_payment pending_admin_approval confirmed],
@@ -148,11 +152,10 @@ class Booking < ApplicationRecord
       transitions from: :confirmed, to: :completed
     end
 
-    # Abandoning the booking releases its bed hold (domain §4.4). The
-    # hold rows are written and released by the service layer, which is not
-    # part of this slice, so the event recorded here is the state change
-    # itself rather than a `beds_released` claim the model cannot yet
-    # honestly make.
+    # Abandoning the booking releases its bed hold (domain §4.4).
+    # `BookingReleaser` fires this transition and then deletes the
+    # `BedAssignment` rows, recording a `beds_released` event; the event
+    # recorded here is the state change itself.
     event :abandon do
       after { record_event(:status_changed) }
       transitions from: %i[pending_payment pending_admin_approval], to: :abandoned

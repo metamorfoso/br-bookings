@@ -25,10 +25,69 @@ class ReferenceDataSeeder
     seed_accommodation_types
     seed_member_discounts
     seed_cancellation_policy_rules
+    seed_demo_lodge
     self
   end
 
   private
+
+  # The demo lodge: a worked example of a bookable property, with a bed
+  # mix, a rate card and a policy. Without it a fresh deployment has no
+  # lodge to book against and the pricing and allocation paths have
+  # nothing to run against.
+  def seed_demo_lodge
+    lodge = self.class.find_or_create!(Lodge, name: Seeds::DEMO_LODGE[:name]) do |record|
+      record.description = Seeds::DEMO_LODGE[:description]
+      record.street = Seeds::DEMO_LODGE[:street]
+      record.city = Seeds::DEMO_LODGE[:city]
+      record.postcode = Seeds::DEMO_LODGE[:postcode]
+      record.region = Seeds::DEMO_LODGE[:region]
+      record.country = Seeds::DEMO_LODGE[:country]
+      record.active = true
+    end
+
+    seed_demo_beds(lodge)
+    seed_demo_pricing_table(lodge)
+    seed_demo_policy(lodge)
+  end
+
+  def seed_demo_beds(lodge)
+    Seeds::DEMO_BEDS.each do |attributes|
+      self.class.find_or_create!(
+        Bed,
+        lodge_id: lodge.id,
+        kind: attributes[:kind],
+        label: attributes[:label]
+      ) do |bed|
+        bed.capacity = attributes[:capacity]
+        bed.active = true
+      end
+    end
+  end
+
+  def seed_demo_pricing_table(lodge)
+    self.class.find_or_create!(
+      PricingTable,
+      scope_kind: "lodge",
+      scope_id: lodge.id,
+      name: Seeds::DEMO_PRICING_TABLE[:name]
+    ) do |table|
+      table.cells = Seeds::DEMO_PRICING_TABLE[:cells]
+      table.valid_from = Seeds::VALID_FROM
+      table.valid_to = nil
+      table.active = true
+    end
+  end
+
+  def seed_demo_policy(lodge)
+    self.class.find_or_create!(Policy, target_kind: "lodge", target_id: lodge.id) do |policy|
+      policy.allows_whole_target = Seeds::DEMO_POLICY[:allows_whole_target]
+      policy.allows_bed_target = Seeds::DEMO_POLICY[:allows_bed_target]
+      policy.valid_from = Seeds::VALID_FROM
+      policy.valid_to = nil
+      policy.active = true
+    end
+  end
 
   def seed_accommodation_types
     Seeds::ACCOMMODATION_TYPES.each do |attributes|

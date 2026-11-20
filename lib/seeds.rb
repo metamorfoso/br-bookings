@@ -135,4 +135,60 @@ module Seeds
   # cancellation rules predate the system, so the seeded rows are open-ended
   # from the beginning of time.
   VALID_FROM = Date.new(2000, 1, 1).freeze
+
+  # ---------------------------------------------------------------------
+  # The demo lodge
+  # ---------------------------------------------------------------------
+  #
+  # A worked example of a lodge, so a fresh deployment has something real
+  # to book against and the test suite exercises the shape a deployment
+  # would have.
+  #
+  # The bed mix is chosen to make the allocation rules observable:
+  #
+  # - two `bunk` beds and a `double`, so a request for "one double and two
+  #   bunks" can be fulfilled and the smallest-capacity-first rule can be
+  #   seen within a kind;
+  # - two `double` beds with *different* capacities (2 and 3), so
+  #   "smallest capacity first within a kind" has something to choose
+  #   between (domain §4.6);
+  # - a `triple`, so a party that does not fit is refused rather than
+  #   silently upgraded (domain §11.16).
+  DEMO_LODGE = {
+    name: "Demo Lodge",
+    description: "The lodge the seeded data belongs to. A worked example of a " \
+                 "lodge with a mix of bed kinds, so a fresh install has " \
+                 "something to book against.",
+    street: "1 Example Road",
+    city: "Auckland",
+    postcode: "1010",
+    region: "Auckland",
+    country: "New Zealand"
+  }.freeze
+
+  DEMO_BEDS = [
+    { kind: "bunk", label: "Bunk 1", capacity: 1 },
+    { kind: "bunk", label: "Bunk 2", capacity: 1 },
+    { kind: "double", label: "Double 1", capacity: 2 },
+    { kind: "double", label: "Double 2", capacity: 3 },
+    { kind: "triple", label: "Triple 1", capacity: 3 }
+  ].freeze
+
+  # The rate card for the demo lodge. Both bases are configured, so a
+  # bed-kind booking and a whole-lodge booking can both be priced
+  # (domain §3.7). A basis with no cell is *not priceable*.
+  DEMO_PRICING_TABLE = {
+    name: "Demo Lodge rates",
+    cells: {
+      "bed" => { "weekday" => 70.0, "saturday" => 80.0 },
+      "lodge" => { "weekday" => 600.0, "saturday" => 700.0 }
+    }
+  }.freeze
+
+  # The demo lodge sells both products: individual beds and the whole
+  # lodge (domain §3.6a).
+  DEMO_POLICY = {
+    allows_whole_target: true,
+    allows_bed_target: true
+  }.freeze
 end
