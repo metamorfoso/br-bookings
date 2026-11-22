@@ -11,7 +11,7 @@ The **service layer is partially built**. Target resolution and bed allocation a
 
 A booking records **what was requested**: `booking_kind` (the kind of booking), `lodge_id` (where), and a mix of `BookingBedRequest` rows — which bed kinds and how many of each. `lodge_id` is an input rather than a derived field, and the allocator fulfils the requested mix exactly rather than choosing kinds by capacity (domain §11.19, §11.21). **The code now matches the domain model.**
 
-Current verification: **204 tests / 550 assertions** (146 model, 58 service), RuboCop clean, Zeitwerk clean, Brakeman clean, and the schema builds successfully from a fresh database. **The full parallel test run is intermittent** — see `05-service-layer-plan.md` for the open problem and the workaround.
+Current verification: **204 tests / 550 assertions** (146 model, 58 service), RuboCop clean, Zeitwerk clean, Brakeman clean, the schema builds successfully from a fresh database, and the full parallel suite is **stable** (six consecutive green runs — the libpq GSSAPI crash is fixed). `bin/bundler-audit` still reports 9 pre-existing advisories (puma 8.0.2, net-ssh 7.3.8; the Critical/High Rails advisories were cleared by the 8.1.4.1 upgrade) — see `05-service-layer-plan.md`.
 
 ## Completed
 
@@ -61,9 +61,11 @@ Current verification: **204 tests / 550 assertions** (146 model, 58 service), Ru
 - **The 24-hour hold window is set but nothing lapses it.** `AbandonPendingPaymentJob`
   (domain §4.4) does not exist, so a `pending_payment` booking holds its beds
   indefinitely.
-- **The full parallel test suite is intermittent.** A native `pg` segfault in
-  `connect_start` occurs under some runs; the service and model suites pass
-  reliably on their own and together. See `05-service-layer-plan.md`.
+- **`bin/bundler-audit` still has 9 pre-existing advisories** — 7 in `puma`
+  (8.0.2 → 8.0.3) and 2 in `net-ssh` (7.3.8 → 7.3.10, via the deploy
+  toolchain). The Critical/High Rails advisories were cleared by upgrading
+  Rails to 8.1.4.1. Patch bumps remain — see `05-service-layer-plan.md`.
+  Unrelated to the service layer.
 - ActiveAdmin and `scenic` are selected but not installed; they belong to later
   implementation slices. `with_advisory_lock` is now installed.
 

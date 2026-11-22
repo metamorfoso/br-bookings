@@ -177,10 +177,17 @@ and bed allocation only.
 - [ ] **Concurrency test** — two threads racing for the last bed at one
       lodge: one succeeds, the other gets a domain error rather than a
       `RecordNotUnique`. Not yet written
-- [ ] **Full parallel suite is intermittent** — a native `pg` segfault in
-      `connect_start` under some full-suite runs. The model and service
-      suites pass reliably together. See `05-service-layer-plan.md` for the
-      investigation and the workaround
+- [x] **Full parallel suite is intermittent** — a native SIGSEGV inside
+      libpq's GSSAPI path (macOS Kerberos, during `connect_start`) under
+      some full-suite runs. Root cause found: libpq attempts GSSAPI
+      negotiation for the TCP host `localhost` and the macOS Kerberos
+      implementation crashes. `pg` 1.7.0 is the latest release, so there
+      is no gem upgrade that fixes it.
+      **Fix applied: `gssencmode: disable` in the `default:` block of
+      `config/database.yml`** (all environments — production connects over
+      a Unix socket and uses role auth, so the setting is inert there).
+      Verified with six consecutive green full-suite runs. See
+      `05-service-layer-plan.md` for the bisect evidence.
 
 ### Stack
 
@@ -251,14 +258,19 @@ and bed allocation only.
 
 ### Needed before launch
 
-- [ ] **Upgrade `rails-html-sanitizer` to >= 1.7.2** — GHSA-h7wh-q2qr-458c,
-      "Possible XSS via shared scrubber state in concurrent
-      rails-html-sanitizer calls" (medium). Currently 1.7.1, a transitive
-      dependency of Rails. `bin/bundler-audit` fails on it, so CI
-      (`config/ci.rb`) is currently red
+- [x] **Upgrade Rails 8.1.4 → 8.1.4.1 for security fixes** — `bin/bundler-audit`
+      reported **50 pre-existing findings** (1 Critical: GHSA-f3w6-w445-fwh9
+      arbitrary file write/read in Active Storage; 4 High; plus the
+      rails-html-sanitizer 1.7.1 issue). `bundle update rails` → 8.1.4.1
+      cleared **41** of them, including all the Critical/High Rails ones.
+      Done — suite, RuboCop, Zeitwerk, Brakeman all green
       - Note: pre-existing, not introduced by any slice
-      - Fix: `bundle update rails-html-sanitizer` — a deliberate change to
-        the Rails dependency tree, so it belongs in its own commit
+- [ ] **Clear the remaining 9 bundler-audit advisories** — 7 in `puma`
+      (8.0.2 → 8.0.3) and 2 in `net-ssh` (7.3.8 → 7.3.10; pulled in by
+      kamal/net-scp/net-sftp/sshkit). CI (`config/ci.rb`) stays red until
+      these are bumped
+      - Note: pre-existing, not introduced by any slice
+      - Fix: `bundle update puma net-ssh` — patch bumps
 - [ ] **Privacy policy** — club as controller, processors (host, email
       provider, payment provider), categories of personal information,
       rights of access and correction, retention periods

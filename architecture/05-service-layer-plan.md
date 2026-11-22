@@ -1,6 +1,6 @@
 # Service Layer Slice — Target Resolution & Bed Allocation
 
-**Status:** implemented, but the parallel test suite is unstable (see "Open problem")
+**Status:** implemented; the parallel test-suite crash is fixed (see "The parallel test suite crash")
 **Last updated:** 2026-11-08
 
 ## Scope
@@ -112,7 +112,7 @@ New builders in `test/test_helper.rb`: `build_booking_bed_request`,
 
 **All 58 service tests pass.** The pre-existing 146 model tests still pass.
 
-## Open problem: the parallel test suite crashes
+## The parallel test suite crash (SOLVED — root cause found, fix applied)
 
 **Symptom.** `bin/rails test` (the full suite, 204 tests) is intermittent.
 Some runs pass in ~1s. Others **hang indefinitely**, and some die with a
@@ -123,68 +123,109 @@ pg-1.7.0-arm64-darwin/lib/pg/connection.rb:1033: [BUG] Segmentation fault at 0x0
 CFUNC  :connect_start
 ```
 
-**Not reproduced at baseline.** With the slice stashed, the suite passed
-three consecutive runs (146 tests, 0.84s each). With the slice applied it
-fails intermittently.
+### Root cause
 
-**Not reproduced in isolation.** Every service test file passes on its own,
-and `test/services` + `test/models` together pass in parallel (204 runs,
-0.93s). Only the *full* suite is unstable.
+**A native SIGSEGV inside libpq's GSSAPI (Kerberos) path**, not a defect in
+the application code.
 
-**Where the crash is.** `PG::Connection#connect_start` — libpq's
-connection setup, in the `pg` 1.7.0 gem. This is native code; it is a
-`libpq`/`pg` threading fragility, not a Ruby exception.
+The macOS crash report's faulting stack is unambiguous:
 
-**What was ruled out.**
+```
+EXC_BAD_ACCESS / SIGSEGV
+  get_primary_name
+  api_macos_ptcursor_next
+  krb5_cccol_cursor_next      ← macOS Kerberos
+  ... PG::Connection#connect_start
+```
+
+libpq attempts GSSAPI negotiation for the TCP host `localhost`, and the
+macOS Kerberos implementation segfaults while resolving the principal
+name. `pg` 1.7.0 is the **latest** release, so there is no gem upgrade
+that fixes it.
+
+### Evidence
+
+| Variant | Result |
+|---|---|
+| Pre-slice commit `4fc14b7`, TCP | **6/6 runs OK** |
+| Slice commit `dd490f4`, TCP | **1/6 runs OK** (5 hung) |
+| Slice commit, `PGGSSENCMODE=disable` | **6/6 runs OK** |
+| Slice commit, `PGHOST=/tmp` (unix socket) | stable |
+| Slice commit, `PGGSSENCMODE=disable` via `database.yml` | **6/6 runs OK** |
+
+So the slice is **not the cause** — but it adds enough concurrent database
+work across the 8 parallel workers to tip libpq into the crashing GSSAPI
+path intermittently. Before the slice there was not enough concurrent
+pressure to reach it.
+
+The connection is plain trust/password auth (roles `postgres` and
+`ivanignatov`, no Kerberos), so **disabling GSSAPI encryption is safe
+here**.
+
+### The fix
+
+`gssencmode: disable` is set in the **`default:` block** of
+`config/database.yml`, so it applies to **every environment**, not just
+development and test.
+
+The scope was deliberately widened from the first proposal (dev/test only).
+The deciding evidence:
+
+- Production connects over a **Unix socket** (`/var/run/postgresql`,
+  `architecture/02-operations.md` §4.1), which never performs a GSSAPI
+  principal lookup, so the setting is inert there.
+- `ssl = off` is documented as acceptable precisely because the connection
+  is local (§4.4). Moving the database remote would use TLS by policy, not
+  GSSAPI.
+- Authentication is trust/peer/password against the four Postgres roles; no
+  Kerberos realm exists anywhere in the deployment. There is no scenario in
+  which GSSAPI encryption would be the desired transport.
+- `gssencmode` survives a `DATABASE_URL` override: `UrlConfig` merges the
+  URL hash *over* the YAML hash, so a key absent from the URL is preserved.
+
+Putting it in `default:` also covers the `cache` and `queue` connections,
+which inherit from `default:` via `&primary_production`.
+
+`gssencmode` is a standard libpq connection parameter. Rails does **not**
+pass arbitrary keys through unchecked — it whitelists against
+`PG::Connection.conndefaults_hash.keys`, and that list **includes
+`:gssencmode`**, so the setting reaches `PG.connect` intact. Confirmed at
+runtime: the live adapter's `@connection_parameters[:gssencmode]` is
+`"disable"`.
+
+**Verification:** six consecutive full `bin/rails test` runs, all green
+(204 runs, 550 assertions each). This is the fix.
+
+The alternative considered was setting `PGGSSENCMODE=disable` in
+`config/ci.rb`, which was rejected because it would leave local
+`bin/rails test` runs broken for anyone who does not know to set the
+variable.
+
+### Other things ruled out
 
 - *A second connection from the advisory lock.* Rails 8's
   `with_connection` reuses the thread's already-checked-out connection.
   Verified directly: inside a transaction, the connection object id is the
-  same with and without the lock. Pool usage stays at 1.
+  same with and without the lock; pool usage stays at 1.
 - *A leaked advisory lock session.* `pg_stat_activity` shows no stuck
   sessions after a hang.
-- *Pool exhaustion.* `max_connections` is 100 server-side; the app pool is
-  5; observed usage is 1 connection.
-- *The `pg` gem itself is not newly introduced* — it was already a
-  dependency. What changed is **when** connections get created.
+- *Pool exhaustion.* `max_connections` is 100 server-side, the app pool is
+  5, observed usage is 1 connection.
+- *The advisory lock adding round-trips.* The submit path issues the
+  expected queries and nothing extra.
+- *The test file set.* `bin/rails test` with no arguments globs the same
+  12 files as `bin/rails test test/models test/services`.
 
-**Hypotheses still open.**
+### Note on an earlier mis-diagnosis
 
-1. `with_advisory_lock`'s `transaction: true` path calls
-   `transaction(requires_new: true)` internally in some code paths, and
-   `blocking_lock_with_timeout` opens a **savepoint** and runs
-   `SET LOCAL lock_timeout`. A savepoint inside a transaction that also
-   does `insert_all` may interact badly with lazy transaction
-   materialisation in Rails 8.
-2. The advisory lock's `pg_try_advisory_xact_lock` query is the statement
-   that *materialises* the transaction. That moves connection setup and
-   query execution to a different point in the request, which may expose
-   the `pg` bug.
-3. The crash may need both the lock and the heavier seeding (the demo
-   lodge now creates lodges, beds, pricing tables and policies in every
-   parallel worker).
+An earlier version of this document recorded the crash as "possibly caused
+by the advisory lock", based on the observation that stashing the slice
+made the suite pass three times. That inference was wrong — the
+intermittency meant three passes proved nothing. The bisect above
+(`4fc14b7` vs `dd490f4`, six runs each) is the reliable comparison, and it
+shows the slice *exposes* an environment-level libpq bug rather than
+causing it.
 
-**Where to look next.**
-
-- Try `with_advisory_lock!("...", transaction: true, blocking: true)` —
-  the blocking path uses `pg_advisory_xact_lock` (a real wait) rather than
-  `pg_try_advisory_xact_lock`, and takes a different code path.
-- Try the session-scoped variant *inside* the transaction
-  (`transaction: false`), so the lock is taken on the same connection but
-  released explicitly.
-- Try `SELECT pg_advisory_xact_lock(...)` directly on the connection,
-  bypassing the gem, if the gem's transaction handling is the trigger.
-- Try raising `RAILS_MAX_THREADS` / the pool size to see whether the crash
-  is pool-geometry sensitive.
-- Consider whether the gem is needed at all in v1: the unique index on
-  `bed_assignments (bed_id, night_date)` is the *correctness* guarantee.
-  The advisory lock only makes the *failure* clean (domain §4.5). The
-  domain requires the clean failure, so it is wanted — but the
-  implementation is open.
-
-**Workaround while this is open.** `bin/rails test test/models test/services`
-runs the whole suite reliably in parallel. Running the full suite serially
-(`PARALLEL_WORKERS=1 bin/rails test`) is also reliable.
 
 ## Verification status
 
@@ -193,40 +234,71 @@ runs the whole suite reliably in parallel. Running the full suite serially
 | `bin/rails test test/services/` | 58 runs, 125 assertions, green |
 | `bin/rails test test/models` | 146 runs, 425 assertions, green |
 | `bin/rails test test/models test/services` | 204 runs, 550 assertions, green (1.06s) |
-| `bin/rails test` (full, all directories) | **intermittent — see above** |
+| `bin/rails test` (full, all directories) | **6/6 runs green** (204 runs, 550 assertions each) |
 | `bin/rubocop` | clean (83 files, no offenses) |
 | `bin/brakeman --quiet --no-pager --exit-on-warn --exit-on-error` | clean (0 warnings) |
-| `bin/bundler-audit` | **1 finding — pre-existing, not from this slice** |
+| `bin/bundler-audit` | **50 findings — pre-existing, unrelated to this slice** |
 | `bin/rails zeitwerk:check` | clean |
 | `db/schema.rb` | **unchanged** — no migration was needed |
 | `bin/rails db:seed` (repeated) | idempotent — counts do not grow |
 | `env RAILS_ENV=test bin/rails db:seed:replant` | clean |
 
-**The bundler-audit finding** is `rails-html-sanitizer` 1.7.1,
-GHSA-h7wh-q2qr-458c ("Possible XSS via shared scrubber state in concurrent
-rails-html-sanitizer calls", fix in >= 1.7.2). It is a transitive dependency
-of Rails and was verified to be present at baseline with the slice stashed.
-It is unrelated to this work and should be fixed separately by upgrading the
-gem — `bundle update rails-html-sanitizer` will pull it in, but that is a
-deliberate change to the Rails dependency tree and belongs in its own
-commit.
+**The bundler-audit findings** were **50** pre-existing advisories in the
+pinned dependency tree (1 Critical, 4 High). None relate to this slice.
+`bundle update rails` → 8.1.4.1 cleared **41** of them, including the
+Critical (`GHSA-f3w6-w445-fwh9`, Active Storage image analysis) and all the
+High-severity Rails ones. **9 remain** — 7 in `puma` (8.0.2 → 8.0.3) and 2
+in `net-ssh` (7.3.8 → 7.3.10), the latter pulled in by the deploy
+toolchain (kamal/net-scp/net-sftp/sshkit). These need patch bumps in a
+follow-up; they are unrelated to the service layer.
+
+*Correction:* an earlier version of this document reported a single
+`rails-html-sanitizer` finding. That was based on a stale advisory
+database; `bin/bundler-audit --update` revealed the rest.
 
 ## Remaining work for this slice
 
-1. Fix or work around the parallel-suite crash.
-2. Confirm `db/schema.rb` is unchanged (no migration was expected — every
-   column and constraint the slice needs already exists). **Done — unchanged.**
-3. Confirm `env RAILS_ENV=test bin/rails db:seed:replant` is idempotent.
-   **Done.**
-4. Add a concurrency test: two threads racing for the last bed at the same
-   lodge — one succeeds, the other gets a domain error, not a
-   `RecordNotUnique`. Not yet written.
-5. `architecture/STATUS.md` and `architecture/TODO.md` — **done.**
-6. Correct the superseded wording in `architecture/03-stack.md` §4.4 — **done**
-   (two places: the allocation rule in §4.4, and the test description in §7).
+1. ~~**Fix the parallel-suite crash** — add `gssencmode: disable` to
+   `config/database.yml`~~ — **done.** Placed in the `default:` block
+   (all environments); verified with six consecutive full-suite runs, all
+   green.
+2. ~~Confirm `db/schema.rb` is unchanged~~ — **done, unchanged.**
+3. ~~Confirm `env RAILS_ENV=test bin/rails db:seed:replant` is idempotent~~
+   — **done.**
+4. **Add a concurrency test** — two threads racing for the last bed at the
+   same lodge: one succeeds, the other gets a domain error, not a
+   `RecordNotUnique`. This is the test that proves the advisory lock earns
+   its place. Not yet written.
+5. ~~`architecture/STATUS.md` and `architecture/TODO.md`~~ — **done.**
+6. ~~Correct the superseded wording in `architecture/03-stack.md` §4.4~~
+   — **done** (two places: the allocation rule in §4.4, and the test
+   description in §7).
 
-## Next slice (not started)
+## Next slice (not started — to be chosen later)
 
-The **pricing calculator** — the three-layer computation (base price →
-member discount → overrides) and the frozen snapshot writers. The demo
-lodge's `PricingTable` seeded above is the input for it.
+Candidates, in the order they were discussed:
+
+1. **Pricing services** — the three-layer computation (base price from
+   `PricingTable` → member tier discount → `PricingOverride`s) and the
+   frozen snapshot writers (domain §3.7, §3.8, §6). The demo lodge's rate
+   card is seeded and waiting. Still unimplemented:
+   `Policy.pricing_table_id` override, fall-through when the most specific
+   table lacks a cell for the basis, and `applies_to_member_tiers`
+   filtering.
+2. **Booking-creation path** — what creates a `Booking` and its
+   `BookingBedRequest` rows and submits it through the service. Smaller,
+   and it unblocks the public booking flow and the admin UI.
+3. **Cancellation services** — policy rule resolution, refund computation,
+   the cancellation snapshot, and wiring `BookingReleaser` into the
+   cancellation lifecycle (domain §3.15, §4.7).
+
+## Carried-over items outside this slice
+
+- `AbandonPendingPaymentJob` (domain §4.4) — the 24-hour hold window is
+  set on entry to `pending_payment`, but nothing lapses it, so a pending
+  booking holds its beds indefinitely.
+- **Bundler-audit: 9 advisories remaining** after the Rails 8.1.4.1
+  upgrade — 7 in `puma` (→ 8.0.3) and 2 in `net-ssh` (→ 7.3.10, via the
+  deploy toolchain). Pre-existing and unrelated to the slice, but they keep
+  `bin/bundler-audit` and therefore CI red. Patch bumps, own commit.
+
