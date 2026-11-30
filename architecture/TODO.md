@@ -2,7 +2,7 @@
 
 Tracks decisions made and work remaining across the architecture docs.
 
-**Last updated:** after the roomless v1 model implementation
+**Last updated:** after the bed-allocation slice (including the concurrency tests)
 
 ---
 
@@ -171,12 +171,14 @@ and bed allocation only.
 - [x] **Demo lodge seed** — a worked example with a bed mix (two bunks, two
       doubles of differing capacity, a triple), a rate card with both
       bases, and a policy permitting both products
-- [x] **Tests** — 58 service tests covering the availability rules, the
+- [x] **Tests** — 60 service tests covering the availability rules, the
       policy gate, the allocation rule and its refusals, the capacity
       check, the hold lifecycle, and the ordering guarantee
-- [ ] **Concurrency test** — two threads racing for the last bed at one
+- [x] **Concurrency test** — two threads racing for the last bed at one
       lodge: one succeeds, the other gets a domain error rather than a
-      `RecordNotUnique`. Not yet written
+      `RecordNotUnique`. A second, deterministic test holds the lodge lock
+      on a separate connection and proves the submission waits for it
+      (verified to fail when the lock is bypassed)
 - [x] **Full parallel suite is intermittent** — a native SIGSEGV inside
       libpq's GSSAPI path (macOS Kerberos, during `connect_start`) under
       some full-suite runs. Root cause found: libpq attempts GSSAPI

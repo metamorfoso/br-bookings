@@ -1,6 +1,6 @@
 # Project Status
 
-**Last updated:** 2026-11-08  
+**Last updated:** 2026-11-30  
 **Scope:** High-level implementation status and next work. See `01-domain-model.md` for the domain, `03-stack.md` for the stack, and `TODO.md` for detailed decisions and open items.
 
 ## Current status
@@ -11,7 +11,7 @@ The **service layer is partially built**. Target resolution and bed allocation a
 
 A booking records **what was requested**: `booking_kind` (the kind of booking), `lodge_id` (where), and a mix of `BookingBedRequest` rows — which bed kinds and how many of each. `lodge_id` is an input rather than a derived field, and the allocator fulfils the requested mix exactly rather than choosing kinds by capacity (domain §11.19, §11.21). **The code now matches the domain model.**
 
-Current verification: **204 tests / 550 assertions** (146 model, 58 service), RuboCop clean, Zeitwerk clean, Brakeman clean, the schema builds successfully from a fresh database, and the full parallel suite is **stable** (six consecutive green runs — the libpq GSSAPI crash is fixed). `bin/bundler-audit` still reports 9 pre-existing advisories (puma 8.0.2, net-ssh 7.3.8; the Critical/High Rails advisories were cleared by the 8.1.4.1 upgrade) — see `05-service-layer-plan.md`.
+Current verification: **206 tests / 571 assertions** (146 model, 60 service), RuboCop clean, Zeitwerk clean, Brakeman clean, the schema builds successfully from a fresh database, and the full parallel suite is **stable** (five consecutive green runs — the libpq GSSAPI crash is fixed). `bin/bundler-audit` still reports 9 pre-existing advisories (puma 8.0.2, net-ssh 7.3.8; the Critical/High Rails advisories were cleared by the 8.1.4.1 upgrade) — see `05-service-layer-plan.md`.
 
 ## Completed
 
@@ -30,6 +30,9 @@ Current verification: **204 tests / 550 assertions** (146 model, 58 service), Ru
   advisory lock around the check-and-write (domain §4.4–§4.6, §11.16)
 - **Bed hold lifecycle** — assignments written on submit, released on
   cancel / abandon / decline, with a `beds_released` audit event
+- **Concurrency guarantee** — two bookings racing for the last bed: the
+  lodge-scoped lock serialises them, one wins, the other is refused with a
+  domain error rather than a `RecordNotUnique`
 - Demo lodge seed: a worked example with a bed mix, a rate card, and a policy
 
 ## Next work

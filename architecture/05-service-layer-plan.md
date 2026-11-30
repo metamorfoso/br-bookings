@@ -1,7 +1,7 @@
 # Service Layer Slice — Target Resolution & Bed Allocation
 
 **Status:** implemented; the parallel test-suite crash is fixed (see "The parallel test suite crash")
-**Last updated:** 2026-11-08
+**Last updated:** 2026-11-30
 
 ## Scope
 
@@ -99,18 +99,25 @@ retry that the test suite's parallel workers need.
 
 ### Tests
 
-`test/services/` — 58 new tests:
+`test/services/` — 60 new tests:
 
 - `availability/bed_availability_test.rb` (12)
 - `target_resolver_test.rb` (12)
 - `bed_allocator_test.rb` (17)
 - `booking_submitter_test.rb` (10)
 - `booking_releaser_test.rb` (7)
+- `booking_concurrency_test.rb` (2)
 
 New builders in `test/test_helper.rb`: `build_booking_bed_request`,
 `build_policy`, `build_bookable_lodge`.
 
-**All 58 service tests pass.** The pre-existing 146 model tests still pass.
+The concurrency tests are the only non-transactional tests in the suite
+(`use_transactional_tests = false`): the submissions run on separate
+connections, so the winner's commit has to be visible to the loser. They
+clean up by hand, using `TRUNCATE` to get past the append-only
+`booking_events` trigger.
+
+**All 60 service tests pass.** The pre-existing 146 model tests still pass.
 
 ## The parallel test suite crash (SOLVED — root cause found, fix applied)
 
@@ -231,11 +238,11 @@ causing it.
 
 | Check | Result |
 |---|---|
-| `bin/rails test test/services/` | 58 runs, 125 assertions, green |
+| `bin/rails test test/services/` | 60 runs, 146 assertions, green |
 | `bin/rails test test/models` | 146 runs, 425 assertions, green |
-| `bin/rails test test/models test/services` | 204 runs, 550 assertions, green (1.06s) |
-| `bin/rails test` (full, all directories) | **6/6 runs green** (204 runs, 550 assertions each) |
-| `bin/rubocop` | clean (83 files, no offenses) |
+| `bin/rails test test/models test/services` | 206 runs, 571 assertions, green |
+| `bin/rails test` (full, all directories) | **5/5 runs green** (206 runs, 571 assertions each) |
+| `bin/rubocop` | clean (84 files, no offenses) |
 | `bin/brakeman --quiet --no-pager --exit-on-warn --exit-on-error` | clean (0 warnings) |
 | `bin/bundler-audit` | **50 findings — pre-existing, unrelated to this slice** |
 | `bin/rails zeitwerk:check` | clean |
@@ -265,10 +272,14 @@ database; `bin/bundler-audit --update` revealed the rest.
 2. ~~Confirm `db/schema.rb` is unchanged~~ — **done, unchanged.**
 3. ~~Confirm `env RAILS_ENV=test bin/rails db:seed:replant` is idempotent~~
    — **done.**
-4. **Add a concurrency test** — two threads racing for the last bed at the
+4. ~~**Add a concurrency test** — two threads racing for the last bed at the
    same lodge: one succeeds, the other gets a domain error, not a
    `RecordNotUnique`. This is the test that proves the advisory lock earns
-   its place. Not yet written.
+   its place.~~ — **done** (`test/services/booking_concurrency_test.rb`).
+   Two tests: the race itself, plus a deterministic test that holds the
+   lodge lock on a separate connection and shows the submission cannot
+   proceed until it is released. The deterministic test was verified to
+   fail when the lock is bypassed.
 5. ~~`architecture/STATUS.md` and `architecture/TODO.md`~~ — **done.**
 6. ~~Correct the superseded wording in `architecture/03-stack.md` §4.4~~
    — **done** (two places: the allocation rule in §4.4, and the test
