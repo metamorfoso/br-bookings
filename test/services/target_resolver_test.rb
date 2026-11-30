@@ -70,6 +70,15 @@ class TargetResolverTest < ActiveSupport::TestCase
     assert_match(/no bookable policy/i, error.message)
   end
 
+  test "an inactive lodge cannot be booked even with an active policy" do
+    lodge = build_lodge(active: false)
+    build_policy(lodge: lodge, allows_bed_target: true)
+    booking = build_booking(lodge: lodge, booking_kind: "bed")
+
+    error = assert_raises(LodgeNotBookable) { resolver_for(booking).request_groups }
+    assert_match(/not currently bookable/i, error.message)
+  end
+
   test "a policy that does not allow bed bookings refuses them" do
     lodge = build_lodge
     build_policy(lodge: lodge, allows_bed_target: false)

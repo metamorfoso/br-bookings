@@ -34,9 +34,10 @@ Deliberately **out of scope**, deferred to later slices:
 | A kind that cannot be fulfilled → **refusal with explanation**, never substitution or silent reduction | §4.6, §11.16 |
 | `party_size <= sum(capacity of allocated beds)`; may be less, never more | §4.6, §11.16 |
 | `booking_kind = "lodge"` resolves to every **active** bed; a whole-lodge booking has **no** request rows | §3.9a, §4.5 |
+| A whole-lodge booking is bookable only when **every** active bed is free; otherwise `WholeLodgeUnavailable` | §4.5 |
 | Availability = no `BedAssignment` for that bed+date **and** no `LodgeClosure` covering it | §4.5 |
 | Lock on the **lodge**; the lock serialises, the *check* produces the error | §4.5 |
-| `Policy` gate: `allows_bed_target` / `allows_whole_target` | §3.6a, §4.6 |
+| `Policy` gate: `allows_bed_target` / `allows_whole_target`; an inactive lodge (`active: false`) is refused regardless | §3.1, §3.6a, §4.6 |
 | Assignment rows are **frozen** — never reassigned | §3.10 |
 | `pending_payment` / `pending_admin_approval` write rows; `cancelled` / `abandoned` delete them | §4.4 |
 
@@ -72,6 +73,7 @@ a one-line correction.
 | `party_too_large.rb` | Party exceeds the chosen beds' capacity |
 | `lodge_not_bookable.rb` | Policy does not permit this booking |
 | `empty_bed_request.rb` | A bed-kind booking names no beds |
+| `whole_lodge_unavailable.rb` | A whole-lodge request blocked by a held or closed bed |
 | `availability/bed_availability.rb` | The one definition of "free" |
 | `target_resolver.rb` | Policy gate + request shape |
 | `bed_allocator.rb` | The allocation rule + assignment writes |
@@ -83,6 +85,15 @@ a one-line correction.
 If the request cannot be fulfilled, the booking stays in `draft`, no
 `BedAssignment` rows are written, and no `requested` event is recorded — the
 audit trail shows no trace of a request that never existed.
+
+**Gaps closed during review.** The whole-lodge path originally returned
+`group.beds` without consulting availability, so a whole-lodge booking could
+quietly book a closed bed, or collide with the unique index when a bed was
+already held. `BedAllocator#allocate_whole_lodge` now checks every active bed
+and raises `WholeLodgeUnavailable` — a domain error, not a database one. The
+policy gate also now refuses an inactive lodge (`Lodge#active` is the
+soft-delete toggle); previously a deactivated lodge stayed bookable as long
+as its policy row was active.
 
 ### Seeds
 
@@ -99,12 +110,12 @@ retry that the test suite's parallel workers need.
 
 ### Tests
 
-`test/services/` — 60 new tests:
+`test/services/` — 64 new tests:
 
 - `availability/bed_availability_test.rb` (12)
-- `target_resolver_test.rb` (12)
-- `bed_allocator_test.rb` (17)
-- `booking_submitter_test.rb` (10)
+- `target_resolver_test.rb` (13)
+- `bed_allocator_test.rb` (19)
+- `booking_submitter_test.rb` (11)
 - `booking_releaser_test.rb` (7)
 - `booking_concurrency_test.rb` (2)
 
@@ -117,7 +128,7 @@ connections, so the winner's commit has to be visible to the loser. They
 clean up by hand, using `TRUNCATE` to get past the append-only
 `booking_events` trigger.
 
-**All 60 service tests pass.** The pre-existing 146 model tests still pass.
+**All 64 service tests pass.** The pre-existing 146 model tests still pass.
 
 ## The parallel test suite crash (SOLVED — root cause found, fix applied)
 
@@ -238,11 +249,11 @@ causing it.
 
 | Check | Result |
 |---|---|
-| `bin/rails test test/services/` | 60 runs, 146 assertions, green |
+| `bin/rails test test/services/` | 64 runs, 160 assertions, green |
 | `bin/rails test test/models` | 146 runs, 425 assertions, green |
-| `bin/rails test test/models test/services` | 206 runs, 571 assertions, green |
-| `bin/rails test` (full, all directories) | **5/5 runs green** (206 runs, 571 assertions each) |
-| `bin/rubocop` | clean (84 files, no offenses) |
+| `bin/rails test test/models test/services` | 210 runs, 585 assertions, green |
+| `bin/rails test` (full, all directories) | **3/3 runs green** (210 runs, 585 assertions each) |
+| `bin/rubocop` | clean (85 files, no offenses) |
 | `bin/brakeman --quiet --no-pager --exit-on-warn --exit-on-error` | clean (0 warnings) |
 | `bin/bundler-audit` | **50 findings — pre-existing, unrelated to this slice** |
 | `bin/rails zeitwerk:check` | clean |

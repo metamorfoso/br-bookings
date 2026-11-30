@@ -11,7 +11,7 @@ Tracks decisions made and work remaining across the architecture docs.
 | Area | State |
 |---|---|
 | Domain model | **Implemented** — roomless bed-centric model; 19 entities in the roomless schema, 8 open items (§11.17) |
-| Service layer | **Partial** — target resolution and bed allocation implemented; pricing and cancellation not started |
+| Service layer | **Partial** — target resolution and bed allocation implemented (including whole-lodge availability and the concurrency guarantee); pricing and cancellation not started |
 | Operations / logging / access | **Draft** — 4 open items (§9) |
 | Stack decision | **Decided** — Rails 8.1 + Ruby 3.4 + Postgres + Kamal (`03-stack.md`) |
 | Privacy policy | **Not started** — required before launch |
@@ -139,9 +139,10 @@ and bed allocation only.
       and date, and no `LodgeClosure` covering it (domain §4.5)
 - [x] **Target resolution** — `TargetResolver` applies the `Policy` gate
       (`allows_bed_target` / `allows_whole_target`, honouring `active`,
-      `valid_from` and `valid_to`) and turns the request into groups: one
-      per `BookingBedRequest` row for a bed-kind booking, every active bed
-      for a whole-lodge one (domain §3.9a, §4.5)
+      `valid_from` and `valid_to`) and refuses an inactive lodge
+      (`Lodge#active` is the soft-delete toggle), then turns the request
+      into groups: one per `BookingBedRequest` row for a bed-kind booking,
+      every active bed for a whole-lodge one (domain §3.1, §3.9a, §4.5)
 - [x] **Bed allocation** — for each request row, that many free beds **of
       that kind**, smallest capacity first **within** a kind, with a
       deterministic tiebreak (domain §4.6, §11.16)
@@ -171,9 +172,13 @@ and bed allocation only.
 - [x] **Demo lodge seed** — a worked example with a bed mix (two bunks, two
       doubles of differing capacity, a triple), a rate card with both
       bases, and a policy permitting both products
-- [x] **Tests** — 60 service tests covering the availability rules, the
+- [x] **Tests** — 64 service tests covering the availability rules, the
       policy gate, the allocation rule and its refusals, the capacity
       check, the hold lifecycle, and the ordering guarantee
+- [x] **Whole-lodge availability** — a whole-lodge booking is refused
+      unless **every** active bed is free, with `WholeLodgeUnavailable`;
+      previously it could book a closed bed or raise `RecordNotUnique`
+      against a held one
 - [x] **Concurrency test** — two threads racing for the last bed at one
       lodge: one succeeds, the other gets a domain error rather than a
       `RecordNotUnique`. A second, deterministic test holds the lodge lock
@@ -395,3 +400,4 @@ Things the domain model deliberately left undecided, for reference.
 | 6 | Should `Bed.kind` become an admin-editable lookup table? | §11.17 |
 | 7 | Does a double bed need a different rate from a bunk? | §11.17 |
 | 8 | Should the member be able to choose specific beds, rather than a count? | §3.5 |
+| 9 | Should admins be able to designate whole-lodge-only and individual-bed-only booking periods? | §11.17 |

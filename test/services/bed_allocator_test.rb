@@ -194,6 +194,36 @@ class BedAllocatorTest < ActiveSupport::TestCase
     assert_equal 3, error.capacity
   end
 
+  test "a whole-lodge booking is refused when a bed is closed" do
+    lodge = build_bookable_lodge(allows_whole_target: true)
+    closed = build_bed(lodge: lodge, kind: "bunk")
+    build_bed(lodge: lodge, kind: "double")
+    LodgeClosure.create!(lodge: lodge, bed: closed, date: @start, reason: :maintenance)
+
+    booking = booking_for(lodge: lodge, booking_kind: "lodge", bed_count: 2, party_size: 2)
+
+    error = assert_raises(WholeLodgeUnavailable) { allocator_for(booking, lodge: lodge).allocate }
+    assert_equal 2, error.requested_count
+    assert_equal 1, error.available_count
+  end
+
+  test "a whole-lodge booking is refused when a bed is already held" do
+    lodge = build_bookable_lodge(allows_whole_target: true)
+    build_bed(lodge: lodge, kind: "bunk")
+    build_bed(lodge: lodge, kind: "double")
+
+    other = booking_for(lodge: lodge)
+    build_booking_bed_request(booking: other, bed_kind: "bunk", bed_count: 1)
+    other_allocator = allocator_for(other, lodge: lodge)
+    other_allocator.write_assignments!(other_allocator.allocate)
+
+    booking = booking_for(lodge: lodge, booking_kind: "lodge", bed_count: 2, party_size: 2)
+
+    error = assert_raises(WholeLodgeUnavailable) { allocator_for(booking, lodge: lodge).allocate }
+    assert_equal 2, error.requested_count
+    assert_equal 1, error.available_count
+  end
+
   test "writing assignments produces one row per bed per night" do
     build_bed(lodge: @lodge, kind: "bunk")
     build_bed(lodge: @lodge, kind: "bunk")

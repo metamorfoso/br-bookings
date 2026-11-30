@@ -56,6 +56,11 @@ class TargetResolver
   #   policy does not permit this kind of booking
   # @return [Policy]
   def permitted_policy!
+    unless booking.lodge.active?
+      raise LodgeNotBookable.new(lodge: booking.lodge, booking_kind: booking.booking_kind,
+                                 reason: "#{booking.lodge.name} is not currently bookable.")
+    end
+
     current = policy
 
     if current.nil?

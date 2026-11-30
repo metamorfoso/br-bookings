@@ -84,7 +84,7 @@ class BedAllocator
 
   # Fulfils one request group.
   def allocate_group(group)
-    return group.beds if group.whole_lodge?
+    return allocate_whole_lodge(group) if group.whole_lodge?
 
     candidates = availability.free_beds.select { |bed| bed.kind == group.bed_kind }
 
@@ -99,6 +99,23 @@ class BedAllocator
     # Smallest capacity first, then by id so the choice is deterministic
     # and explainable (domain §4.6).
     candidates.sort_by { |bed| [ bed.capacity, bed.id ] }.first(group.bed_count)
+  end
+
+  # A whole-lodge booking takes every active bed, so it is bookable only
+  # when every one of them is free (domain §4.5). A closed bed or a bed
+  # already held by another booking blocks the whole request; without
+  # this check the write would collide with the unique index (or, for a
+  # closure, quietly book a closed bed).
+  def allocate_whole_lodge(group)
+    available = group.beds.count { |bed| availability.free?(bed) }
+
+    return group.beds if available == group.bed_count
+
+    raise WholeLodgeUnavailable.new(
+      lodge: booking.lodge,
+      requested_count: group.bed_count,
+      available_count: available
+    )
   end
 
   # The party must fit the beds it resolves to (domain §4.6).

@@ -80,6 +80,24 @@ class BookingSubmitterTest < ActiveSupport::TestCase
     assert_equal 4, booking.bed_assignments.count
   end
 
+  test "a whole-lodge booking is refused when a bed is already held, not with a database error" do
+    lodge = build_bookable_lodge(allows_whole_target: true)
+    build_bed(lodge: lodge, kind: "bunk")
+    build_bed(lodge: lodge, kind: "double")
+
+    held = build_booking(lodge: lodge, booking_kind: "bed")
+    build_booking_bed_request(booking: held, bed_kind: "bunk", bed_count: 1)
+    BookingSubmitter.new(held).call
+
+    whole = build_booking(lodge: lodge, booking_kind: "lodge", bed_count: 2, party_size: 2)
+
+    assert_raises(WholeLodgeUnavailable) { BookingSubmitter.new(whole).call }
+
+    assert_predicate whole, :draft?
+    assert_equal 0, whole.bed_assignments.count
+    refute whole.booking_events.exists?(event_type: :requested)
+  end
+
   test "a refused booking stays in draft with no assignments and no event" do
     build_bed(lodge: @lodge, kind: "double")
 

@@ -392,6 +392,11 @@ better: admins block/unblock dates explicitly via UI.
 If closure patterns become significantly more complex in the future,
 that's the trigger to introduce a rules engine. Not in scope now.
 
+**Not modelled: booking-kind windows.** A closure is absolute: it closes
+the covered beds for every booking kind. There is no way to close a lodge
+to individual bed bookings while leaving it open to whole-lodge bookings
+(or the reverse). That is recorded as an open question in §11.17.
+
 ### 3.6a Policy
 
 Admin-controlled rules about **what may be booked** and **at what
@@ -440,6 +445,10 @@ and it is derived from `BedAssignment` (§3.10) and `LodgeClosure`
 | What each costs | `Policy` → `PricingTable` (or scope-based resolver) |
 | Whether the requested beds are free for a date range | `BedAssignment` + `LodgeClosure` |
 | How much of a lodge is taken | derived rollup |
+
+**A soft-deleted lodge is not bookable.** `Lodge#active` is a soft-delete
+toggle (§3.1). When it is false the lodge is refused before the policy is
+consulted, whatever the policy row says.
 
 #### The consequence: filling a lodge does not change the price
 
@@ -1560,6 +1569,11 @@ A request is bookable for a date range when:
    for **every** night in the range — no `BedAssignment` row exists for
    that bed and date, and no `LodgeClosure` covers that bed on that date;
 3. the party's size fits the capacity of the beds it resolves to.
+
+A whole-lodge request has no kinds to check: it resolves to every active
+bed at the lodge, so it is bookable only when **every one of them** is
+free for every night in the range. One held or closed bed refuses the
+whole request.
 
 The check is performed under a lock, and the assignment rows are
 written in the same transaction. The unique constraint on
@@ -2956,6 +2970,7 @@ correctly, because they asked for a bunk.
 | 6 | **`Policy` on beds** — beds do not carry a policy; per-bed pricing comes from the lodge. | Revisit if per-bed or per-kind pricing is introduced. |
 | 7 | **Does a request ever name no kind?** The request names kinds explicitly (§11.21), which means the form's generic "1 bed / 2 beds" options have no representation — a request must say *which* beds. | Either the form always names kinds (the UI shows what is available), or a request-only `"any"` kind is introduced and the allocator fills it by ascending capacity across kinds. Not yet decided. |
 | 8 | **Per-kind availability in the booking form** — §4.5's form shows which kinds are available for the chosen dates, which is a per-kind availability query. §4.5's availability check is written per bed. | The query is straightforward (the same anti-join as the allocator, grouped by kind) but the public booking flow slice will need it specified. |
+| 9 | **Booking-kind windows** — the admin needs to designate date periods where **only whole-lodge bookings** are allowed, and periods where **only individual bed bookings** are allowed. | Neither existing mechanism can express it: `LodgeClosure` is absolute (it closes the covered beds for every booking kind, §3.6), and `Policy` is one row per lodge with no per-kind date ranges (§3.6a). Needs a date-ranged offering rule — or an `applies_to` scope on `LodgeClosure` — plus matching changes to the availability check (§4.5), the booking form, and the admin UI. |
 
 ### 11.18 Open questions (privacy and operations)
 
