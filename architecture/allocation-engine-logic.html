@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Allocation engine logic — br-bookings</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --background: #ffffff;
+    --foreground: #18181b;
+    --muted-foreground: #5f6470;
+    --card: #f8f9fb;
+    --border: #e3e5ea;
+    --primary: #2563eb;
+    --success: #15803d;
+    --warning: #b45309;
+    --destructive: #b91c1c;
+    --code-background: #eef0f4;
+    --radius: 12px;
+    --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --background: #111214;
+      --foreground: #eceef2;
+      --muted-foreground: #9ba1ad;
+      --card: #181a1e;
+      --border: #2a2d34;
+      --primary: #6ea0ff;
+      --success: #5bd18b;
+      --warning: #f0b35a;
+      --destructive: #ff7a7a;
+      --code-background: #22252b;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--background); }
+  body {
+    padding: 24px 16px;
+    font-family: var(--font-sans);
+    color: var(--foreground);
+    font-size: 14px;
+  }
+
+  .wrap { width: 100%; max-width: 700px; margin: 0 auto; }
+  .kicker {
+    font-size: 11px;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    font-weight: 700;
+  }
+  h2 { margin: 4px 0 6px; font-size: 23px; line-height: 1.15; letter-spacing: -.02em; }
+  .sub {
+    margin: 0 0 14px;
+    color: var(--muted-foreground);
+    font-size: 13px;
+    line-height: 1.45;
+    max-width: 620px;
+  }
+
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    margin: 12px 0;
+  }
+  .panel-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 750;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    margin-bottom: 12px;
+  }
+  .panel-title::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 99px;
+    background: var(--primary);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 16%, transparent);
+  }
+
+  .node {
+    background: color-mix(in srgb, var(--card) 88%, var(--background));
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 13px;
+  }
+  .node-head {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    margin-bottom: 5px;
+  }
+  .node-body, .node p { margin: 0; font-size: 13px; line-height: 1.45; }
+  .node code, .branch code, .preview-step code, .reject code {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    background: var(--code-background);
+    padding: 1px 4px;
+    border-radius: 4px;
+  }
+  .primary { border-left: 3px solid var(--primary); }
+  .success { border-left: 3px solid var(--success); }
+  .warn { border-left: 3px solid var(--warning); }
+  .danger { border-left: 3px solid var(--destructive); }
+
+  .arrow {
+    text-align: center;
+    color: var(--muted-foreground);
+    font-size: 16px;
+    line-height: 1;
+    padding: 5px 0;
+  }
+  .arrow.small { padding: 3px 0; font-size: 13px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip {
+    font-size: 11px;
+    line-height: 1.2;
+    padding: 4px 7px;
+    border-radius: 99px;
+    border: 1px solid var(--border);
+    color: var(--muted-foreground);
+    background: color-mix(in srgb, var(--card) 80%, var(--background));
+  }
+  .chip.red {
+    color: var(--destructive);
+    border-color: color-mix(in srgb, var(--destructive) 42%, var(--border));
+  }
+  .chip.amber {
+    color: var(--warning);
+    border-color: color-mix(in srgb, var(--warning) 42%, var(--border));
+  }
+  .chip.green {
+    color: var(--success);
+    border-color: color-mix(in srgb, var(--success) 42%, var(--border));
+  }
+
+  .reject { margin-top: 9px; font-size: 11.5px; color: var(--destructive); }
+
+  .split {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr;
+    gap: 10px;
+    align-items: stretch;
+  }
+  .branch {
+    border: 1px dashed color-mix(in srgb, var(--border) 80%, var(--muted-foreground));
+    border-radius: 10px;
+    padding: 10px;
+    background: color-mix(in srgb, var(--card) 82%, var(--background));
+  }
+  .branch-title {
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    margin-bottom: 7px;
+  }
+  .branch-node {
+    font-size: 12.5px;
+    line-height: 1.4;
+    padding: 7px 9px;
+    border-radius: 8px;
+    background: var(--card);
+    border: 1px solid var(--border);
+  }
+  .branch-note {
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--muted-foreground);
+    margin-top: 7px;
+  }
+
+  .write-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .write-grid > div {
+    font-size: 12px;
+    padding: 7px 9px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--card) 80%, var(--background));
+  }
+
+  .preview-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .preview-step {
+    font-size: 12px;
+    line-height: 1.3;
+    padding: 7px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--card) 80%, var(--background));
+  }
+  .preview-arrow { color: var(--muted-foreground); font-size: 13px; }
+  .note {
+    margin: 9px 0 0;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--muted-foreground);
+  }
+
+  .reject-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .reject-item {
+    font-size: 11.5px;
+    line-height: 1.3;
+    padding: 7px 9px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--card) 80%, var(--background));
+    color: var(--muted-foreground);
+  }
+  .reject-item code { font-size: 11px; color: var(--destructive); }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--muted-foreground);
+    margin: 0 0 10px;
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .dot { width: 7px; height: 7px; border-radius: 99px; display: inline-block; }
+  .dot.blue { background: var(--primary); }
+  .dot.green { background: var(--success); }
+  .dot.amber { background: var(--warning); }
+  .dot.red { background: var(--destructive); }
+
+  @media (max-width: 560px) {
+    .split, .reject-grid, .write-grid { grid-template-columns: 1fr; }
+    h2 { font-size: 20px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="kicker">Booking lifecycle</div>
+  <h2>Allocation engine logic</h2>
+  <p class="sub">A submission resolves the request to concrete beds, checks the lodge’s own availability, and writes the hold — all inside one lodge-locked transaction, before pricing and before the state transition.</p>
+
+  <div class="legend">
+    <span><i class="dot blue"></i>entry / write</span>
+    <span><i class="dot amber"></i>guard / decision</span>
+    <span><i class="dot green"></i>success</span>
+    <span><i class="dot red"></i>refusal — no writes</span>
+  </div>
+
+  <section class="panel">
+    <div class="panel-title">Commit path — BookingSubmitter#call</div>
+
+    <div class="node primary">
+      <div class="node-head">1 · Entry</div>
+      <div class="node-body"><code>BookingSubmitter</code> receives a <code>draft</code> booking: its lodge, date range, party size, price basis, and either bed-kind request rows or a whole-lodge choice.</div>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node">
+      <div class="node-head">2 · Serialise</div>
+      <div class="node-body"><code>Booking.transaction</code> + <code>pg_advisory_xact_lock("lodge:&lt;id&gt;")</code>. One decision per lodge at a time; other lodges proceed concurrently. The lock releases on commit or rollback.</div>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node warn">
+      <div class="node-head">3 · Guard rail — under the lock</div>
+      <div class="chips">
+        <span class="chip red">booking still <code>draft</code>?</span>
+        <span class="chip red">lodge active?</span>
+        <span class="chip red">policy in force for start_date?</span>
+        <span class="chip amber">policy allows the requested kind?</span>
+        <span class="chip amber">bed-kind request non-empty?</span>
+      </div>
+      <div class="reject">Refusals: BookingNotSubmittable · LodgeNotBookable · EmptyBedRequest</div>
+      <p class="note">A discard may have deleted the row while this request waited for the lock, so the draft check is repeated under it.</p>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="split">
+      <div class="branch">
+        <div class="branch-title">TargetResolver — booking_kind "bed"</div>
+        <div class="branch-node"><code>Policy#allows_bed_target?</code></div>
+        <div class="arrow small">↓</div>
+        <div class="branch-node">One group per <code>BookingBedRequest</code> row: <strong>kind + count</strong></div>
+        <div class="branch-note">The member chose the mix. It is never substituted or reduced.</div>
+      </div>
+      <div class="branch">
+        <div class="branch-title">TargetResolver — booking_kind "lodge"</div>
+        <div class="branch-node"><code>Policy#allows_whole_target?</code></div>
+        <div class="arrow small">↓</div>
+        <div class="branch-node">One implicit group: <strong>every active bed</strong></div>
+        <div class="branch-note">No request rows — “all the beds” is a rule, not a composed list. A closed or held bed blocks the whole request.</div>
+      </div>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node">
+      <div class="node-head">4 · Availability — Availability::BedAvailability</div>
+      <div class="node-body">“Free” means free on <strong>every night</strong> in <code>start_date...end_date</code>: no <code>BedAssignment</code> row on that bed+night, and no <code>LodgeClosure</code> covering the lodge or that bed.</div>
+      <p class="note">Availability is derived, never stored. The unique index on <code>(bed_id, night_date)</code> is the final correctness guarantee; the lock is what turns a race into a explainable domain refusal.</p>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node">
+      <div class="node-head">5 · Allocate — BedAllocator#allocate</div>
+      <div class="node-body">For each group, take exactly that many free beds <strong>of that kind</strong>, smallest capacity first, then by id. Then check <code>party_size ≤ sum(capacity of allocated beds)</code>.</div>
+      <div class="chips">
+        <span class="chip amber">shortage → BedRequestUnfulfillable</span>
+        <span class="chip amber">party does not fit → PartyTooLarge</span>
+        <span class="chip amber">any whole-lodge bed busy → WholeLodgeUnavailable</span>
+      </div>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node primary">
+      <div class="node-head">6 · Write the hold — BedAllocator#write_assignments!</div>
+      <div class="write-grid">
+        <div><code>BedAssignment</code><br><span style="color:var(--muted-foreground)">one row per bed per night</span></div>
+        <div><code>insert_all!</code><br><span style="color:var(--muted-foreground)">frozen — never reassigned</span></div>
+      </div>
+      <p class="note">Rows are written only after allocation succeeds. A later failure rolls them back with the whole transaction.</p>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node">
+      <div class="node-head">7 · Price — BookingPricer</div>
+      <div class="node-body">Runs after allocation so the frozen snapshot records the beds actually held. See <code>pricing-engine-logic.html</code>. A pricing failure rolls back the assignments and leaves the booking in <code>draft</code>.</div>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node primary">
+      <div class="node-head">8 · Transition — still inside the lock</div>
+      <div class="write-grid">
+        <div><code>bed</code> → <code>pending_payment</code><br><span style="color:var(--muted-foreground)">hold expires in 24 h</span></div>
+        <div><code>lodge</code> → <code>pending_admin_approval</code><br><span style="color:var(--muted-foreground)">no hold expiry</span></div>
+      </div>
+      <p class="note">Allocation runs before the transition: a refused request never produces a <code>requested</code> event.</p>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node success">
+      <div class="node-head">9 · Result</div>
+      <div class="node-body">The booking holds its beds, the assignments exist for every night, and the state graph has moved out of <code>draft</code> with its audit event. Nothing was written on a refusal.</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-title">Release path — BookingReleaser + BedRelease</div>
+    <div class="preview-flow">
+      <span class="preview-step">cancel / decline / abandon</span><span class="preview-arrow">→</span>
+      <span class="preview-step">state transition + audit</span><span class="preview-arrow">→</span>
+      <span class="preview-step">delete all assignments</span><span class="preview-arrow">→</span>
+      <span class="preview-step">beds_released event</span>
+    </div>
+    <p class="note">One transaction, so a booking can never be <code>cancelled</code> while still holding beds. Confirming a booking keeps the rows; the hold and the confirmed assignment are the same kind of record.</p>
+  </section>
+
+  <section class="panel">
+    <div class="panel-title">Refusal map</div>
+    <div class="reject-grid">
+      <div class="reject-item"><code>LodgeNotBookable</code><br>lodge inactive, no policy in force, or policy does not offer this kind</div>
+      <div class="reject-item"><code>EmptyBedRequest</code><br>a bed-kind booking names no beds</div>
+      <div class="reject-item"><code>BedRequestUnfulfillable</code><br>a requested kind has too few free beds for the whole stay</div>
+      <div class="reject-item"><code>WholeLodgeUnavailable</code><br>at least one active bed is held or closed</div>
+      <div class="reject-item"><code>PartyTooLarge</code><br>the party exceeds the chosen beds’ combined capacity</div>
+      <div class="reject-item"><code>BookingNotSubmittable</code><br>the booking left <code>draft</code> — or was deleted — while waiting for the lock</div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

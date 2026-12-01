@@ -882,4 +882,7 @@ them.
 - `04-implementation-plan.md` — Phase 3 snapshot value objects
 - `05-service-layer-plan.md` — allocation slice and the "next slice"
   candidate list
+- `pricing-engine-logic.html` — flowchart of the three layers, table and
+  tier resolution, override precedence, the per-night loop, the guards,
+  and the frozen writes
 - `TODO.md` — item 7, open questions

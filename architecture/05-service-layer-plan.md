@@ -3,6 +3,10 @@
 **Status:** implemented; the parallel test-suite crash is fixed (see "The parallel test suite crash")
 **Last updated:** 2026-11-30
 
+> **Diagram:** `allocation-engine-logic.html` — flowchart of the submit path,
+> the lodge lock, the two target shapes, availability, allocation, the
+> assignment write, and the release path.
+
 ## Scope
 
 This slice covers **target resolution and bed allocation** only — the piece
