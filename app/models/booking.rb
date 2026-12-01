@@ -79,10 +79,15 @@ class Booking < ApplicationRecord
 
   before_validation :normalize_contact_email
 
-  # Every change to a Booking must produce a corresponding BookingEvent
-  # (domain §4.3). The transition events below cover state changes; this
-  # callback covers attribute changes (admin edits), and applies the PII
-  # diff rule from domain §10.2.
+  # Every change to a *submitted* booking must produce a corresponding
+  # BookingEvent (domain §4.3, §9). The transition events below cover state
+  # changes; this callback covers attribute changes (admin edits), and
+  # applies the PII diff rule from domain §10.2.
+  #
+  # A draft is pre-booking form state, not a business record. Draft edits
+  # are deliberately not audited, so a clean draft can be hard-deleted by
+  # `DraftDiscarder` (the append-only trail would otherwise make it
+  # undeletable).
   after_update :record_attribute_change_event
 
   scope :with_status, ->(status) { where(status: status) }
@@ -141,9 +146,14 @@ class Booking < ApplicationRecord
 
     # Cancelling releases the bed hold (domain §4.4). `BookingReleaser`
     # fires this transition and then deletes the `BedAssignment` rows.
+    #
+    # A draft is not cancellable: it is discarded, not cancelled. Cancelling
+    # a draft would create a permanent `BookingCancellation` for a booking
+    # that was never submitted, priced, or charged (decision D1 in
+    # architecture/07-cancellation-services-plan.md).
     event :cancel do
       after { record_event(:cancelled) }
-      transitions from: %i[draft pending_payment pending_admin_approval confirmed],
+      transitions from: %i[pending_payment pending_admin_approval confirmed],
                  to: :cancelled
     end
 
@@ -207,7 +217,11 @@ class Booking < ApplicationRecord
       confirmation_token_hash: self.class.token_hash(raw),
       confirmation_token_rotated_at: Time.current
     )
-    record_event(:link_resent)
+    # A draft is not audited (domain §9, decision D2 in
+    # architecture/07-cancellation-services-plan.md); token rotation is a
+    # submitted-booking operation, and a draft is discarded rather than
+    # re-sent.
+    record_event(:link_resent) unless draft?
     raw
   end
 
@@ -245,7 +259,8 @@ class Booking < ApplicationRecord
   # Audit trail (domain §9, §10.2)
   # ---------------------------------------------------------------------
 
-  # Appends an audit event. Every mutation of a Booking must produce one.
+  # Appends an audit event. Every mutation of a submitted Booking must
+  # produce one; pre-submit draft state is not audited (domain §9).
   #
   # @param event_type [String, Symbol] one of BookingEvent's event types
   # @param actor_kind [String, Symbol] one of BookingEvent's actor kinds
@@ -266,13 +281,34 @@ class Booking < ApplicationRecord
     )
   end
 
+  # Runs the block with an explicit audit actor.
+  #
+  # The default actor is derived from the booking (shared member credential
+  # or the booker's email). Admin actions need to override that without
+  # threading actor arguments through every state-machine callback.
+  #
+  # @param kind [String, Symbol] "admin", "member", "guest" or "system"
+  # @param identifier [String, nil] the admin id, or the default identifier
+  # @return [Object] the block's return value
+  def with_audit_actor(kind:, identifier: nil)
+    previous_kind = @audit_actor_kind
+    previous_identifier = @audit_actor_identifier
+    @audit_actor_kind = kind
+    @audit_actor_identifier = identifier
+    yield
+  ensure
+    @audit_actor_kind = previous_kind
+    @audit_actor_identifier = previous_identifier
+  end
+
   # The default actor for events recorded on this booking.
   def actor_kind_for_audit
-    is_member_booking? ? "member" : "guest"
+    @audit_actor_kind.presence || (is_member_booking? ? "member" : "guest")
   end
 
   def actor_identifier_for_audit
-    is_member_booking? ? SHARED_MEMBER_CREDENTIAL : contact_email
+    @audit_actor_identifier.presence ||
+      (is_member_booking? ? SHARED_MEMBER_CREDENTIAL : contact_email)
   end
 
   # The fields whose change is worth an event of its own (domain §5). Other
@@ -312,15 +348,25 @@ class Booking < ApplicationRecord
   # business facts, and copying two large JSON payloads into every pricing
   # event would bury the three amounts that matter (decision D7 in
   # architecture/06-pricing-services-plan.md).
+  #
+  # `pending_expires_at` is operational hold metadata, not a business fact;
+  # clearing it on cancellation must not add an audit event.
   DERIVED_SNAPSHOT_FIELDS = %w[
     pricing_snapshot discount_snapshot
     pricing_snapshot_version discount_snapshot_version
   ].freeze
 
+  UNAUDITED_OPERATIONAL_FIELDS = %w[pending_expires_at].freeze
+
   def record_attribute_change_event
+    # Drafts are pre-booking form state, not business records (domain §9,
+    # decision D2 in architecture/07-cancellation-services-plan.md). The
+    # pricing writer records its own event inside the submit transaction.
+    return if draft?
+
     changes = saved_changes.except("updated_at", "status",
                                    "confirmation_token_hash", "confirmation_token_rotated_at",
-                                   *DERIVED_SNAPSHOT_FIELDS)
+                                   *DERIVED_SNAPSHOT_FIELDS, *UNAUDITED_OPERATIONAL_FIELDS)
     return if changes.empty?
 
     event_type = AUDITED_FIELD_EVENTS

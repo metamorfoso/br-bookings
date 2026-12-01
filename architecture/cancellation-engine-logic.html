@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cancellation engine logic — br-bookings</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --background: #ffffff;
+    --foreground: #18181b;
+    --muted-foreground: #5f6470;
+    --card: #f8f9fb;
+    --border: #e3e5ea;
+    --primary: #2563eb;
+    --success: #15803d;
+    --warning: #b45309;
+    --destructive: #b91c1c;
+    --code-background: #eef0f4;
+    --radius: 12px;
+    --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --background: #111214;
+      --foreground: #eceef2;
+      --muted-foreground: #9ba1ad;
+      --card: #181a1e;
+      --border: #2a2d34;
+      --primary: #6ea0ff;
+      --success: #5bd18b;
+      --warning: #f0b35a;
+      --destructive: #ff7a7a;
+      --code-background: #22252b;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--background); }
+  body {
+    padding: 24px 16px;
+    font-family: var(--font-sans);
+    color: var(--foreground);
+    font-size: 14px;
+  }
+
+  .wrap { width: 100%; max-width: 700px; margin: 0 auto; }
+  .kicker {
+    font-size: 11px;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    font-weight: 700;
+  }
+  h2 { margin: 4px 0 6px; font-size: 23px; line-height: 1.15; letter-spacing: -.02em; }
+  .sub {
+    margin: 0 0 14px;
+    color: var(--muted-foreground);
+    font-size: 13px;
+    line-height: 1.45;
+    max-width: 620px;
+  }
+
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    margin: 12px 0;
+  }
+  .panel-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 750;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    margin-bottom: 12px;
+  }
+  .panel-title::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 99px;
+    background: var(--primary);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 16%, transparent);
+  }
+
+  .node {
+    background: color-mix(in srgb, var(--card) 88%, var(--background));
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 13px;
+  }
+  .node-head {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    margin-bottom: 5px;
+  }
+  .node-body, .node p { margin: 0; font-size: 13px; line-height: 1.45; }
+  .node code, .branch code, .preview-step code, .reject code {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    background: var(--code-background);
+    padding: 1px 4px;
+    border-radius: 4px;
+  }
+  .primary { border-left: 3px solid var(--primary); }
+  .success { border-left: 3px solid var(--success); }
+  .warn { border-left: 3px solid var(--warning); }
+  .danger { border-left: 3px solid var(--destructive); }
+
+  .arrow {
+    text-align: center;
+    color: var(--muted-foreground);
+    font-size: 16px;
+    line-height: 1;
+    padding: 5px 0;
+  }
+  .arrow.small { padding: 3px 0; font-size: 13px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip {
+    font-size: 11px;
+    line-height: 1.2;
+    padding: 4px 7px;
+    border-radius: 99px;
+    border: 1px solid var(--border);
+    color: var(--muted-foreground);
+    background: color-mix(in srgb, var(--card) 80%, var(--background));
+  }
+  .chip.red {
+    color: var(--destructive);
+    border-color: color-mix(in srgb, var(--destructive) 42%, var(--border));
+  }
+  .chip.amber {
+    color: var(--warning);
+    border-color: color-mix(in srgb, var(--warning) 42%, var(--border));
+  }
+  .chip.green {
+    color: var(--success);
+    border-color: color-mix(in srgb, var(--success) 42%, var(--border));
+  }
+
+  .reject { margin-top: 9px; font-size: 11.5px; color: var(--destructive); }
+
+  .split {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr;
+    gap: 10px;
+    align-items: stretch;
+  }
+  .branch {
+    border: 1px dashed color-mix(in srgb, var(--border) 80%, var(--muted-foreground));
+    border-radius: 10px;
+    padding: 10px;
+    background: color-mix(in srgb, var(--card) 82%, var(--background));
+  }
+  .branch-title {
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    margin-bottom: 7px;
+  }
+  .branch-node {
+    font-size: 12.5px;
+    line-height: 1.4;
+    padding: 7px 9px;
+    border-radius: 8px;
+    background: var(--card);
+    border: 1px solid var(--border);
+  }
+  .branch-note {
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--muted-foreground);
+    margin-top: 7px;
+  }
+
+  .write-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .write-grid > div {
+    font-size: 12px;
+    padding: 7px 9px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--card) 80%, var(--background));
+  }
+
+  .preview-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .preview-step {
+    font-size: 12px;
+    line-height: 1.3;
+    padding: 7px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--card) 80%, var(--background));
+  }
+  .preview-arrow { color: var(--muted-foreground); font-size: 13px; }
+  .note {
+    margin: 9px 0 0;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--muted-foreground);
+  }
+
+  .reject-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .reject-item {
+    font-size: 11.5px;
+    line-height: 1.3;
+    padding: 7px 9px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--card) 80%, var(--background));
+    color: var(--muted-foreground);
+  }
+  .reject-item code { font-size: 11px; color: var(--destructive); }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--muted-foreground);
+    margin: 0 0 10px;
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .dot { width: 7px; height: 7px; border-radius: 99px; display: inline-block; }
+  .dot.blue { background: var(--primary); }
+  .dot.green { background: var(--success); }
+  .dot.amber { background: var(--warning); }
+  .dot.red { background: var(--destructive); }
+
+  @media (max-width: 560px) {
+    .split, .reject-grid, .write-grid { grid-template-columns: 1fr; }
+    h2 { font-size: 20px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="kicker">Booking lifecycle</div>
+  <h2>Cancellation engine logic</h2>
+  <p class="sub">A cancellation is a guarded, single-transaction write. The refund is computed twice: once for the read-only preview and again under the booking lock when the booker confirms.</p>
+
+  <div class="legend">
+    <span><i class="dot blue"></i>entry / write</span>
+    <span><i class="dot amber"></i>guard / decision</span>
+    <span><i class="dot green"></i>success</span>
+    <span><i class="dot red"></i>refusal — no writes</span>
+  </div>
+
+  <section class="panel">
+    <div class="panel-title">Read-only preview — Cancellation::Preview</div>
+    <div class="preview-flow">
+      <span class="preview-step">cancellable state?</span><span class="preview-arrow">→</span>
+      <span class="preview-step">deadline: today ≤ start_date?</span><span class="preview-arrow">→</span>
+      <span class="preview-step">RefundCalculator</span><span class="preview-arrow">→</span>
+      <span class="preview-step">amount · timing · rule description</span>
+    </div>
+    <p class="note">No lock, no writes. A pending booking shows “no payment taken”; a confirmed booking shows the matched rule and amount. The commit path recomputes; if the figure changed, <code>RefundChanged</code> stops the write.</p>
+  </section>
+
+  <section class="panel">
+    <div class="panel-title">Commit path — BookingCanceller#call</div>
+
+    <div class="node primary">
+      <div class="node-head">1 · Entry</div>
+      <div class="node-body"><code>BookingCanceller</code> receives the actor (booker or admin), reason, optional admin override, and the amount the booker saw.</div>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node">
+      <div class="node-head">2 · Serialise</div>
+      <div class="node-body"><code>booking.with_lock</code> — one cancellation wins; a concurrent edit or second cancellation waits.</div>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node warn">
+      <div class="node-head">3 · Guard rail — any failure raises and writes nothing</div>
+      <div class="chips">
+        <span class="chip red">already cancelled?</span>
+        <span class="chip red">state ∈ pending / confirmed?</span>
+        <span class="chip red">today ≤ start_date?</span>
+        <span class="chip red">valid actor + reason?</span>
+        <span class="chip amber">override admin-only?</span>
+        <span class="chip amber">expected amount still matches?</span>
+      </div>
+      <div class="reject">Refusals: CancellationAlreadyExists · CancellationNotAllowed · CancellationDeadlinePassed · CancellationReasonNotPermitted · RefundOverrideNotPermitted · RefundOverrideReasonRequired · RefundChanged</div>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="split">
+      <div class="branch">
+        <div class="branch-title">pending_payment / pending_admin_approval</div>
+        <div class="branch-node">No payment taken → refund is <strong>0</strong></div>
+        <div class="branch-note">snapshot uses <code>matched_via: "not_applicable"</code> · no refund Payment · cancellation record still written</div>
+      </div>
+      <div class="branch">
+        <div class="branch-title">confirmed</div>
+        <div class="branch-node">Require a succeeded charge <span style="color:var(--muted-foreground)">(else <code>NoChargeToRefund</code>)</span></div>
+        <div class="arrow small">↓</div>
+        <div class="branch-node"><code>PolicyResolver</code> → matching rule, or <code>none</code></div>
+        <div class="arrow small">↓</div>
+        <div class="branch-node"><code>RefundCalculator</code> → computed % and actual %</div>
+        <div class="branch-note">override differs? reason required · amount is half-up rounded to cents · refund is positive in the snapshot, negative in <code>Payment.amount</code></div>
+      </div>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node">
+      <div class="node-head">4 · Freeze the decision</div>
+      <div class="node-body"><code>SnapshotBuilder</code> writes the §6.3 payload and round-trips it through <code>CancellationPolicySnapshot.from_h</code> before saving.</div>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node primary">
+      <div class="node-head">5 · Write — one transaction</div>
+      <div class="write-grid">
+        <div><code>BookingCancellation</code><br><span style="color:var(--muted-foreground)">reason · snapshot · actual refund</span></div>
+        <div><code>Payment</code><br><span style="color:var(--muted-foreground)">refund only if amount &gt; 0</span></div>
+        <div><code>BedRelease</code><br><span style="color:var(--muted-foreground)">delete all assignments</span></div>
+        <div><code>booking.cancel!</code><br><span style="color:var(--muted-foreground)">status → cancelled</span></div>
+      </div>
+      <div class="chips" style="margin-top:9px">
+        <span class="chip green">refund_processed</span>
+        <span class="chip green">beds_released</span>
+        <span class="chip green">cancelled</span>
+        <span class="chip">actor attributed to admin or booker</span>
+      </div>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node success">
+      <div class="node-head">6 · Result</div>
+      <div class="node-body">Booking is <code>cancelled</code>; beds are free; the permanent cancellation row and its refund payment (if any) exist; the audit trail carries the actor and the three events.</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-title">Draft path — DraftDiscarder (separate, not a cancellation)</div>
+    <div class="preview-flow">
+      <span class="preview-step">lodge advisory lock</span><span class="preview-arrow">→</span>
+      <span class="preview-step">booking.with_lock</span><span class="preview-arrow">→</span>
+      <span class="preview-step">draft? + clean?</span><span class="preview-arrow">→</span>
+      <span class="preview-step">destroy! + one log line</span>
+    </div>
+    <p class="note">No <code>BookingEvent</code>, no <code>BookingCancellation</code>, no refund, no email. A dirty draft (events, price, beds, payments, lines, cancellation) is refused rather than cascaded.</p>
+  </section>
+
+  <section class="panel">
+    <div class="panel-title">Refusal map</div>
+    <div class="reject-grid">
+      <div class="reject-item"><code>CancellationAlreadyExists</code><br>one cancellation row per booking, forever</div>
+      <div class="reject-item"><code>CancellationNotAllowed</code><br>draft, completed, abandoned, or already cancelled</div>
+      <div class="reject-item"><code>CancellationDeadlinePassed</code><br>the stay has started</div>
+      <div class="reject-item"><code>NoChargeToRefund</code><br>confirmed, but no succeeded charge</div>
+      <div class="reject-item"><code>RefundOverrideNotPermitted</code><br>self-service override, or override with no payment</div>
+      <div class="reject-item"><code>RefundOverrideReasonRequired</code><br>admin changed the amount without a reason</div>
+      <div class="reject-item"><code>RefundChanged</code><br>the amount no longer matches what was shown</div>
+      <div class="reject-item"><code>DraftNotDiscardable</code><br>the “draft” carries business evidence</div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

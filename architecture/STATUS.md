@@ -1,17 +1,18 @@
 # Project Status
 
-**Last updated:** 2026-11-30  
+**Last updated:** 2026-12-01
+
 **Scope:** High-level implementation status and next work. See `01-domain-model.md` for the domain, `03-stack.md` for the stack, and `TODO.md` for detailed decisions and open items.
 
 ## Current status
 
 The **domain model layer is complete**: the roomless v1 schema, models, validations, associations, enums, AASM booking state machine, append-only audit trail, versioned snapshot readers, reference seeds, and model tests are implemented.
 
-The **service layer is partially built**. Target resolution, bed allocation, and pricing are implemented: the requested mix of bed kinds is resolved, allocated, priced by the three-layer engine, and written as `BedAssignment` rows under a lodge-scoped lock. The **cancellation services are not yet built**, and there is no public booking flow, admin UI, or transactional email.
+The **service layer is built for allocation, pricing, and cancellation**: target resolution, bed allocation, pricing, draft discard, and cancellation are implemented. A cancellation resolves the policy rule, computes the refund, writes the frozen snapshot and a stub refund `Payment`, releases the beds, and records the audit trail in one transaction. Drafts are discarded rather than cancelled, and the audit trail starts at `requested`. The **booking-creation path** (writing a `Booking` and its `BookingBedRequest` rows), the public booking flow, admin UI, and transactional email are still to come.
 
 A booking records **what was requested**: `booking_kind` (the kind of booking), `lodge_id` (where), and a mix of `BookingBedRequest` rows — which bed kinds and how many of each. `lodge_id` is an input rather than a derived field, and the allocator fulfils the requested mix exactly rather than choosing kinds by capacity (domain §11.19, §11.21). **The code now matches the domain model.**
 
-Current verification: **291 tests / 801 assertions** (148 model, 143 service), RuboCop clean, Zeitwerk clean, Brakeman clean, the schema builds successfully from a fresh database, and the full parallel suite is **stable** (three consecutive green runs — the libpq GSSAPI crash is fixed). `bin/bundler-audit` still reports 9 pre-existing advisories (puma 8.0.2, net-ssh 7.3.8; the Critical/High Rails advisories were cleared by the 8.1.4.1 upgrade) — see `05-service-layer-plan.md`.
+Current verification: **384 tests / 1021 assertions**, RuboCop clean, Zeitwerk clean, Brakeman 0 warnings (`bundle exec`; the `bin/brakeman` wrapper's `--ensure-latest` check is separately red because 8.1.0 is behind 8.1.1), the schema builds successfully from a fresh database, and the full parallel suite is **stable** (three consecutive green runs — the libpq GSSAPI crash is fixed). `bin/bundler-audit` still reports 9 pre-existing advisories (puma 8.0.2, net-ssh 7.3.8; the Critical/High Rails advisories were cleared by the 8.1.4.1 upgrade) — see `05-service-layer-plan.md`.
 
 ## Completed
 
@@ -60,18 +61,32 @@ Current verification: **291 tests / 801 assertions** (148 model, 143 service), R
   transitions inside the lodge-lock transaction; a pricing failure rolls
   back the bed hold and leaves the booking in `draft` with no trace
 - Demo lodge seed: a worked example with a bed mix, a rate card, and a policy
+- **Service layer: cancellation services** — `Cancellation::PolicyResolver`,
+  `Cancellation::RefundCalculator`, `Cancellation::Preview`,
+  `Cancellation::SnapshotBuilder`, and `BookingCanceller`. The rule is
+  resolved by date, lodge, accommodation type, and specificity; the refund
+  is computed in Pacific/Auckland and frozen into the §6.3 snapshot; a stub
+  refund `Payment` is written only for a confirmed booking with a succeeded
+  charge; beds are released and the booking transitions in one transaction
+  (domain §3.11, §3.15, §4.7, §6.3)
+- **Draft discard** — `DraftDiscarder` hard-deletes a clean draft with one
+  PII-free application-log line and no audit or cancellation row. `draft`
+  was removed from the `cancel` transition; the audit trail starts at
+  `requested`, and `BookingPricer` now writes its own `status_changed` event
+  explicitly (decisions D1–D2 in `07-cancellation-services-plan.md`)
+- **Actor attribution** — `Booking#with_audit_actor` makes admin
+  cancellations record the admin id on `cancelled`, `beds_released`, and
+  `refund_processed` events
 
 ## Next work
 
-1. **Cancellation services** — resolve policy rules, compute refunds, write the cancellation snapshot.
-2. **Admin UI** — ActiveAdmin registrations for lodges, beds, policies, pricing, closures, bookings, and the approval queue.
-3. **Public booking flow** — availability, booking, confirmation, access-link, and cancellation pages.
-4. **Transactional email** — implement the transactional email surface defined in the domain model.
-5. **Launch readiness** — privacy policy, retention periods, provider decisions, and operational procedures.
+1. **Admin UI** — ActiveAdmin registrations for lodges, beds, policies, pricing, closures, bookings, and the approval queue.
+2. **Public booking flow** — availability, booking, confirmation, access-link, and cancellation pages.
+3. **Transactional email** — implement the transactional email surface defined in the domain model.
+4. **Launch readiness** — privacy policy, retention periods, provider decisions, and operational procedures.
 
 ## Not started
 
-- Cancellation services
 - Admin UI
 - Public booking UI
 - Transactional email
@@ -86,6 +101,17 @@ Current verification: **291 tests / 801 assertions** (148 model, 143 service), R
 - `Booking#cancel!` / `abandon!` / `decline!` still do not release beds by
   themselves. `BookingReleaser` owns the release; calling the AASM event
   directly moves the status but leaves the assignments behind.
+- **Cancelling through `BookingReleaser#cancel!` bypasses the cancellation
+  record.** Production callers must use `BookingCanceller`, which writes the
+  `BookingCancellation`, refund `Payment`, snapshot, and audit events.
+- **Cancellation reversal and refund correction are not built.** Reversing a
+  cancellation, re-writing beds, and correcting a refund are a later admin
+  slice (decision D13 in `07-cancellation-services-plan.md`). Until then a
+  reversed booking still carries its original cancellation row and cannot be
+  cancelled again.
+- **A draft discard is log-only.** The row is deleted and the only trace is
+  one application-log line; there is no durable answer to "what happened to
+  this draft?" beyond the log retention window.
 - **Nothing yet writes `BookingBedRequest` rows** — the booking-creation path
   does not exist yet. The service layer reads the request; something upstream
   must create the booking and its request rows, and enforce that `bed_count`

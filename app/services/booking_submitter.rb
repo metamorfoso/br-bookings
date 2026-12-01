@@ -46,6 +46,11 @@ class BookingSubmitter
   def call
     Booking.transaction do
       with_lodge_lock do
+        # A discard may have won the race while this request waited for the
+        # lodge lock. Re-check under the lock so the loser gets a domain
+        # error instead of writing assignments against a deleted booking
+        # (decision D10 in architecture/07-cancellation-services-plan.md).
+        ensure_submittable!
         beds = allocator.allocate
         allocator.write_assignments!(beds)
         # Pricing sees the beds actually held, so `bed_capacities` and
@@ -67,6 +72,15 @@ class BookingSubmitter
   end
 
   private
+
+  # Re-checks the row that may have been discarded while this request
+  # waited for the lodge lock.
+  def ensure_submittable!
+    booking.reload
+    raise BookingNotSubmittable.new(booking: booking) unless booking.draft?
+  rescue ActiveRecord::RecordNotFound
+    raise BookingNotSubmittable.new(booking: booking)
+  end
 
   # The lock is taken on the lodge, not on the booking: the lodge is known
   # from the start and is the scope of the decision, because allocating

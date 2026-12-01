@@ -18,8 +18,10 @@ module Snapshots
       override_reason
     ].freeze
 
-    # How the rule was matched (domain §3.15).
-    MATCHED_VIA = %w[default per_lodge per_type per_lodge_and_type].freeze
+    # How the rule was matched (domain §3.15). `none` means no rule
+    # matched; `not_applicable` means the booking never reached confirmed,
+    # so no payment was taken and the policy was not evaluated.
+    MATCHED_VIA = %w[default per_lodge per_type per_lodge_and_type none not_applicable].freeze
 
     def self.required_keys
       REQUIRED_KEYS

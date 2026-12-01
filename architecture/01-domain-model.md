@@ -1067,6 +1067,11 @@ the booking.
 | `refund_payment_id` | FK → Payment, nullable | the original refund; subsequent corrections are separate `Payment` rows |
 | `cancelled_at` | datetime | |
 
+A cancellation always creates this row. The one path into the `cancelled`
+state without a cancellation record is an admin **decline** of a
+pending whole-lodge approval (§4.7); that is an approval outcome, not a
+cancellation.
+
 #### Reversal semantics
 
 The `booking_id` unique constraint means exactly one `BookingCancellation`
@@ -1084,6 +1089,12 @@ restores a booking cancelled in error) does **not** create a second row:
 This preserves the one-cancellation-per-booking invariant while allowing
 the real-world sequence of cancel → reverse → cancel again. See §4.7 for
 the full lifecycle.
+
+> **Implementation note:** the reversal and refund-correction path is
+> designed but not built in the cancellation slice. Until it is,
+> `BookingCanceller` refuses a booking that already carries its original
+> cancellation row, including a reversed booking (decision D13 in
+> `07-cancellation-services-plan.md`).
 
 ### 3.12 LineItem
 
@@ -1257,8 +1268,14 @@ LIMIT 1
 ```
 
 If no rule matches, **no refund is applied** by default (admin must
-explicitly override). The audit trail records "no rule matched; refund
-set to 0."
+explicitly override). The snapshot records `matched_via: "none"`, a
+synthetic explanation, and a zero refund; the audit trail records "no
+rule matched; refund set to 0."
+
+For a booking that never reached `confirmed`, no payment was taken, so
+the policy is not evaluated for money. The snapshot records
+`matched_via: "not_applicable"`, a synthetic explanation, and a zero
+refund, and no refund `Payment` is written.
 
 #### Default seed data
 
@@ -1278,15 +1295,17 @@ Admins can edit, add, disable, or remove rules. "Deleted" rules have
 
 #### Admin override per cancellation
 
-The admin (or self-service flow, if enabled) can override the matched
-rule when creating a `BookingCancellation`. The override is recorded
-alongside the matched rule:
+An admin can override the matched rule when creating a
+`BookingCancellation`. Self-service has no override. The override is
+recorded alongside the matched rule, and a reason is required when the
+actual percentage differs from the computed one:
 
 ```
 BookingCancellation.policy_snapshot = {
   applied_rule_id: <uuid>,
   applied_rule_name: "Full refund (14+ days out)",
-  matched_via: "default" | "per_lodge" | "per_type" | "per_lodge_and_type",
+  matched_via: "default" | "per_lodge" | "per_type" |
+              "per_lodge_and_type" | "none" | "not_applicable",
   computed_refund_pct: 100,            // from matched rule
   actual_refund_pct: 75,               // admin overrode
   override_reason: "admin note here"
@@ -1414,12 +1433,12 @@ nothing else.
                     payment_failed (auto)
                           ↓
 draft → pending_payment ────────────────→ abandoned (timeout, ~24h)
-   │             ↓
-   │         succeeded
-   │             ↓
-   │         confirmed ─────→ completed (auto after end_date)
-   │             ↓
-   └─────→ cancelled (by self or admin)
+              │      │
+              │      └──────────────────→ cancelled (self or admin)
+              ↓ succeeded
+          confirmed ─────→ completed (auto after end_date)
+              │
+              └─────────────────────────→ cancelled (self or admin)
 ```
 
 States:
@@ -1443,10 +1462,22 @@ draft → pending_admin_approval ──────→ cancelled
    │                                  ↘ cancelled
 ```
 
+`admin_declined` is the approval outcome and does not create a
+`BookingCancellation`. The booker or an admin may separately **cancel** a
+pending approval; that path does create one (with a zero refund).
+
 ### 4.3 Common transitions
 
 - `confirmed → cancelled` (always allowed; cancellation record required)
-- Any state can transition to `cancelled` (with a `BookingCancellation` record); the audit trail preserves the prior state
+- `pending_payment → cancelled` and `pending_admin_approval → cancelled`
+  (cancellation record required; no refund because no payment was taken)
+- `draft → cancelled` is **not** permitted. A draft is discarded
+  (`DraftDiscarder`), not cancelled; it is pre-booking form state, not a
+  business record.
+
+An admin **decline** (`pending_admin_approval → cancelled`) is an
+approval outcome, not a cancellation. It records `admin_declined`,
+releases the beds, and does not create a `BookingCancellation`.
 
 All transitions write to `BookingEvent` with the relevant `event_type`.
 
@@ -1704,10 +1735,16 @@ shown, or is shown as unavailable with the blocking dates.
 
 ### 4.7 Cancellation lifecycle
 
-Cancellations are permitted from any state except `completed`, `abandoned`,
-and `cancelled`. The workflow is identical whether initiated by the booker
+Cancellations are permitted from `pending_payment`,
+`pending_admin_approval`, and `confirmed`, up to and including
+`start_date`. The workflow is identical whether initiated by the booker
 via their unique URL or by an admin in the admin UI; only
 `BookingCancellation.cancelled_by_kind` differs.
+
+A `draft` is **discarded**, not cancelled. It is pre-booking form state:
+hard-deleted with one application-log line, no `BookingEvent`, no
+`BookingCancellation`, no payment, and no email. The audit trail starts
+at `requested`.
 
 #### Steps
 
@@ -1728,8 +1765,10 @@ displayed on entry to the flow, before step 1.
 6. **Release availability.** All `BedAssignment` rows for the booking
    are deleted, releasing every bed it held for every night in the
    range.
-7. **Process refund.** Create a `Payment` with `kind = refund`,
-   `status = succeeded`, `amount = Booking.total × actual_refund_pct`.
+7. **Process refund.** When the rounded refund is positive, create a
+   `Payment` with `kind = refund`, `status = succeeded`, and
+   `amount = -(Booking.total × actual_refund_pct)` (refunds are negative,
+   §3.17). A zero refund writes no `Payment`.
 8. **Transition booking.** `Booking.status → cancelled`; append
    `BookingEvent` with `event_type = cancelled`.
 9. **Notify.** Send the cancellation email to the booker.
@@ -2033,6 +2072,13 @@ time is reproducible later even if the rule is reworded or retired.
 receive (`Booking.total × actual_refund_pct`) — captured explicitly so a
 dispute about "what were we promised?" has a direct answer.
 
+`matched_via` is one of `default`, `per_lodge`, `per_type`,
+`per_lodge_and_type`, `none`, or `not_applicable`. `none` means no rule
+matched (the refund is zero unless an admin overrides). `not_applicable`
+means the booking never reached `confirmed`, so no payment was taken and
+the policy was not evaluated. Both use `applied_rule_id: null` and a
+synthetic `applied_rule_name` / `applied_rule_description`.
+
 ---
 
 ## 7. Authentication and identity
@@ -2213,8 +2259,10 @@ Properties:
 - **Append-only.** No update, no delete. Enforced at application and DB
   level (revoke `UPDATE`, `DELETE` privileges from the app user, or use a
   DB trigger to block).
-- **Comprehensive.** Every state change, every admin edit, every
-  cancellation.
+- **Comprehensive for submitted bookings.** Every state change, every
+  admin edit, and every cancellation. The trail starts at `requested`: a
+  draft is pre-booking form state and is not audited. Draft discard is an
+  application-log line, not a DB record.
 - **Includes actor.** Every event names who acted — an admin user id,
   the literal `"shared_member_credential"` for member-bookings, or the
   booker's `contact_email` for guest-initiated actions.

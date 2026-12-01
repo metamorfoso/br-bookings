@@ -2,7 +2,7 @@
 
 Tracks decisions made and work remaining across the architecture docs.
 
-**Last updated:** after the pricing-services slice
+**Last updated:** after the cancellation-services slice
 
 ---
 
@@ -11,7 +11,7 @@ Tracks decisions made and work remaining across the architecture docs.
 | Area | State |
 |---|---|
 | Domain model | **Implemented** — roomless bed-centric model; 19 entities in the roomless schema, 8 open items (§11.17) |
-| Service layer | **Partial** — target resolution, bed allocation, and pricing implemented; cancellation not started |
+| Service layer | **Implemented** — target resolution, bed allocation, pricing, draft discard, and cancellation are built; admin/public UI and email are not |
 | Operations / logging / access | **Draft** — 4 open items (§9) |
 | Stack decision | **Decided** — Rails 8.1 + Ruby 3.4 + Postgres + Kamal (`03-stack.md`) |
 | Privacy policy | **Not started** — required before launch |
@@ -24,6 +24,7 @@ Tracks decisions made and work remaining across the architecture docs.
 - `03-stack.md` — application stack: framework, runtime, DB, deployment tooling, entity mapping
 - `05-service-layer-plan.md` — the allocation slice: what was built, what was decided, and the open test-suite problem
 - `06-pricing-services-plan.md` — the pricing slice: the three-layer engine, snapshots, line items, and decisions D1–D8
+- `07-cancellation-services-plan.md` — the cancellation slice: draft discard, policy resolution, refunds, snapshots, and decisions D1–D13
 
 ---
 
@@ -235,6 +236,42 @@ Built per `06-pricing-services-plan.md`.
       integration, model diff exclusion); full suite 291 runs / 801
       assertions, green
 
+### Cancellation services and draft discard
+
+Built per `07-cancellation-services-plan.md`.
+
+- [x] **Draft discard** — `DraftDiscarder` hard-deletes a clean draft with
+      one PII-free application-log line and no audit, cancellation, or
+      payment row. `draft` is no longer a cancellable state
+      (domain §4.3, §4.7)
+- [x] **Audit boundary** — draft edits and draft token rotation write no
+      `BookingEvent`; the trail starts at `requested`. `BookingPricer`
+      writes its pricing `status_changed` event explicitly so the D7
+      totals survive the change
+- [x] **Policy resolution** — `Cancellation::PolicyResolver` matches by
+      cancellation date, lodge, accommodation type, day range, validity,
+      and specificity, and reports `matched_via` (domain §3.15)
+- [x] **Refund computation** — `Cancellation::RefundCalculator` and
+      `Cancellation::Preview` compute the Pacific/Auckland day count and
+      the refund percentage/amount with `BigDecimal` half-up rounding.
+      Pending bookings have nothing to refund; confirmed bookings require
+      a succeeded charge (domain §4.7)
+- [x] **Frozen snapshot** — `Cancellation::SnapshotBuilder` writes the
+      §6.3 shape with `none` / `not_applicable` for “no rule” / “no
+      payment” and round-trips through the versioned reader
+- [x] **Cancellation writer** — `BookingCanceller` creates the
+      `BookingCancellation`, stub refund `Payment`, bed release, status
+      transition, and audit events in one transaction. Admin overrides
+      require a reason; a stale preview is refused (domain §4.7)
+- [x] **Actor attribution** — `Booking#with_audit_actor` records the admin
+      id on every cancellation event; self-service stays guest/member
+- [x] **Races** — the canceller takes the booking row lock; draft discard
+      and submit share the lodge lock, with the submitter re-checking
+      `draft?` after acquiring it
+- [x] **Tests** — 90 new tests (resolvers, refund calculator, preview,
+      snapshot builder, canceller, draft discard, cancellation and
+      discard/submit races); full suite 384 runs / 1021 assertions, green
+
 ### Stack
 
 - [x] **Rails 8.1 (LTS line) + Ruby 3.4 + PostgreSQL** — decided; see
@@ -399,10 +436,8 @@ relevant.
    seam: it moves the state graph and records the event, but does not yet
    write `BedAssignment` rows, so a booking in `pending_payment` does not
    actually hold beds.
-   — **partly done**: the target resolver and bed allocator are built, and
-   the seam is now closed by `BookingSubmitter`, which allocates and then
-   fires the transition. **The pricing calculator and the cancellation
-   resolver remain.**
+   — **done**: the target resolver, bed allocator, and `BookingSubmitter`
+   are built; pricing and cancellation are now built too.
 6. ~~**Target resolution and bed allocation** — the piece with the most
    new mechanics and the least prior art (§4.5–§4.6). The request model
    is settled: `booking_kind` + `lodge_id` + a mix of
@@ -416,9 +451,11 @@ relevant.
    and the `applies_to_member_tiers` filtering are all still unimplemented.~~
    — **done**: see the Pricing services section above and
    `06-pricing-services-plan.md`.
-8. **Cancellation services** — resolve the policy rule, compute the refund,
-   write the cancellation snapshot, and release the beds (domain §3.15,
-   §4.7). `BookingReleaser` already handles the release half.
+8. ~~**Cancellation services** — resolve the policy rule, compute the
+   refund, write the cancellation snapshot, and release the beds (domain
+   §3.15, §4.7).~~
+   — **done**: see the Cancellation services section above and
+   `07-cancellation-services-plan.md`.
 9. **Admin UI design** — ActiveAdmin registrations; the workflows the
    model implies (`Policy`, `Bed`, availability calendar, pricing
    editors, approval queue) — stack doc §4.11

@@ -16,10 +16,14 @@
 #
 # ## Audit
 #
-# The `Booking` `after_update` callback records one `status_changed` event
-# whose diff carries `base_price`, `discount_amount` and `total`. The two
-# snapshot blobs and their version columns are excluded from the automatic
-# diff (decision D7).
+# Pricing writes one `status_changed` event whose diff carries
+# `base_price`, `discount_amount` and `total`. The event is written here
+# rather than by the `Booking` `after_update` callback because a draft is
+# not audited (decision D2 in
+# architecture/07-cancellation-services-plan.md), while pricing is a
+# business fact that must reach the trail. The two snapshot blobs and their
+# version columns are excluded from the diff (decision D7 in
+# architecture/06-pricing-services-plan.md).
 class BookingPricer
   # @param booking [Booking] the draft booking to price
   # @param beds [Array<Bed>, nil] allocated beds in allocation order. When
@@ -53,6 +57,7 @@ class BookingPricer
 
     result.line_items.each { |attributes| booking.line_items.create!(attributes) }
 
+    record_audit_event!
     booking
   end
 
@@ -62,6 +67,18 @@ class BookingPricer
     raise BookingNotPriceable.new(booking: booking) unless booking.draft?
     raise AlreadyPriced.new(booking: booking) if booking.priced?
     raise FlatRateUnsupported.new(booking: booking) if booking.flat_rate_override.present?
+  end
+
+  # Records the pricing fact explicitly, because the Booking callback skips
+  # drafts. The diff keeps the three totals and drops the snapshot blobs,
+  # exactly as the callback used to (D7 in 06-pricing-services-plan.md).
+  def record_audit_event!
+    changes = booking.saved_changes.except(
+      "updated_at",
+      *Booking::DERIVED_SNAPSHOT_FIELDS
+    )
+
+    booking.record_event(:status_changed, diff: BookingEvent.build_diff(changes))
   end
 
   # The same allocation order the allocator produced. The pricer only

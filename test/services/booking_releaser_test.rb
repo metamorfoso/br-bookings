@@ -78,6 +78,7 @@ class BookingReleaserTest < ActiveSupport::TestCase
 
   test "releasing a booking with no beds records nothing extra" do
     booking = build_booking(lodge: @lodge, booking_kind: "bed")
+    booking.update!(status: :pending_payment)
 
     BookingReleaser.new(booking).cancel!
 

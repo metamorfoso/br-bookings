@@ -429,8 +429,9 @@ end
    `02-operations.md` §4.2, because the app role cannot be assumed by a
    migration that runs with elevated privileges.
 
-4. Every `Booking` mutation must append a `BookingEvent`. Enforce this
-   in the model layer (a `BookingEvent` appended in an `after_save` /
+4. Every mutation of a **submitted** `Booking` must append a
+   `BookingEvent`. Drafts are pre-booking form state and are not audited.
+   Enforce this in the model layer (a `BookingEvent` appended in an
    `after_update` callback, or explicitly in service objects) — not via a
    database trigger, so the event carries correct Rails-level context
    (actor, diff, request metadata).
@@ -589,7 +590,7 @@ class Booking < ApplicationRecord
 
     event :cancel do
       after { record_event(:cancelled) }
-      transitions from: %i(draft pending_payment pending_admin_approval
+      transitions from: %i(pending_payment pending_admin_approval
                           confirmed), to: :cancelled
     end
 

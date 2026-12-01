@@ -23,9 +23,11 @@ class Payment < ApplicationRecord
   }, prefix: true
 
   belongs_to :booking
-  belongs_to :refunded_by_cancellation, class_name: "BookingCancellation",
-                                         foreign_key: :refund_payment_id,
-                                         inverse_of: :refund_payment, optional: true
+  # The cancellation row that points at this payment. The foreign key lives
+  # on `booking_cancellations`, so this is a `has_one`, not a `belongs_to`.
+  has_one :refunded_by_cancellation, class_name: "BookingCancellation",
+                                      foreign_key: :refund_payment_id,
+                                      inverse_of: :refund_payment
 
   validates :amount, numericality: true
   validates :currency, presence: true

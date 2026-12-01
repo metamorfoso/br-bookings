@@ -143,7 +143,7 @@ class BookingSubmitterTest < ActiveSupport::TestCase
     assert_predicate booking, :draft?
   end
 
-  test "submitting twice is refused because the beds are already held" do
+  test "submitting an already-submitted booking is refused" do
     build_bed(lodge: @lodge, kind: "bunk")
 
     booking = bed_booking do |b|
@@ -152,10 +152,10 @@ class BookingSubmitterTest < ActiveSupport::TestCase
 
     BookingSubmitter.new(booking).call
 
-    # The beds are held by the first submission, so the second cannot
-    # fulfil the request. The check produces the error, not the unique
-    # index (domain §4.5).
-    assert_raises(BedRequestUnfulfillable) { BookingSubmitter.new(booking).call }
+    # A second submit is not a second allocation: the booking has already
+    # left draft, so the submitter refuses it before touching the beds.
+    assert_raises(BookingNotSubmittable) { BookingSubmitter.new(booking).call }
+    assert_equal "pending_payment", booking.reload.status
   end
 
   test "the assignment rows are written inside the transaction" do

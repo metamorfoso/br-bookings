@@ -16,12 +16,15 @@ associations, enums, the booking state machine, the append-only audit
 trail, the snapshot value objects, seeds, and model tests. See
 `architecture/04-implementation-plan.md` for the plan it follows.
 
-**The service layer is not built.** There is no pricing calculator, target
-resolver, bed allocator, or cancellation resolver yet. In particular,
-`Booking#submit` moves the booking into `pending_payment` and records the
-audit event, but it does **not** write `BedAssignment` rows — so a pending
-booking does not yet actually hold beds. The seam is marked in
-`app/models/booking.rb` rather than faked.
+**The service layer is built for allocation, pricing, and cancellation.**
+Target resolution, bed allocation, pricing, draft discard, and
+cancellation are implemented. `BookingSubmitter` allocates the requested
+beds, prices the booking, and holds the beds in one lodge-locked
+transaction.
+`BookingCanceller` resolves the cancellation policy, computes and freezes
+the refund, releases the beds, and records the audit trail; a draft is
+discarded rather than cancelled. There is still no public booking flow,
+admin UI, or transactional email.
 
 A booking records **what was requested**: `booking_kind` (the kind of
 booking), `lodge_id` (where), and a mix of `BookingBedRequest` rows

@@ -157,14 +157,24 @@ class BookingTest < ActiveSupport::TestCase
     assert booking.cancelled?
   end
 
-  test "cancel is permitted from every cancellable state" do
-    %i[draft pending_payment pending_admin_approval confirmed].each do |from|
+  test "cancel is permitted from every submitted cancellable state" do
+    %i[pending_payment pending_admin_approval confirmed].each do |from|
       booking = build_booking(lodge: @lodge)
       booking.update!(status: from)
 
       assert booking.cancel, "expected cancel to be permitted from #{from}"
       assert booking.cancelled?
     end
+  end
+
+  test "a draft is discarded, not cancelled" do
+    booking = build_booking(lodge: @lodge)
+
+    assert_raises AASM::InvalidTransition do
+      booking.cancel
+    end
+
+    assert booking.reload.draft?
   end
 
   test "cancel is not permitted from completed, abandoned or cancelled" do
@@ -250,8 +260,17 @@ class BookingTest < ActiveSupport::TestCase
     assert_equal "guest@example.com", event.actor_identifier
   end
 
+  test "a draft edit appends no event" do
+    booking = build_booking(lodge: @lodge)
+
+    assert_no_difference -> { BookingEvent.count } do
+      booking.update!(party_size: 4)
+    end
+  end
+
   test "an attribute change appends an event" do
     booking = build_booking(lodge: @lodge)
+    booking.submit
     booking.update!(party_size: 4)
 
     event = booking.booking_events.reload.last
@@ -263,6 +282,7 @@ class BookingTest < ActiveSupport::TestCase
 
   test "a date change appends a dates changed event" do
     booking = build_booking(lodge: @lodge)
+    booking.submit
     booking.update!(start_date: Date.new(2025, 11, 28))
 
     assert_equal "dates_changed", booking.booking_events.reload.last.event_type
@@ -270,6 +290,7 @@ class BookingTest < ActiveSupport::TestCase
 
   test "a price basis change appends a price basis changed event" do
     booking = build_booking(lodge: @lodge)
+    booking.submit
     booking.update!(price_basis: "lodge")
 
     assert_equal "price_basis_changed", booking.booking_events.reload.last.event_type
@@ -277,6 +298,7 @@ class BookingTest < ActiveSupport::TestCase
 
   test "a booking kind change appends a target changed event" do
     booking = build_booking(lodge: @lodge)
+    booking.submit
     booking.update!(booking_kind: "lodge")
 
     event = booking.booking_events.reload.last
@@ -288,6 +310,7 @@ class BookingTest < ActiveSupport::TestCase
 
   test "a lodge change appends a target changed event" do
     booking = build_booking(lodge: @lodge)
+    booking.submit
     other_lodge = build_lodge
     booking.update!(lodge: other_lodge)
 
@@ -300,6 +323,7 @@ class BookingTest < ActiveSupport::TestCase
 
   test "a bed count change appends a target changed event" do
     booking = build_booking(lodge: @lodge)
+    booking.submit
     booking.update!(bed_count: 3)
 
     event = booking.booking_events.reload.last
@@ -311,6 +335,7 @@ class BookingTest < ActiveSupport::TestCase
 
   test "a contact email change appends a contact details event with a fingerprint" do
     booking = build_booking(lodge: @lodge, contact_email: "before@example.com")
+    booking.submit
     booking.update!(contact_email: "after@example.com")
 
     event = booking.booking_events.reload.last
@@ -367,11 +392,19 @@ class BookingTest < ActiveSupport::TestCase
     assert_not_nil booking.reload.confirmation_token_rotated_at
   end
 
-  test "rotation appends a link resent event" do
+  test "rotation appends a link resent event on a submitted booking" do
     booking = build_booking(lodge: @lodge)
+    booking.submit
     booking.rotate_confirmation_token!
 
     assert_includes booking.booking_events.reload.pluck(:event_type), "link_resent"
+  end
+
+  test "rotation on a draft records no audit event" do
+    booking = build_booking(lodge: @lodge)
+    booking.rotate_confirmation_token!
+
+    assert_empty booking.booking_events.reload
   end
 
   test "a blank token finds nothing" do
@@ -440,6 +473,7 @@ class BookingTest < ActiveSupport::TestCase
 
   test "the snapshot columns are excluded from the automatic attribute diff" do
     booking = build_booking(lodge: @lodge)
+    booking.submit
 
     booking.update!(
       total: BigDecimal("100.00"),

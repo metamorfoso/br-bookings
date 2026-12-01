@@ -302,12 +302,13 @@ database; `bin/bundler-audit --update` revealed the rest.
    `PricingTable` → member tier discount → `PricingOverride`s) and the
    frozen snapshot writers (domain §3.7, §3.8, §6).~~ — **done**; see
    `06-pricing-services-plan.md`.
-2. **Booking-creation path** — what creates a `Booking` and its
+2. ~~**Cancellation services** — policy rule resolution, refund
+   computation, the cancellation snapshot, and wiring `BookingReleaser`
+   into the cancellation lifecycle (domain §3.15, §4.7).~~ — **done**;
+   see `07-cancellation-services-plan.md`.
+3. **Booking-creation path** — what creates a `Booking` and its
    `BookingBedRequest` rows and submits it through the service. Smaller,
    and it unblocks the public booking flow and the admin UI.
-3. **Cancellation services** — policy rule resolution, refund computation,
-   the cancellation snapshot, and wiring `BookingReleaser` into the
-   cancellation lifecycle (domain §3.15, §4.7).
 
 ## Carried-over items outside this slice
 

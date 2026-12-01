@@ -191,6 +191,79 @@ module ActiveSupport
       BookingPricer.new(booking, beds: beds).call
     end
 
+    # A cancellation policy rule (domain §3.15). The default is a global
+    # full-refund rule valid from 2000, so tests can override only the
+    # fields they care about.
+    def build_cancellation_rule(name: nil, days_before_check_in_min: 0,
+                                days_before_check_in_max: nil,
+                                refund_percentage: 100, priority: 0,
+                                lodge: nil, accommodation_type: nil,
+                                active: true, valid_from: Date.new(2000, 1, 1),
+                                valid_to: nil, **attributes)
+      CancellationPolicyRule.create!(
+        name: name || "Test rule #{SecureRandom.hex(4)}",
+        description: attributes.fetch(:description, "Test cancellation rule"),
+        days_before_check_in_min: days_before_check_in_min,
+        days_before_check_in_max: days_before_check_in_max,
+        refund_percentage: refund_percentage,
+        priority: priority,
+        lodge: lodge,
+        accommodation_type: accommodation_type,
+        active: active,
+        valid_from: valid_from,
+        valid_to: valid_to,
+        **attributes.except(:description)
+      )
+    end
+
+    # A payment row. A charge is positive; a refund is negative. The amount
+    # defaults to the booking total, which is what the cancellation tests
+    # want for a full refund.
+    def build_payment(booking:, amount: nil, kind: "charge", status: "succeeded",
+                      processor: "stub", currency: nil, raw_response: { "stub" => true },
+                      **attributes)
+      Payment.create!(
+        booking: booking,
+        kind: kind,
+        status: status,
+        processor: processor,
+        amount: amount.nil? ? booking.total : amount,
+        currency: currency || booking.currency,
+        raw_response: raw_response,
+        **attributes
+      )
+    end
+    alias_method :build_charge, :build_payment
+
+    # A booking in a submitted state, with a future check-in date so the
+    # cancellation deadline does not interfere with the test.
+    def build_submitted_booking(lodge: nil, status: :pending_payment, **attributes)
+      lodge ||= build_lodge
+      start_date = attributes.delete(:start_date) || (Time.zone.today + 30)
+      end_date = attributes.delete(:end_date) || (start_date + 2)
+
+      build_booking(
+        lodge: lodge,
+        start_date: start_date,
+        end_date: end_date,
+        status: status,
+        **attributes
+      )
+    end
+
+    # A confirmed booking with a succeeded charge, ready to cancel.
+    def build_confirmed_booking(lodge: nil, total: BigDecimal("100.00"),
+                                charged_amount: nil, **attributes)
+      booking = build_submitted_booking(
+        lodge: lodge,
+        status: :confirmed,
+        total: total,
+        **attributes
+      )
+      build_charge(booking: booking, amount: charged_amount || total)
+      booking
+    end
+
     # Builds (without saving) a booking. Use this for validation tests.
     def new_booking(**attributes)
       build_booking_record(attributes).tap { |booking| booking.validate }

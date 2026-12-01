@@ -256,12 +256,16 @@ the snapshot builder's comment.
 There is no `priced` event in §5. Adding one changes a domain enum; using
 `status_changed` is the existing catch-all.
 
-**Decided: no new event type.** `BookingPricer` persists with `update!`,
-and `Booking#record_attribute_change_event` records one `status_changed`
-event whose diff contains `base_price`, `discount_amount` and `total`
-old/new. The two snapshot blobs and their version columns are excluded
-from the automatic diff (they are derived, not separate business facts).
-Record the exclusion in the model comment.
+**Decided: no new event type.** `BookingPricer` records one
+`status_changed` event whose diff contains `base_price`,
+`discount_amount` and `total` old/new. The two snapshot blobs and their
+version columns are excluded from that diff (they are derived, not
+separate business facts). Record the exclusion in the model comment.
+
+**Amended by D2 in `07-cancellation-services-plan.md`:** the event is
+written explicitly by `BookingPricer`, not by the `Booking` `after_update`
+callback, because drafts are no longer audited. It still happens inside
+the submit transaction.
 
 ### D8 — Rounding
 
@@ -368,7 +372,7 @@ BookingPricer
                   pricing_snapshot:, discount_snapshot:,
                   pricing_snapshot_version: 1, discount_snapshot_version: 1)
   create line items
-  (the Booking after_update callback records the status_changed event)
+  record the status_changed event explicitly
 ```
 
 ### 5.4 `Pricing::TableResolver`
@@ -599,10 +603,14 @@ Order inside the caller's transaction:
 6. create the line items
 7. return the booking
 
-The `Booking` `after_update` callback records one `status_changed` event
-whose diff is `base_price`, `discount_amount`, `total` old/new. The
-snapshot columns are excluded from that diff (D7), so the event stays
-small and readable.
+`BookingPricer` records one `status_changed` event explicitly, whose diff
+is `base_price`, `discount_amount`, `total` old/new. The snapshot columns
+are excluded from that diff (D7), so the event stays small and readable.
+
+**Amended by D2 in `07-cancellation-services-plan.md`.** Drafts are no
+longer audited, so the event cannot come from the `Booking` `after_update`
+callback. The pricer writes it itself, still inside the submit
+transaction; a rolled-back submit takes the event with it.
 
 **Why `draft` only:** the snapshot is a frozen record written at submit.
 Re-pricing a `pending_payment` or `confirmed` booking is the unresolved
