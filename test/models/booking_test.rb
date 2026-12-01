@@ -425,4 +425,35 @@ class BookingTest < ActiveSupport::TestCase
     assert_equal 1, booking.pricing_snapshot_version
     assert_equal 1, booking.discount_snapshot_version
   end
+
+  # --- Pricing state (domain §6.2, decision D7) ---------------------------
+
+  test "priced? reflects the pricing snapshot" do
+    pricing_booking = build_booking(lodge: @lodge)
+
+    refute_predicate pricing_booking, :priced?
+
+    pricing_booking.update!(pricing_snapshot: pricing_snapshot_payload)
+
+    assert_predicate pricing_booking, :priced?
+  end
+
+  test "the snapshot columns are excluded from the automatic attribute diff" do
+    booking = build_booking(lodge: @lodge)
+
+    booking.update!(
+      total: BigDecimal("100.00"),
+      pricing_snapshot: pricing_snapshot_payload,
+      discount_snapshot: discount_snapshot_payload,
+      pricing_snapshot_version: 2,
+      discount_snapshot_version: 2
+    )
+
+    diff = booking.booking_events.ordered.reload.last.diff_snapshot
+
+    assert diff.key?("total")
+    %w[pricing_snapshot discount_snapshot pricing_snapshot_version discount_snapshot_version].each do |field|
+      assert_not diff.key?(field), "#{field} must not be copied into the audit diff"
+    end
+  end
 end

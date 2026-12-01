@@ -7,11 +7,11 @@
 
 The **domain model layer is complete**: the roomless v1 schema, models, validations, associations, enums, AASM booking state machine, append-only audit trail, versioned snapshot readers, reference seeds, and model tests are implemented.
 
-The **service layer is partially built**. Target resolution and bed allocation are implemented: the requested mix of bed kinds is resolved, allocated, and written as `BedAssignment` rows under a lodge-scoped lock. The **pricing and cancellation services are not yet built**, and there is no public booking flow, admin UI, or transactional email.
+The **service layer is partially built**. Target resolution, bed allocation, and pricing are implemented: the requested mix of bed kinds is resolved, allocated, priced by the three-layer engine, and written as `BedAssignment` rows under a lodge-scoped lock. The **cancellation services are not yet built**, and there is no public booking flow, admin UI, or transactional email.
 
 A booking records **what was requested**: `booking_kind` (the kind of booking), `lodge_id` (where), and a mix of `BookingBedRequest` rows — which bed kinds and how many of each. `lodge_id` is an input rather than a derived field, and the allocator fulfils the requested mix exactly rather than choosing kinds by capacity (domain §11.19, §11.21). **The code now matches the domain model.**
 
-Current verification: **210 tests / 585 assertions** (146 model, 64 service), RuboCop clean, Zeitwerk clean, Brakeman clean, the schema builds successfully from a fresh database, and the full parallel suite is **stable** (three consecutive green runs — the libpq GSSAPI crash is fixed). `bin/bundler-audit` still reports 9 pre-existing advisories (puma 8.0.2, net-ssh 7.3.8; the Critical/High Rails advisories were cleared by the 8.1.4.1 upgrade) — see `05-service-layer-plan.md`.
+Current verification: **291 tests / 801 assertions** (148 model, 143 service), RuboCop clean, Zeitwerk clean, Brakeman clean, the schema builds successfully from a fresh database, and the full parallel suite is **stable** (three consecutive green runs — the libpq GSSAPI crash is fixed). `bin/bundler-audit` still reports 9 pre-existing advisories (puma 8.0.2, net-ssh 7.3.8; the Critical/High Rails advisories were cleared by the 8.1.4.1 upgrade) — see `05-service-layer-plan.md`.
 
 ## Completed
 
@@ -39,20 +39,39 @@ Current verification: **210 tests / 585 assertions** (146 model, 64 service), Ru
 - **Concurrency guarantee** — two bookings racing for the last bed: the
   lodge-scoped lock serialises them, one wins, the other is refused with a
   domain error rather than a `RecordNotUnique`
+- **Service layer: pricing engine** — `Pricing::TableResolver`,
+  `Pricing::DiscountResolver`, `Pricing::OverrideResolver`,
+  `Pricing::Calculator`, `Pricing::SnapshotBuilder` and
+  `Pricing::LineItemBuilder`, with `BookingPricer` as the single writer.
+  Base → member tier → stacked overrides, half-up per-night rounding,
+  frozen `pricing_snapshot` / `discount_snapshot` validated against their
+  versioned readers, one line item per night, and one `status_changed`
+  audit event carrying the three totals (domain §3.7, §3.8, §3.12, §3.14,
+  §6.1, §6.2)
+- **Pricing decisions D1–D8** — overrides stack in precedence order (D1);
+  a zero- or nil-credit member gets 0% via `non_member` (D2); the check-in
+  date selects the table and tier while overrides apply per night (D3);
+  flat-rate pricing is deferred with `FlatRateUnsupported` (D4); one line
+  item per night (D5); `target.id` is the lodge id (D6); pricing reuses the
+  `status_changed` audit event with the snapshot blobs excluded from its
+  diff (D7); all arithmetic is `BigDecimal` with half-up per-night rounding
+  (D8)
+- **Pricing runs at submit** — `BookingSubmitter` allocates, prices, then
+  transitions inside the lodge-lock transaction; a pricing failure rolls
+  back the bed hold and leaves the booking in `draft` with no trace
 - Demo lodge seed: a worked example with a bed mix, a rate card, and a policy
 
 ## Next work
 
-1. **Pricing services** — resolve pricing tables, discounts, and overrides; write frozen snapshots. The demo lodge's rate card is seeded and ready.
-2. **Cancellation services** — resolve policy rules, compute refunds, write the cancellation snapshot.
-3. **Admin UI** — ActiveAdmin registrations for lodges, beds, policies, pricing, closures, bookings, and the approval queue.
-4. **Public booking flow** — availability, booking, confirmation, access-link, and cancellation pages.
-5. **Transactional email** — implement the transactional email surface defined in the domain model.
-6. **Launch readiness** — privacy policy, retention periods, provider decisions, and operational procedures.
+1. **Cancellation services** — resolve policy rules, compute refunds, write the cancellation snapshot.
+2. **Admin UI** — ActiveAdmin registrations for lodges, beds, policies, pricing, closures, bookings, and the approval queue.
+3. **Public booking flow** — availability, booking, confirmation, access-link, and cancellation pages.
+4. **Transactional email** — implement the transactional email surface defined in the domain model.
+5. **Launch readiness** — privacy policy, retention periods, provider decisions, and operational procedures.
 
 ## Not started
 
-- Pricing and cancellation services
+- Cancellation services
 - Admin UI
 - Public booking UI
 - Transactional email
@@ -74,6 +93,17 @@ Current verification: **210 tests / 585 assertions** (146 model, 64 service), Ru
 - **The 24-hour hold window is set but nothing lapses it.** `AbandonPendingPaymentJob`
   (domain §4.4) does not exist, so a `pending_payment` booking holds its beds
   indefinitely.
+- **Flat-rate overrides are not priced.** `BookingPricer` refuses a booking
+  with `flat_rate_override` set (`FlatRateUnsupported`); the admin slice
+  must decide what `nights[]` and discounts mean before it is supported
+  (decision D4).
+- **A priced booking cannot be re-priced.** `BookingPricer` refuses a booking
+  that already carries a snapshot or is no longer `draft`; re-pricing is the
+  unresolved §11.18.5 question.
+- **A submit now requires a price list.** `BookingSubmitter` prices before
+  transitioning, so a lodge with a policy but no usable `PricingTable` (or
+  no `non_member` tier) is refused with a pricing error rather than
+  submitting unpriced.
 - **Admin approval does not start the hold window.** `Booking#approve` moves a
   whole-lodge request from `pending_admin_approval` to `pending_payment` but
   leaves `pending_expires_at` nil; the admin flow must set it when that slice

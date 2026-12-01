@@ -20,6 +20,7 @@ class BookingConcurrencyTest < ActiveSupport::TestCase
     @booking_ids = []
     @lodge = build_bookable_lodge
     @bed = build_bed(lodge: @lodge, kind: "bunk")
+    build_pricing_table(lodge: @lodge)
     @booking_ids = Array.new(2) { create_booking_for_last_bed.id }
   end
 
@@ -33,9 +34,11 @@ class BookingConcurrencyTest < ActiveSupport::TestCase
     ActiveRecord::Base.connection.execute("TRUNCATE TABLE booking_events")
 
     BedAssignment.where(booking_id: @booking_ids).delete_all
+    LineItem.where(booking_id: @booking_ids).delete_all
     BookingBedRequest.where(booking_id: @booking_ids).delete_all
     Booking.where(id: @booking_ids).delete_all
     Bed.where(lodge_id: @lodge.id).delete_all
+    PricingTable.where(scope_kind: "lodge", scope_id: @lodge.id).delete_all
     Policy.where(target_kind: "lodge", target_id: @lodge.id).delete_all
     @lodge.delete
   end

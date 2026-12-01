@@ -3,6 +3,7 @@ require "test_helper"
 class BookingSubmitterTest < ActiveSupport::TestCase
   setup do
     @lodge = build_bookable_lodge
+    build_pricing_table(lodge: @lodge)
   end
 
   def bed_booking(lodge: @lodge, **attributes)
@@ -67,6 +68,7 @@ class BookingSubmitterTest < ActiveSupport::TestCase
 
   test "a whole-lodge booking goes to admin approval and has no expiry" do
     lodge = build_bookable_lodge(allows_whole_target: true)
+    build_pricing_table(lodge: lodge)
     build_bed(lodge: lodge, kind: "bunk")
     build_bed(lodge: lodge, kind: "double")
 
@@ -82,6 +84,7 @@ class BookingSubmitterTest < ActiveSupport::TestCase
 
   test "a whole-lodge booking is refused when a bed is already held, not with a database error" do
     lodge = build_bookable_lodge(allows_whole_target: true)
+    build_pricing_table(lodge: lodge)
     build_bed(lodge: lodge, kind: "bunk")
     build_bed(lodge: lodge, kind: "double")
 
@@ -129,6 +132,7 @@ class BookingSubmitterTest < ActiveSupport::TestCase
   test "submitting a booking the lodge does not offer is refused" do
     lodge = build_lodge
     build_policy(lodge: lodge, allows_bed_target: false)
+    build_pricing_table(lodge: lodge)
     build_bed(lodge: lodge, kind: "bunk")
 
     booking = bed_booking(lodge: lodge) do |b|
@@ -167,5 +171,72 @@ class BookingSubmitterTest < ActiveSupport::TestCase
     # committed as a whole.
     assert_predicate booking, :pending_payment?
     assert_equal 2, booking.bed_assignments.count
+  end
+
+  # --- Pricing inside submit (domain §4.4, §6.2) --------------------------
+
+  test "submitting prices the booking after allocation" do
+    build_bed(lodge: @lodge, kind: "bunk")
+
+    booking = bed_booking do |b|
+      build_booking_bed_request(booking: b, bed_kind: "bunk", bed_count: 1)
+    end
+
+    BookingSubmitter.new(booking).call
+
+    assert booking.priced?
+    assert_operator booking.total, :>, 0
+    assert_equal 2, booking.pricing_snapshot!.nights.size
+    assert_equal 2, booking.line_items.count
+  end
+
+  test "the snapshot's bed capacities match the allocated beds" do
+    build_bed(lodge: @lodge, kind: "bunk", capacity: 1)
+    build_bed(lodge: @lodge, kind: "double", capacity: 2)
+
+    booking = bed_booking do |b|
+      build_booking_bed_request(booking: b, bed_kind: "bunk", bed_count: 1)
+      build_booking_bed_request(booking: b, bed_kind: "double", bed_count: 1)
+    end
+
+    BookingSubmitter.new(booking).call
+
+    snapshot = booking.pricing_snapshot!
+    allocated = booking.beds.distinct.order(:capacity, :id).to_a
+
+    assert_equal allocated.map(&:id), snapshot.raw.dig("target", "bed_ids")
+    assert_equal allocated.map(&:capacity), snapshot.bed_capacities
+    assert_equal 2, snapshot.beds_occupied
+  end
+
+  test "a pricing failure rolls back the hold and leaves the booking in draft" do
+    lodge = build_bookable_lodge
+    build_bed(lodge: lodge, kind: "bunk")
+
+    booking = bed_booking(lodge: lodge) do |b|
+      build_booking_bed_request(booking: b, bed_kind: "bunk", bed_count: 1)
+    end
+
+    assert_raises(PricingTableNotFound) { BookingSubmitter.new(booking).call }
+
+    booking.reload
+    assert_predicate booking, :draft?
+    assert_equal 0, booking.bed_assignments.count
+    refute booking.priced?
+    refute booking.booking_events.exists?(event_type: :requested)
+  end
+
+  test "a successful submit prices the booking and still starts the hold" do
+    build_bed(lodge: @lodge, kind: "bunk")
+
+    booking = bed_booking do |b|
+      build_booking_bed_request(booking: b, bed_kind: "bunk", bed_count: 1)
+    end
+
+    BookingSubmitter.new(booking).call
+
+    assert booking.priced?
+    assert_not_nil booking.pending_expires_at
+    assert_operator booking.pending_expires_at, :>, Time.current
   end
 end

@@ -21,6 +21,31 @@ class MemberDiscount < ApplicationRecord
       .where("valid_to IS NULL OR valid_to >= ?", date)
   }
 
+  # The tiers that could apply to a booking: global tiers, tiers scoped to
+  # its lodge, and — when it has one — tiers scoped to its accommodation
+  # type (domain §3.14). A booking with no accommodation type matches only
+  # global and lodge-scoped tiers.
+  scope :for_scopes, ->(lodge_id:, accommodation_type_id: nil) {
+    if accommodation_type_id.present?
+      where(
+        "(lodge_id IS NULL OR lodge_id = :lodge_id) AND " \
+        "(accommodation_type_id IS NULL OR accommodation_type_id = :type_id)",
+        lodge_id: lodge_id,
+        type_id: accommodation_type_id
+      )
+    else
+      where("(lodge_id IS NULL OR lodge_id = :lodge_id) AND accommodation_type_id IS NULL",
+            lodge_id: lodge_id)
+    end
+  }
+
+  # The tiers whose half-open credit range covers the claimed credits
+  # (domain §3.14): `min_credits` inclusive, `max_credits` exclusive.
+  scope :covering, ->(credits) {
+    where("min_credits <= ?", credits)
+      .where("max_credits IS NULL OR max_credits > ?", credits)
+  }
+
   # The specificity ordering from domain §3.14, written out longhand because
   # the expression cannot reference an aliased column:
   #

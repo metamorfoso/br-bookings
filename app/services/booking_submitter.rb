@@ -1,5 +1,5 @@
-# Submits a booking: allocates its beds, holds them, and moves it out of
-# draft (domain §4.4, §4.5).
+# Submits a booking: allocates its beds, prices it, holds the beds, and
+# moves it out of draft (domain §4.4, §4.5, §6).
 #
 # This service owns the seam that the model layer deliberately left open.
 # The `Booking#submit` AASM transition moves the state graph and records
@@ -8,12 +8,15 @@
 #
 # ## Ordering
 #
-# Allocation happens **before** the state transition. If the request
-# cannot be fulfilled, the booking stays in `draft`, no `BedAssignment`
-# rows are written, and no `requested` event is recorded — the audit
-# trail shows no trace of a request that never existed. Were the order
-# reversed, a refused booking would have been moved out of draft and had
-# its `requested` event written before the refusal.
+# Allocation happens **before** pricing, and pricing **before** the state
+# transition. If the request cannot be fulfilled, the booking stays in
+# `draft`, no `BedAssignment` rows are written, and no `requested` event is
+# recorded — the audit trail shows no trace of a request that never
+# existed. Pricing runs after allocation so the snapshot describes the
+# beds actually held; if it fails, the transaction rolls back the
+# assignments too. Were the order reversed, a refused booking would have
+# been moved out of draft and had its `requested` event written before the
+# refusal.
 #
 # ## The lock
 #
@@ -45,6 +48,10 @@ class BookingSubmitter
       with_lodge_lock do
         beds = allocator.allocate
         allocator.write_assignments!(beds)
+        # Pricing sees the beds actually held, so `bed_capacities` and
+        # `beds_occupied` in the snapshot are truthful. A pricing failure
+        # rolls back the assignments and leaves the booking in draft.
+        BookingPricer.new(booking, beds: beds).call
         transition!
       end
     end

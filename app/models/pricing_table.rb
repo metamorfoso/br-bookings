@@ -43,6 +43,23 @@ class PricingTable < ApplicationRecord
       .where("valid_to IS NULL OR valid_to >= ?", date)
   }
 
+  # The tables that could price a booking at a lodge: lodge-scoped tables
+  # always, accommodation-type-scoped tables only for the booking's type
+  # (domain §3.7). A booking with no accommodation type therefore matches
+  # only lodge-scoped tables.
+  scope :for_scopes, ->(lodge_id:, accommodation_type_id: nil) {
+    if accommodation_type_id.present?
+      where(
+        "(scope_kind = 'lodge' AND scope_id = :lodge_id) OR " \
+        "(scope_kind = 'accommodation_type' AND scope_id = :type_id)",
+        lodge_id: lodge_id,
+        type_id: accommodation_type_id
+      )
+    else
+      for_scope("lodge", lodge_id)
+    end
+  }
+
   # The specificity ordering from domain §3.7, written out longhand because
   # the expression cannot reference an aliased column.
   scope :by_specificity, -> {

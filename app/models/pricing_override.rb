@@ -6,6 +6,13 @@ class PricingOverride < ApplicationRecord
   SCOPE_KINDS = %w[lodge accommodation_type].freeze
   EFFECT_TYPES = %w[percentage_off fixed_price free].freeze
 
+  # Specificity weights for the precedence ordering: lodge beats
+  # accommodation_type (domain §3.8).
+  SCOPE_SPECIFICITY = {
+    "lodge" => 2,
+    "accommodation_type" => 1
+  }.freeze
+
   belongs_to :created_by_admin, class_name: "AdminUser", optional: true
 
   validates :name, presence: true
@@ -25,6 +32,29 @@ class PricingOverride < ApplicationRecord
     where(active: true)
       .where(date_from: ..date)
       .where("date_to >= ?", date)
+  }
+
+  # The precedence ordering from domain §3.8: higher priority first, then
+  # the more specific scope, then the most recently created. The scope
+  # expression is written out longhand because it cannot reference an
+  # aliased column. Overrides that tie on every key are ordered by id so
+  # the result is deterministic.
+  #
+  # Matches *stack* in this order (decision D1 in
+  # architecture/06-pricing-services-plan.md); the ordering does not select
+  # a single winner.
+  scope :by_precedence, -> {
+    order(
+      Arel.sql(<<~SQL.squish),
+        priority DESC,
+        CASE scope_kind
+          WHEN 'lodge' THEN 2
+          WHEN 'accommodation_type' THEN 1
+        END DESC,
+        created_at DESC
+      SQL
+      id: :desc
+    )
   }
 
   # `percentage_off` needs a percentage in (0, 100]; `fixed_price` needs a

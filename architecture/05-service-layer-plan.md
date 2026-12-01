@@ -296,17 +296,12 @@ database; `bin/bundler-audit --update` revealed the rest.
    — **done** (two places: the allocation rule in §4.4, and the test
    description in §7).
 
-## Next slice (not started — to be chosen later)
+## Next slice
 
-Candidates, in the order they were discussed:
-
-1. **Pricing services** — the three-layer computation (base price from
+1. ~~**Pricing services** — the three-layer computation (base price from
    `PricingTable` → member tier discount → `PricingOverride`s) and the
-   frozen snapshot writers (domain §3.7, §3.8, §6). The demo lodge's rate
-   card is seeded and waiting. Still unimplemented:
-   `Policy.pricing_table_id` override, fall-through when the most specific
-   table lacks a cell for the basis, and `applies_to_member_tiers`
-   filtering.
+   frozen snapshot writers (domain §3.7, §3.8, §6).~~ — **done**; see
+   `06-pricing-services-plan.md`.
 2. **Booking-creation path** — what creates a `Booking` and its
    `BookingBedRequest` rows and submits it through the service. Smaller,
    and it unblocks the public booking flow and the admin UI.

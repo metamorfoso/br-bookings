@@ -3,6 +3,7 @@ require "test_helper"
 class BookingReleaserTest < ActiveSupport::TestCase
   setup do
     @lodge = build_bookable_lodge
+    build_pricing_table(lodge: @lodge)
     build_bed(lodge: @lodge, kind: "bunk")
   end
 
@@ -62,6 +63,7 @@ class BookingReleaserTest < ActiveSupport::TestCase
 
   test "declining releases the beds" do
     lodge = build_bookable_lodge(allows_whole_target: true)
+    build_pricing_table(lodge: lodge)
     build_bed(lodge: lodge, kind: "bunk")
     booking = build_booking(lodge: lodge, booking_kind: "lodge", bed_count: 1, party_size: 1)
     BookingSubmitter.new(booking).call

@@ -234,6 +234,13 @@ class Booking < ApplicationRecord
     Snapshots::DiscountSnapshot.from_h(discount_snapshot, version: discount_snapshot_version)
   end
 
+  # Whether the pricing engine has written its frozen record (domain §6.2).
+  # A booking is priced exactly once, at submit time; the snapshot is the
+  # durable evidence that it happened.
+  def priced?
+    pricing_snapshot.present?
+  end
+
   # ---------------------------------------------------------------------
   # Audit trail (domain §9, §10.2)
   # ---------------------------------------------------------------------
@@ -299,9 +306,21 @@ class Booking < ApplicationRecord
   # The confirmation token fields are excluded: rotating the token has its
   # own event (`link_resent`), and the hash is a PII field whose value must
   # never reach the audit trail (domain §10.2).
+  #
+  # The snapshot blobs and their version columns are excluded too. They are
+  # derived from the totals written in the same update, not separate
+  # business facts, and copying two large JSON payloads into every pricing
+  # event would bury the three amounts that matter (decision D7 in
+  # architecture/06-pricing-services-plan.md).
+  DERIVED_SNAPSHOT_FIELDS = %w[
+    pricing_snapshot discount_snapshot
+    pricing_snapshot_version discount_snapshot_version
+  ].freeze
+
   def record_attribute_change_event
     changes = saved_changes.except("updated_at", "status",
-                                   "confirmation_token_hash", "confirmation_token_rotated_at")
+                                   "confirmation_token_hash", "confirmation_token_rotated_at",
+                                   *DERIVED_SNAPSHOT_FIELDS)
     return if changes.empty?
 
     event_type = AUDITED_FIELD_EVENTS

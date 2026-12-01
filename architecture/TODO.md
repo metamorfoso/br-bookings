@@ -2,7 +2,7 @@
 
 Tracks decisions made and work remaining across the architecture docs.
 
-**Last updated:** after the bed-allocation slice (including the concurrency tests)
+**Last updated:** after the pricing-services slice
 
 ---
 
@@ -11,7 +11,7 @@ Tracks decisions made and work remaining across the architecture docs.
 | Area | State |
 |---|---|
 | Domain model | **Implemented** — roomless bed-centric model; 19 entities in the roomless schema, 8 open items (§11.17) |
-| Service layer | **Partial** — target resolution and bed allocation implemented (including whole-lodge availability and the concurrency guarantee); pricing and cancellation not started |
+| Service layer | **Partial** — target resolution, bed allocation, and pricing implemented; cancellation not started |
 | Operations / logging / access | **Draft** — 4 open items (§9) |
 | Stack decision | **Decided** — Rails 8.1 + Ruby 3.4 + Postgres + Kamal (`03-stack.md`) |
 | Privacy policy | **Not started** — required before launch |
@@ -23,6 +23,7 @@ Tracks decisions made and work remaining across the architecture docs.
 - `02-operations.md` — logging, access control, backups, secrets, deployment
 - `03-stack.md` — application stack: framework, runtime, DB, deployment tooling, entity mapping
 - `05-service-layer-plan.md` — the allocation slice: what was built, what was decided, and the open test-suite problem
+- `06-pricing-services-plan.md` — the pricing slice: the three-layer engine, snapshots, line items, and decisions D1–D8
 
 ---
 
@@ -195,6 +196,44 @@ and bed allocation only.
       a Unix socket and uses role auth, so the setting is inert there).
       Verified with six consecutive green full-suite runs. See
       `05-service-layer-plan.md` for the bisect evidence.
+
+### Pricing services
+
+Built per `06-pricing-services-plan.md`.
+
+- [x] **Pure three-layer calculator** — `Pricing::Calculator` applies the
+      base rate, the member tier percentage, then every matching override
+      in precedence order, and writes nothing (domain §3.7, §3.8, §3.14)
+- [x] **Table resolution** — `Policy.pricing_table_id` pin is
+      authoritative; otherwise lodge-scoped tables beat accommodation-type
+      tables, newer `valid_from` beats older, and a table lacking the basis
+      falls through to the next candidate. No table means not bookable,
+      never a zero price (domain §3.6a, §3.7)
+- [x] **Discount resolution** — guests ignore claimed credits and receive
+      `non_member` at 0%; members resolve by the half-open credit range
+      with lodge/type specificity; zero or nil credits are 0% (D2)
+- [x] **Override resolution** — active rows overlapping the stay, scoped to
+      the lodge/type, filtered by price basis and member tier in Ruby, and
+      stacked by priority → scope specificity → recency (D1). Overrides
+      apply per night by their own date range (D3)
+- [x] **Rounding** — `BigDecimal` throughout; half-up to cents per night;
+      totals are the sums of the rounded nights (D8)
+- [x] **Frozen snapshots** — `pricing_snapshot` and `discount_snapshot`
+      written once at submit, round-tripped through the versioned readers
+      before save; string amounts preserved (domain §6.1, §6.2)
+- [x] **Line items** — one per night, `bed_charge` / `lodge_charge`,
+      derived from the snapshot, with `sum(amount) == total` (D5)
+- [x] **Audit** — one `status_changed` event carrying `base_price`,
+      `discount_amount` and `total`; snapshot blobs excluded from the
+      diff (D7)
+- [x] **Submit ordering** — allocate → price → transition inside the
+      lodge-lock transaction; a pricing failure rolls back the assignments
+      and leaves the booking in `draft` with no `requested` event
+- [x] **Guards** — `BookingNotPriceable`, `AlreadyPriced` and
+      `FlatRateUnsupported` (D4); no schema change
+- [x] **Tests** — 81 new tests (resolvers, calculator, pricer, submitter
+      integration, model diff exclusion); full suite 291 runs / 801
+      assertions, green
 
 ### Stack
 
@@ -369,12 +408,14 @@ relevant.
    is settled: `booking_kind` + `lodge_id` + a mix of
    `booking_bed_requests` rows (§3.9a, §11.21).
    — **done**: see the Service layer section above.
-7. **Pricing services** — the three-layer computation (base price from
+7. ~~**Pricing services** — the three-layer computation (base price from
    `PricingTable` → member tier discount → `PricingOverride`s) and the
    frozen snapshot writers (domain §3.7, §3.8, §6). The demo lodge's rate
    card is seeded and waiting. The `Policy.pricing_table_id` override, the
    fall-through when the most specific table lacks a cell for the basis,
-   and the `applies_to_member_tiers` filtering are all still unimplemented.
+   and the `applies_to_member_tiers` filtering are all still unimplemented.~~
+   — **done**: see the Pricing services section above and
+   `06-pricing-services-plan.md`.
 8. **Cancellation services** — resolve the policy rule, compute the refund,
    write the cancellation snapshot, and release the beds (domain §3.15,
    §4.7). `BookingReleaser` already handles the release half.

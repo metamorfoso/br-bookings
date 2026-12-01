@@ -106,6 +106,91 @@ module ActiveSupport
       lodge
     end
 
+    # A rate card (domain §3.7). The default cells price both bases, so the
+    # pricing tests start from a priceable table and override the rates they
+    # care about.
+    def build_pricing_table(lodge: nil, accommodation_type: nil, scope_kind: nil, scope_id: nil,
+                            name: nil, valid_from: Date.new(2000, 1, 1), valid_to: nil,
+                            active: true, cells: nil, **attributes)
+      scope_kind ||= accommodation_type.present? ? "accommodation_type" : "lodge"
+      scope_id ||= (accommodation_type || lodge || build_lodge).id
+
+      PricingTable.create!(
+        name: name || "Rates #{SecureRandom.hex(4)}",
+        scope_kind: scope_kind,
+        scope_id: scope_id,
+        valid_from: valid_from,
+        valid_to: valid_to,
+        active: active,
+        cells: cells || {
+          "bed" => { "weekday" => 70.0, "saturday" => 80.0 },
+          "lodge" => { "weekday" => 600.0, "saturday" => 700.0 }
+        },
+        **attributes
+      )
+    end
+
+    # A time-bounded special (domain §3.8). Both date bounds are inclusive.
+    def build_pricing_override(lodge: nil, accommodation_type: nil, scope_kind: nil, scope_id: nil,
+                               name: nil, date_from: Date.new(2000, 1, 1),
+                               date_to: Date.new(2100, 12, 31), effect_type: "percentage_off",
+                               effect_value: 10, priority: 0, active: true,
+                               applies_to_price_bases: nil, applies_to_member_tiers: nil,
+                               **attributes)
+      scope_kind ||= accommodation_type.present? ? "accommodation_type" : "lodge"
+      scope_id ||= (accommodation_type || lodge || build_lodge).id
+
+      PricingOverride.create!(
+        name: name || "Special #{SecureRandom.hex(4)}",
+        scope_kind: scope_kind,
+        scope_id: scope_id,
+        date_from: date_from,
+        date_to: date_to,
+        effect_type: effect_type,
+        effect_value: effect_value,
+        priority: priority,
+        active: active,
+        applies_to_price_bases: applies_to_price_bases,
+        applies_to_member_tiers: applies_to_member_tiers,
+        **attributes
+      )
+    end
+
+    # A discount tier (domain §3.14). The code is unique per row because the
+    # model requires it; the seeded tiers are already present.
+    def build_member_discount(code: nil, lodge: nil, accommodation_type: nil,
+                              min_credits: 1, max_credits: nil, percentage: 10,
+                              is_default: false, active: true,
+                              valid_from: Date.new(2000, 1, 1), valid_to: nil,
+                              **attributes)
+      code ||= "TEST#{SecureRandom.hex(4).upcase}"
+
+      MemberDiscount.create!(
+        code: code,
+        display_name: attributes.fetch(:display_name, code),
+        min_credits: min_credits,
+        max_credits: max_credits,
+        percentage: percentage,
+        lodge: lodge,
+        accommodation_type: accommodation_type,
+        is_default: is_default,
+        active: active,
+        valid_from: valid_from,
+        valid_to: valid_to,
+        **attributes.except(:display_name)
+      )
+    end
+
+    # Builds and prices a draft booking in one step. The caller supplies the
+    # beds to price against; without them the pricer reads the booking's
+    # assignments (which a test may have written by hand).
+    def build_priced_booking(lodge: nil, beds: nil, **attributes)
+      lodge ||= beds&.first&.lodge || build_lodge
+      booking = build_booking(lodge: lodge, **attributes)
+
+      BookingPricer.new(booking, beds: beds).call
+    end
+
     # Builds (without saving) a booking. Use this for validation tests.
     def new_booking(**attributes)
       build_booking_record(attributes).tap { |booking| booking.validate }
