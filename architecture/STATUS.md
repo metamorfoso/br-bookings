@@ -80,10 +80,14 @@ Current verification: **384 tests / 1021 assertions**, RuboCop clean, Zeitwerk c
 
 ## Next work
 
-1. **Admin UI** — ActiveAdmin registrations for lodges, beds, policies, pricing, closures, bookings, and the approval queue.
+1. **Booking creation path** — `BookingCreator` (draft + request rows), the
+   24-hour hold expiry, and the hold window on admin approval. Planned in
+   `08-booking-creation-plan.md`; diagram in
+   `booking-creation-flow.html`.
 2. **Public booking flow** — availability, booking, confirmation, access-link, and cancellation pages.
-3. **Transactional email** — implement the transactional email surface defined in the domain model.
-4. **Launch readiness** — privacy policy, retention periods, provider decisions, and operational procedures.
+3. **Admin UI** — ActiveAdmin registrations for lodges, beds, policies, pricing, closures, bookings, and the approval queue.
+4. **Transactional email** — implement the transactional email surface defined in the domain model.
+5. **Launch readiness** — privacy policy, retention periods, provider decisions, and operational procedures.
 
 ## Not started
 

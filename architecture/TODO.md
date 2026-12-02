@@ -2,7 +2,7 @@
 
 Tracks decisions made and work remaining across the architecture docs.
 
-**Last updated:** after the cancellation-services slice
+**Last updated:** after the booking-creation plan
 
 ---
 
@@ -25,6 +25,7 @@ Tracks decisions made and work remaining across the architecture docs.
 - `05-service-layer-plan.md` — the allocation slice: what was built, what was decided, and the open test-suite problem
 - `06-pricing-services-plan.md` — the pricing slice: the three-layer engine, snapshots, line items, and decisions D1–D8
 - `07-cancellation-services-plan.md` — the cancellation slice: draft discard, policy resolution, refunds, snapshots, and decisions D1–D13
+- `08-booking-creation-plan.md` — the next slice: draft creation, the request rows, the `bed_count` invariant, and the 24-hour hold expiry on submit and approval (planned, not built)
 
 ---
 

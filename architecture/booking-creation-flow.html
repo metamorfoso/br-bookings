@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Booking creation and hold expiry</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --background: #ffffff;
+    --foreground: #18181b;
+    --muted-foreground: #5f6470;
+    --card: #f8f9fb;
+    --border: #e3e5ea;
+    --primary: #2563eb;
+    --success: #15803d;
+    --warning: #b45309;
+    --destructive: #b91c1c;
+    --code-background: #eef0f4;
+    --radius: 12px;
+    --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --background: #111214;
+      --foreground: #eceef2;
+      --muted-foreground: #9ba1ad;
+      --card: #181a1e;
+      --border: #2a2d34;
+      --primary: #6ea0ff;
+      --success: #5bd18b;
+      --warning: #f0b35a;
+      --destructive: #ff7a7a;
+      --code-background: #22252b;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--background); }
+  body {
+    padding: 24px 16px;
+    font-family: var(--font-sans);
+    color: var(--foreground);
+    font-size: 14px;
+  }
+
+  .wrap { width: 100%; max-width: 700px; margin: 0 auto; }
+  .kicker {
+    font-size: 11px;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    font-weight: 700;
+  }
+  h2 { margin: 4px 0 6px; font-size: 23px; line-height: 1.15; letter-spacing: -.02em; }
+  .sub {
+    margin: 0 0 14px;
+    color: var(--muted-foreground);
+    font-size: 13px;
+    line-height: 1.45;
+    max-width: 620px;
+  }
+
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    margin: 12px 0;
+  }
+  .panel-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 750;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    margin-bottom: 12px;
+  }
+  .panel-title::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 99px;
+    background: var(--primary);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 16%, transparent);
+  }
+
+  .node {
+    background: color-mix(in srgb, var(--card) 88%, var(--background));
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 13px;
+  }
+  .node-head {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    margin-bottom: 5px;
+  }
+  .node-body, .node p { margin: 0; font-size: 13px; line-height: 1.45; }
+  .node code, .branch code, .preview-step code, .reject code {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    background: var(--code-background);
+    padding: 1px 4px;
+    border-radius: 4px;
+  }
+  .primary { border-left: 3px solid var(--primary); }
+  .success { border-left: 3px solid var(--success); }
+  .warn { border-left: 3px solid var(--warning); }
+  .danger { border-left: 3px solid var(--destructive); }
+
+  .arrow {
+    text-align: center;
+    color: var(--muted-foreground);
+    font-size: 16px;
+    line-height: 1;
+    padding: 5px 0;
+  }
+  .arrow.small { padding: 3px 0; font-size: 13px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip {
+    font-size: 11px;
+    line-height: 1.2;
+    padding: 4px 7px;
+    border-radius: 99px;
+    border: 1px solid var(--border);
+    color: var(--muted-foreground);
+    background: color-mix(in srgb, var(--card) 80%, var(--background));
+  }
+  .chip.red {
+    color: var(--destructive);
+    border-color: color-mix(in srgb, var(--destructive) 42%, var(--border));
+  }
+  .chip.amber {
+    color: var(--warning);
+    border-color: color-mix(in srgb, var(--warning) 42%, var(--border));
+  }
+  .chip.green {
+    color: var(--success);
+    border-color: color-mix(in srgb, var(--success) 42%, var(--border));
+  }
+
+  .reject { margin-top: 9px; font-size: 11.5px; color: var(--destructive); }
+
+  .split {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr;
+    gap: 10px;
+    align-items: stretch;
+  }
+  .branch {
+    border: 1px dashed color-mix(in srgb, var(--border) 80%, var(--muted-foreground));
+    border-radius: 10px;
+    padding: 10px;
+    background: color-mix(in srgb, var(--card) 82%, var(--background));
+  }
+  .branch-title {
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    margin-bottom: 7px;
+  }
+  .branch-node {
+    font-size: 12.5px;
+    line-height: 1.4;
+    padding: 7px 9px;
+    border-radius: 8px;
+    background: var(--card);
+    border: 1px solid var(--border);
+  }
+  .branch-note {
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--muted-foreground);
+    margin-top: 7px;
+  }
+
+  .write-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .write-grid > div {
+    font-size: 12px;
+    padding: 7px 9px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--card) 80%, var(--background));
+  }
+
+  .preview-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .preview-step {
+    font-size: 12px;
+    line-height: 1.3;
+    padding: 7px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--card) 80%, var(--background));
+  }
+  .preview-arrow { color: var(--muted-foreground); font-size: 13px; }
+  .note {
+    margin: 9px 0 0;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--muted-foreground);
+  }
+
+  .reject-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .reject-item {
+    font-size: 11.5px;
+    line-height: 1.3;
+    padding: 7px 9px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--card) 80%, var(--background));
+    color: var(--muted-foreground);
+  }
+  .reject-item code { font-size: 11px; color: var(--destructive); }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--muted-foreground);
+    margin: 0 0 10px;
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .dot { width: 7px; height: 7px; border-radius: 99px; display: inline-block; }
+  .dot.blue { background: var(--primary); }
+  .dot.green { background: var(--success); }
+  .dot.amber { background: var(--warning); }
+  .dot.red { background: var(--destructive); }
+
+  @media (max-width: 560px) {
+    .split, .reject-grid, .write-grid { grid-template-columns: 1fr; }
+    h2 { font-size: 20px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="kicker">Booking lifecycle</div>
+  <h2>Booking creation and hold expiry</h2>
+  <p class="sub">The creator turns a validated request into a draft booking with its bed request rows. The caller then submits it. A separate hourly sweep expires a <code>pending_payment</code> hold after 24 hours and releases the beds.</p>
+
+  <div class="legend">
+    <span><i class="dot blue"></i>entry and write</span>
+    <span><i class="dot amber"></i>guard and decision</span>
+    <span><i class="dot green"></i>success</span>
+    <span><i class="dot red"></i>refusal, no writes</span>
+  </div>
+
+  <section class="panel">
+    <div class="panel-title">Input from the form</div>
+    <div class="preview-flow">
+      <span class="preview-step">lodge</span><span class="preview-arrow">→</span>
+      <span class="preview-step">booking kind</span><span class="preview-arrow">→</span>
+      <span class="preview-step">bed mix</span><span class="preview-arrow">→</span>
+      <span class="preview-step">dates and party</span><span class="preview-arrow">→</span>
+      <span class="preview-step">contact</span><span class="preview-arrow">→</span>
+      <span class="preview-step"><code>BookingCreator</code></span>
+    </div>
+    <p class="note">The form supplies the lodge, booking kind, bed mix, dates, party and contact details. The creator does not check availability or price. The form uses the read-only previews in <code>BedAvailability</code> and <code>Pricing::Calculator</code>. The final availability and price checks run at submit under the lodge lock.</p>
+  </section>
+
+  <section class="panel">
+    <div class="panel-title">Creation through <code>BookingCreator#call</code></div>
+
+    <div class="node primary">
+      <div class="node-head">1 · Entry</div>
+      <div class="node-body">The creator takes a lodge, <code>booking_kind</code>, dates, party size and contact details. A bed booking also supplies the requested mix of kinds and counts. The optional inputs are the accommodation type, member flag, credits and notes.</div>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node warn">
+      <div class="node-head">2 · Normalise the request</div>
+      <div class="chips">
+        <span class="chip">keys become strings</span>
+        <span class="chip">counts become integers</span>
+        <span class="chip">the creator sums duplicate kinds</span>
+      </div>
+      <div class="reject">Refusals: InvalidBedRequest · EmptyBedRequest · LodgeBookingTakesNoRequest</div>
+      <p class="note">A kind that appears more than once is the same request repeated, so the creator sums the lines. It refuses zero, negative, non-integer and unknown kinds, so the booking matches the form.</p>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node">
+      <div class="node-head">3 · Derive the product fields</div>
+      <div class="write-grid">
+        <div><code>price_basis</code><br><span style="color:var(--muted-foreground)">a bed booking becomes <code>bed</code>, a lodge booking becomes <code>lodge</code></span></div>
+        <div><code>requires_admin_approval</code><br><span style="color:var(--muted-foreground)">true only for a whole-lodge booking</span></div>
+        <div><code>bed_count</code><br><span style="color:var(--muted-foreground)">the sum of the rows, or the active bed count</span></div>
+        <div><code>confirmation_token_hash</code><br><span style="color:var(--muted-foreground)">the result carries the raw token</span></div>
+      </div>
+      <p class="note">The creator writes <code>price_basis</code> and does not derive it at read time. See §11.19. It returns the raw token once and does not store or audit the token.</p>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node warn">
+      <div class="node-head">4 · Gates before saving</div>
+      <div class="chips">
+        <span class="chip amber">the booking is valid</span>
+        <span class="chip amber">the policy allows this kind</span>
+        <span class="chip amber">the lodge is active</span>
+        <span class="chip amber">the lodge offers the type</span>
+      </div>
+      <div class="reject">Refusals: LodgeNotBookable · AccommodationTypeNotOffered · ActiveRecord::RecordInvalid</div>
+      <p class="note">The creator calls <code>TargetResolver#permitted_policy!</code> unchanged, so it fails with the same error submit would raise. A refusal writes no row.</p>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node">
+      <div class="node-head">5 · Two request shapes</div>
+      <div class="split">
+        <div class="branch">
+          <div class="branch-title">booking_kind = bed</div>
+          <div class="branch-node">The creator writes one <code>BookingBedRequest</code> per kind and records the merged count.</div>
+          <div class="branch-note"><code>bed_count</code> is the sum of the rows. The rows record the request. Allocation decides which beds. See §3.9a.</div>
+        </div>
+        <div class="branch">
+          <div class="branch-title">booking_kind = lodge</div>
+          <div class="branch-node"><strong>A whole-lodge booking has no request rows.</strong> It covers every active bed.</div>
+          <div class="branch-note"><code>bed_count</code> is the active bed count at creation and does not change later. A lodge with zero active beds raises <code>NoActiveBeds</code>.</div>
+        </div>
+      </div>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node primary">
+      <div class="node-head">6 · Write the draft in one transaction</div>
+      <div class="write-grid">
+        <div><code>bookings</code><br><span style="color:var(--muted-foreground)">status <code>draft</code></span></div>
+        <div><code>booking_bed_requests</code><br><span style="color:var(--muted-foreground)">bed bookings only</span></div>
+        <div><code>pending_expires_at</code><br><span style="color:var(--muted-foreground)">nil at creation, then set at submit or approve</span></div>
+        <div><code>booking_events</code><br><span style="color:var(--muted-foreground)">none, because the trail starts at <code>requested</code></span></div>
+      </div>
+      <div class="chips" style="margin-top:9px">
+        <span class="chip green">discardable draft</span>
+        <span class="chip">no pricing</span>
+        <span class="chip">no bed hold</span>
+        <span class="chip">no email</span>
+      </div>
+      <p class="note">Saving the booking also writes the new request rows. The draft has no events and no child records, so <code>DraftDiscarder</code> can hard-delete it.</p>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node success">
+      <div class="node-head">7 · Result</div>
+      <div class="node-body"><code>Result(booking:, raw_token:)</code> contains a persisted draft. Its request, kind and total match the form. The caller can submit or discard it.</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-title">Submit through the unchanged <code>BookingSubmitter</code></div>
+    <div class="node">
+      <div class="node-head">The caller runs both services</div>
+      <div class="preview-flow">
+        <span class="preview-step"><code>BookingCreator</code></span><span class="preview-arrow">→</span>
+        <span class="preview-step">lodge lock</span><span class="preview-arrow">→</span>
+        <span class="preview-step">allocate</span><span class="preview-arrow">→</span>
+        <span class="preview-step">price</span><span class="preview-arrow">→</span>
+        <span class="preview-step">transition</span>
+      </div>
+      <p class="note">The creator leaves the booking in <code>draft</code>. Submit takes the lodge lock and runs the exact-mix allocation and pricing. A refusal rolls back to <code>draft</code> with no assignments.</p>
+    </div>
+    <div class="arrow">↓</div>
+    <div class="split">
+      <div class="branch">
+        <div class="branch-title">bed booking</div>
+        <div class="branch-node"><code>pending_payment</code></div>
+        <div class="branch-note"><code>pending_expires_at</code> is 24 hours after submit. The audit trail starts with <code>requested</code>.</div>
+      </div>
+      <div class="branch">
+        <div class="branch-title">whole-lodge booking</div>
+        <div class="branch-node"><code>pending_admin_approval</code></div>
+        <div class="branch-note"><code>pending_expires_at</code> stays nil. The <code>approve</code> transition starts the same 24-hour window when it moves the booking to <code>pending_payment</code>.</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-title">Hold expiry through <code>AbandonStaleHolds</code> and the hourly job</div>
+
+    <div class="node primary">
+      <div class="node-head">1 · Every hour</div>
+      <div class="node-body"><code>AbandonPendingPaymentJob#perform</code> calls <code>AbandonStaleHolds.new.call</code>. The job is thin and the service does the work. <code>config/recurring.yml</code> schedules it.</div>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node warn">
+      <div class="node-head">2 · Select an expired payment hold</div>
+      <div class="chips">
+        <span class="chip amber"><code>status = pending_payment</code></span>
+        <span class="chip amber"><code>pending_expires_at &lt;= now</code></span>
+        <span class="chip red">not <code>pending_admin_approval</code></span>
+        <span class="chip red">an expiry is set</span>
+      </div>
+      <p class="note">A whole-lodge hold has no expiry, and a booking that never entered the window has no expiry set. The SQL query checks both conditions and the Ruby re-check repeats them.</p>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node warn">
+      <div class="node-head">3 · Lock the row and re-check</div>
+      <div class="node-body"><code>booking.with_lock</code> reloads the row. The sweep skips the booking if it is no longer <code>pending_payment</code> or if <code>pending_expires_at</code> is now in the future.</div>
+      <p class="note">The re-check makes a second sweep do nothing. Two workers can run at once and abandon a booking only once.</p>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node primary">
+      <div class="node-head">4 · Release through <code>BookingReleaser#abandon!</code></div>
+      <div class="write-grid">
+        <div><code>abandoned</code><br><span style="color:var(--muted-foreground)"><code>status_changed</code> by <code>system</code>, with the identifier <code>abandon_pending_payment</code></span></div>
+        <div><code>beds_released</code><br><span style="color:var(--muted-foreground)">the same actor and identifier</span></div>
+        <div><code>bed_assignments</code><br><span style="color:var(--muted-foreground)">deleted, with no separate release step</span></div>
+        <div><code>pending_expires_at</code><br><span style="color:var(--muted-foreground)">not cleared. The status excludes the booking.</span></div>
+      </div>
+      <p class="note">This slice adds no new event type. <code>status_changed</code> records the old and new status. The two events carry actor <code>system</code> and the fixed identifier <code>abandon_pending_payment</code>, not the booker's email.</p>
+    </div>
+    <div class="arrow">↓</div>
+
+    <div class="node success">
+      <div class="node-head">5 · Result</div>
+      <div class="node-body">The result is the ids abandoned by this run. The beds are free for a new booking. A second run returns an empty list.</div>
+    </div>
+    <div class="arrow small">↓</div>
+    <p class="note"><strong>Known race.</strong> A <code>confirm</code> that read the booking as <code>pending_payment</code> before the sweep commits can still write after the sweep. The payment slice must lock the row and reload before <code>confirm!</code>, as <code>BookingCanceller</code> does.</p>
+  </section>
+
+  <section class="panel">
+    <div class="panel-title">Refusals that write nothing</div>
+    <div class="reject-grid">
+      <div class="reject-item"><code>InvalidBedRequest</code><br>The kind is unknown, the count is not an integer, or the count is zero or negative.</div>
+      <div class="reject-item"><code>EmptyBedRequest</code><br>A bed-kind booking names no beds.</div>
+      <div class="reject-item"><code>LodgeBookingTakesNoRequest</code><br>The request includes a bed mix for a lodge booking.</div>
+      <div class="reject-item"><code>NoActiveBeds</code><br>A whole-lodge booking at a lodge with no active beds.</div>
+      <div class="reject-item"><code>AccommodationTypeNotOffered</code><br>The accommodation type is not linked to the lodge.</div>
+      <div class="reject-item"><code>LodgeNotBookable</code><br>The lodge is inactive, it has no policy, or the policy does not offer the kind.</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-title">Rules this slice enforces</div>
+    <div class="write-grid">
+      <div>The creator sets <code>bed_count</code> to the sum of the request rows.<br><span style="color:var(--muted-foreground)">This holds for bed bookings.</span></div>
+      <div>A lodge booking has no request rows.<br><span style="color:var(--muted-foreground)"><code>bed_count</code> is the active bed count at creation.</span></div>
+      <div>A draft has no events.<br><span style="color:var(--muted-foreground)">It stays discardable.</span></div>
+      <div>The creator returns the raw token once.<br><span style="color:var(--muted-foreground)">It stores the hash and never audits the token.</span></div>
+      <div>The hold starts at submit or approval.<br><span style="color:var(--muted-foreground)">Creation leaves <code>pending_expires_at</code> nil.</span></div>
+      <div>A request awaiting approval has no expiry.<br><span style="color:var(--muted-foreground)">The sweep selects payment holds only.</span></div>
+    </div>
+  </section>
+</div>
+</body>
+</html>
