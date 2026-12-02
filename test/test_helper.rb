@@ -296,6 +296,27 @@ module ActiveSupport
       )
     end
 
+    # A kwargs hash for `BookingCreator.new(**...)` (decision D4 in
+    # architecture/08-booking-creation-plan.md). The default is a small bed
+    # booking with valid dates and contact details; tests override the piece
+    # they are exercising.
+    def build_creator_intake(lodge:, **overrides)
+      start_date = overrides.fetch(:start_date, Time.zone.today + 30)
+      end_date = overrides.fetch(:end_date, start_date + 2)
+
+      {
+        lodge: lodge,
+        booking_kind: "bed",
+        requests: { "bunk" => 1, "double" => 1 },
+        start_date: start_date,
+        end_date: end_date,
+        party_size: 2,
+        contact_name: "Creator Booker",
+        contact_email: "creator@example.com",
+        contact_phone: "021 555 0100"
+      }.merge(overrides)
+    end
+
     # A complete, valid `pricing_snapshot` payload (domain §6.2). Amounts are
     # strings — that is required, not incidental.
     def pricing_snapshot_payload(**overrides)

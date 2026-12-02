@@ -157,6 +157,28 @@ class BookingTest < ActiveSupport::TestCase
     assert booking.cancelled?
   end
 
+  test "approval starts the 24-hour hold window" do
+    booking = build_booking(lodge: @lodge)
+    booking.submit_for_approval
+
+    before = Time.current
+    assert booking.approve
+
+    assert_predicate booking, :pending_payment?
+    assert_not_nil booking.reload.pending_expires_at
+    assert_operator booking.pending_expires_at, :>=, before + Booking::PENDING_HOLD_WINDOW
+    assert_operator booking.pending_expires_at, :<=, Time.current + Booking::PENDING_HOLD_WINDOW
+  end
+
+  test "abandon records the old and new status names in the diff" do
+    booking = build_booking(lodge: @lodge, status: :pending_payment)
+
+    assert booking.abandon
+
+    event = booking.booking_events.reload.find_by!(event_type: :status_changed)
+    assert_equal({ "old" => "pending_payment", "new" => "abandoned" }, event.diff_snapshot["status"])
+  end
+
   test "cancel is permitted from every submitted cancellable state" do
     %i[pending_payment pending_admin_approval confirmed].each do |from|
       booking = build_booking(lodge: @lodge)

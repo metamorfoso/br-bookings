@@ -125,6 +125,10 @@ class Booking < ApplicationRecord
     end
 
     event :approve do
+      # Entering `pending_payment` starts the same 24-hour hold window as a
+      # submit (domain §4.4). Setting it in the before hook means the expiry
+      # lands in the same update as the status change.
+      before { self.pending_expires_at = Time.current + PENDING_HOLD_WINDOW }
       after { record_event(:admin_approved) }
       transitions from: :pending_admin_approval, to: :pending_payment
     end
@@ -167,7 +171,17 @@ class Booking < ApplicationRecord
     # `BedAssignment` rows, recording a `beds_released` event; the event
     # recorded here is the state change itself.
     event :abandon do
-      after { record_event(:status_changed) }
+      # The event says which state the booking left and which it entered
+      # (decision D12). AASM's from/to state are set by the transition and
+      # read inside the event's after hook.
+      after do
+        record_event(:status_changed, diff: {
+          "status" => {
+            "old" => aasm.from_state.to_s,
+            "new" => aasm.to_state.to_s
+          }
+        })
+      end
       transitions from: %i[pending_payment pending_admin_approval], to: :abandoned
     end
 
