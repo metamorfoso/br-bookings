@@ -125,8 +125,8 @@ so `beds_occupied` and `bed_capacities` describe the beds actually held.
 
 ## 4. Decisions (agreed 2026-11-30)
 
-These were genuine ambiguities in the source documents. All eight are now
-decided; the resolutions below are binding for the implementation.
+Eight genuine ambiguities in the source documents are resolved below; the
+decisions are binding for the implementation.
 
 | # | Question | Decision |
 |---|---|---|

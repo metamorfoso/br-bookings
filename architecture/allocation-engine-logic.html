@@ -313,7 +313,7 @@
     <div class="node">
       <div class="node-head">4 · Availability — Availability::BedAvailability</div>
       <div class="node-body">“Free” means free on <strong>every night</strong> in <code>start_date...end_date</code>: no <code>BedAssignment</code> row on that bed+night, and no <code>LodgeClosure</code> covering the lodge or that bed.</div>
-      <p class="note">Availability is derived, never stored. The unique index on <code>(bed_id, night_date)</code> is the final correctness guarantee; the lock is what turns a race into a explainable domain refusal.</p>
+      <p class="note">Availability is derived, never stored. The unique index on <code>(bed_id, night_date)</code> is the final correctness guarantee; the lock is what turns a race into an explainable domain refusal.</p>
     </div>
     <div class="arrow">↓</div>
 

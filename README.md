@@ -3,32 +3,30 @@
 Bookings system for a club with several lodges and a pool of beds at
 each lodge.
 
-The design is documented in [`architecture/`](architecture/) — start with
-`architecture/STATUS.md` for a brief status summary, then read
+The design is documented in [`architecture/`](architecture/). Start with
+`architecture/STATUS.md` for a status summary, then read
 `architecture/01-domain-model.md` (the domain), `architecture/03-stack.md`
-(the technical stack), and `architecture/02-operations.md` (logging, access,
-backups, deployment) before changing anything structural.
+(the stack), and `architecture/02-operations.md` (logging, access, backups,
+deployment) before changing anything structural.
 
 ## Current state
 
 The **domain model layer** is built: schema, models, validations,
 associations, enums, the booking state machine, the append-only audit
-trail, the snapshot value objects, seeds, and model tests. See
-`architecture/04-implementation-plan.md` for the plan it follows.
+trail, the snapshot value objects, seeds, and model tests (per
+`architecture/04-implementation-plan.md`).
 
 **The service layer is built for allocation, pricing, and cancellation.**
-Target resolution, bed allocation, pricing, draft discard, and
-cancellation are implemented. `BookingSubmitter` allocates the requested
-beds, prices the booking, and holds the beds in one lodge-locked
-transaction.
-`BookingCanceller` resolves the cancellation policy, computes and freezes
-the refund, releases the beds, and records the audit trail; a draft is
-discarded rather than cancelled. There is still no public booking flow,
-admin UI, or transactional email.
+`BookingSubmitter` allocates the requested beds, prices the booking, and
+holds the beds in one lodge-locked transaction. `BookingCanceller`
+resolves the cancellation policy, computes and freezes the refund,
+releases the beds, and records the audit trail; a draft is discarded
+rather than cancelled. There is no public booking flow, admin UI, or
+transactional email yet.
 
 A booking records **what was requested**: `booking_kind` (the kind of
 booking), `lodge_id` (where), and a mix of `BookingBedRequest` rows
-saying which bed kinds and how many of each — rather than a polymorphic
+saying which bed kinds and how many of each, rather than a polymorphic
 `target_kind`/`target_id` pair or a bare bed count. See
 `architecture/01-domain-model.md` §11.19 and §11.21.
 

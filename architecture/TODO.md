@@ -191,8 +191,8 @@ and bed allocation only.
       libpq's GSSAPI path (macOS Kerberos, during `connect_start`) under
       some full-suite runs. Root cause found: libpq attempts GSSAPI
       negotiation for the TCP host `localhost` and the macOS Kerberos
-      implementation crashes. `pg` 1.7.0 is the latest release, so there
-      is no gem upgrade that fixes it.
+      implementation crashes; `pg` 1.7.0 is the latest release, so no gem
+      upgrade fixes it.
       **Fix applied: `gssencmode: disable` in the `default:` block of
       `config/database.yml`** (all environments — production connects over
       a Unix socket and uses role auth, so the setting is inert there).

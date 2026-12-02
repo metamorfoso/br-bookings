@@ -550,8 +550,7 @@ Dockerfile.
   - Deploy code that writes to both
   - Contract: remove the old column in a later deploy
 - Never rename or drop a column in the same deploy that stops using it.
-- Take a backup before migrating (belt and braces — migrations should
-  be safe, but).
+- Take a backup before migrating (belt and braces).
 
 ### 8.4 Rollback
 

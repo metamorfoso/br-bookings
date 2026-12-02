@@ -144,8 +144,8 @@ Build the **cancellation engine** and the **draft discard path**:
 
 ## 4. Decisions
 
-These are binding for the implementation. They resolve the ambiguity left
-by the draft-cancellation review and the cancellation lifecycle.
+These are binding and resolve the ambiguity left by the
+draft-cancellation review and the cancellation lifecycle.
 
 | # | Question | Decision |
 |---|---|---|

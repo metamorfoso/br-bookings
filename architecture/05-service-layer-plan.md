@@ -196,12 +196,9 @@ The deciding evidence:
 - Production connects over a **Unix socket** (`/var/run/postgresql`,
   `architecture/02-operations.md` §4.1), which never performs a GSSAPI
   principal lookup, so the setting is inert there.
-- `ssl = off` is documented as acceptable precisely because the connection
-  is local (§4.4). Moving the database remote would use TLS by policy, not
-  GSSAPI.
 - Authentication is trust/peer/password against the four Postgres roles; no
-  Kerberos realm exists anywhere in the deployment. There is no scenario in
-  which GSSAPI encryption would be the desired transport.
+  Kerberos realm exists anywhere in the deployment, so GSSAPI encryption is
+  never the desired transport.
 - `gssencmode` survives a `DATABASE_URL` override: `UrlConfig` merges the
   URL hash *over* the YAML hash, so a key absent from the URL is preserved.
 
@@ -225,14 +222,12 @@ variable.
 
 ### Other things ruled out
 
-- *A second connection from the advisory lock.* Rails 8's
-  `with_connection` reuses the thread's already-checked-out connection.
-  Verified directly: inside a transaction, the connection object id is the
-  same with and without the lock; pool usage stays at 1.
+- *A second connection from the advisory lock.* Rails 8's `with_connection`
+  reuses the thread's checked-out connection; pool usage stays at 1.
 - *A leaked advisory lock session.* `pg_stat_activity` shows no stuck
   sessions after a hang.
 - *Pool exhaustion.* `max_connections` is 100 server-side, the app pool is
-  5, observed usage is 1 connection.
+  5, observed usage is 1.
 - *The advisory lock adding round-trips.* The submit path issues the
   expected queries and nothing extra.
 - *The test file set.* `bin/rails test` with no arguments globs the same
@@ -241,12 +236,11 @@ variable.
 ### Note on an earlier mis-diagnosis
 
 An earlier version of this document recorded the crash as "possibly caused
-by the advisory lock", based on the observation that stashing the slice
-made the suite pass three times. That inference was wrong — the
-intermittency meant three passes proved nothing. The bisect above
-(`4fc14b7` vs `dd490f4`, six runs each) is the reliable comparison, and it
-shows the slice *exposes* an environment-level libpq bug rather than
-causing it.
+by the advisory lock", because stashing the slice made the suite pass
+three times. That inference was wrong — the intermittency meant three
+passes proved nothing. The bisect above (`4fc14b7` vs `dd490f4`, six runs
+each) is the reliable comparison: the slice *exposes* an environment-level
+libpq bug rather than causing it.
 
 
 ## Verification status

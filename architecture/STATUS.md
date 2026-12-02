@@ -8,9 +8,9 @@
 
 The **domain model layer is complete**: the roomless v1 schema, models, validations, associations, enums, AASM booking state machine, append-only audit trail, versioned snapshot readers, reference seeds, and model tests are implemented.
 
-The **service layer is built for allocation, pricing, and cancellation**: target resolution, bed allocation, pricing, draft discard, and cancellation are implemented. A cancellation resolves the policy rule, computes the refund, writes the frozen snapshot and a stub refund `Payment`, releases the beds, and records the audit trail in one transaction. Drafts are discarded rather than cancelled, and the audit trail starts at `requested`. The **booking-creation path** (writing a `Booking` and its `BookingBedRequest` rows), the public booking flow, admin UI, and transactional email are still to come.
+The **service layer is built for allocation, pricing, and cancellation**. A cancellation resolves the policy rule, computes the refund, writes the frozen snapshot and a stub refund `Payment`, releases the beds, and records the audit trail in one transaction. Drafts are discarded rather than cancelled, and the audit trail starts at `requested`. The **booking-creation path** (writing a `Booking` and its `BookingBedRequest` rows), the public booking flow, admin UI, and transactional email are still to come.
 
-A booking records **what was requested**: `booking_kind` (the kind of booking), `lodge_id` (where), and a mix of `BookingBedRequest` rows — which bed kinds and how many of each. `lodge_id` is an input rather than a derived field, and the allocator fulfils the requested mix exactly rather than choosing kinds by capacity (domain §11.19, §11.21). **The code now matches the domain model.**
+A booking records **what was requested**: `booking_kind` (the kind of booking), `lodge_id` (where), and a mix of `BookingBedRequest` rows — which bed kinds and how many of each. `lodge_id` is an input, not a derived field, and the allocator fulfils the requested mix exactly rather than choosing kinds by capacity (domain §11.19, §11.21). **The code now matches the domain model.**
 
 Current verification: **384 tests / 1021 assertions**, RuboCop clean, Zeitwerk clean, Brakeman 0 warnings (`bundle exec`; the `bin/brakeman` wrapper's `--ensure-latest` check is separately red because 8.1.0 is behind 8.1.1), the schema builds successfully from a fresh database, and the full parallel suite is **stable** (three consecutive green runs — the libpq GSSAPI crash is fixed). `bin/bundler-audit` still reports 9 pre-existing advisories (puma 8.0.2, net-ssh 7.3.8; the Critical/High Rails advisories were cleared by the 8.1.4.1 upgrade) — see `05-service-layer-plan.md`.
 
@@ -140,9 +140,8 @@ Current verification: **384 tests / 1021 assertions**, RuboCop clean, Zeitwerk c
   is built (domain §4.4).
 - **`bin/bundler-audit` still has 9 pre-existing advisories** — 7 in `puma`
   (8.0.2 → 8.0.3) and 2 in `net-ssh` (7.3.8 → 7.3.10, via the deploy
-  toolchain). The Critical/High Rails advisories were cleared by upgrading
-  Rails to 8.1.4.1. Patch bumps remain — see `05-service-layer-plan.md`.
-  Unrelated to the service layer.
+  toolchain). Patch bumps remain; unrelated to the service layer. See
+  `05-service-layer-plan.md`.
 - ActiveAdmin and `scenic` are selected but not installed; they belong to later
   implementation slices. `with_advisory_lock` is now installed.
 
