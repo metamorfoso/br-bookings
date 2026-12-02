@@ -90,8 +90,8 @@ Prerequisites: rbenv with Ruby 3.4.9, Homebrew PostgreSQL 17, and libvips
 
 ```bash
 # 1. Ruby
-rbenv install 3.4.12
-rbenv global 3.4.12
+rbenv install 3.4.13
+rbenv global 3.4.13
 gem install rails -v 8.1.4
 
 # 2. Bundle

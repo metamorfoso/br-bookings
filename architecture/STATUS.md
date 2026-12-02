@@ -12,7 +12,7 @@ The **service layer is built for allocation, pricing, cancellation, and booking 
 
 A booking records **what was requested**: `booking_kind` (the kind of booking), `lodge_id` (where), and a mix of `BookingBedRequest` rows — which bed kinds and how many of each. `lodge_id` is an input, not a derived field, and the allocator fulfils the requested mix exactly rather than choosing kinds by capacity (domain §11.19, §11.21). **The code now matches the domain model.**
 
-Current verification: **420 tests / 1175 assertions**, RuboCop clean, Zeitwerk clean, Brakeman 0 warnings (`bundle exec`; the `bin/brakeman` wrapper's `--ensure-latest` check is separately red because 8.1.0 is behind 8.1.1), the schema builds successfully from a fresh database, and the full parallel suite is **stable** (three consecutive green runs — the libpq GSSAPI crash is fixed). `bin/bundler-audit` still reports 9 pre-existing advisories (puma 8.0.2, net-ssh 7.3.8; the Critical/High Rails advisories were cleared by the 8.1.4.1 upgrade) — see `05-service-layer-plan.md`.
+Current verification: **420 tests / 1175 assertions**, RuboCop clean, Zeitwerk clean, Brakeman 0 warnings (`bundle exec`; the `bin/brakeman` wrapper's `--ensure-latest` check is separately red because 8.1.0 is behind 8.1.1), the schema builds successfully from a fresh database, and the full parallel suite is **stable** (three consecutive green runs — the libpq GSSAPI crash is fixed). `bin/bundler-audit` reports **no vulnerabilities** (puma 8.1.4, net-ssh 7.3.10, brakeman 8.1.1) and Ruby is 3.4.13 (CVE-2026-132825), so the full `bin/ci` gate is green.
 
 ## Completed
 
@@ -147,10 +147,10 @@ Current verification: **420 tests / 1175 assertions**, RuboCop clean, Zeitwerk c
   transitioning, so a lodge with a policy but no usable `PricingTable` (or
   no `non_member` tier) is refused with a pricing error rather than
   submitting unpriced.
-- **`bin/bundler-audit` still has 9 pre-existing advisories** — 7 in `puma`
-  (8.0.2 → 8.0.3) and 2 in `net-ssh` (7.3.8 → 7.3.10, via the deploy
-  toolchain). Patch bumps remain; unrelated to the service layer. See
-  `05-service-layer-plan.md`.
+- **`bin/ci` is green.** The 9 bundler-audit advisories are cleared (puma
+  8.0.2 → 8.1.4, net-ssh 7.3.8 → 7.3.10) and Ruby moved 3.4.12 → 3.4.13 for
+  CVE-2026-132825, which Brakeman 8.1.1 flags as a high-confidence RCE in the
+  runtime.
 - ActiveAdmin and `scenic` are selected but not installed; they belong to later
   implementation slices. `with_advisory_lock` is now installed.
 

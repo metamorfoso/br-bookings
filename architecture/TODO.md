@@ -378,12 +378,17 @@ Built per `08-booking-creation-plan.md`.
       cleared **41** of them, including all the Critical/High Rails ones.
       Done — suite, RuboCop, Zeitwerk, Brakeman all green
       - Note: pre-existing, not introduced by any slice
-- [ ] **Clear the remaining 9 bundler-audit advisories** — 7 in `puma`
-      (8.0.2 → 8.0.3) and 2 in `net-ssh` (7.3.8 → 7.3.10; pulled in by
-      kamal/net-scp/net-sftp/sshkit). CI (`config/ci.rb`) stays red until
-      these are bumped
+- [x] **Clear the remaining 9 bundler-audit advisories** — 7 in `puma`
+      (8.0.2 → 8.1.4) and 2 in `net-ssh` (7.3.8 → 7.3.10; pulled in by
+      kamal/net-scp/net-sftp/sshkit). `bin/bundler-audit` now reports no
+      vulnerabilities
       - Note: pre-existing, not introduced by any slice
-      - Fix: `bundle update puma net-ssh` — patch bumps
+      - Fix: `bundle update puma net-ssh`
+- [x] **Fix the Brakeman runtime check** — `bin/ci` was also red because the
+      `bin/brakeman` wrapper demanded 8.1.1, which then flagged
+      CVE-2026-132825 (Ruby 3.4.12 RCE). Bumped brakeman 8.1.0 → 8.1.1 and
+      Ruby 3.4.12 → 3.4.13. Full `bin/ci` now green
+      - Note: `.ruby-version`, `Dockerfile`, and README setup updated to match
 - [ ] **Privacy policy** — club as controller, processors (host, email
       provider, payment provider), categories of personal information,
       rights of access and correction, retention periods
