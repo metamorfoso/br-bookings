@@ -1,6 +1,6 @@
 # Project Status
 
-**Last updated:** 2026-12-01
+**Last updated:** 2026-12-02
 
 **Scope:** High-level implementation status and next work. See `01-domain-model.md` for the domain, `03-stack.md` for the stack, and `TODO.md` for detailed decisions and open items.
 
@@ -8,11 +8,11 @@
 
 The **domain model layer is complete**: the roomless v1 schema, models, validations, associations, enums, AASM booking state machine, append-only audit trail, versioned snapshot readers, reference seeds, and model tests are implemented.
 
-The **service layer is built for allocation, pricing, and cancellation**. A cancellation resolves the policy rule, computes the refund, writes the frozen snapshot and a stub refund `Payment`, releases the beds, and records the audit trail in one transaction. Drafts are discarded rather than cancelled, and the audit trail starts at `requested`. The **booking-creation path** (writing a `Booking` and its `BookingBedRequest` rows), the public booking flow, admin UI, and transactional email are still to come.
+The **service layer is built for allocation, pricing, cancellation, and booking creation**. A cancellation resolves the policy rule, computes the refund, writes the frozen snapshot and a stub refund `Payment`, releases the beds, and records the audit trail in one transaction. Drafts are discarded rather than cancelled, and the audit trail starts at `requested`. `BookingCreator` turns a validated intake into a draft `Booking` and its `BookingBedRequest` rows, and an hourly sweep abandons `pending_payment` holds once their 24-hour window lapses. The public booking flow, admin UI, and transactional email are still to come.
 
 A booking records **what was requested**: `booking_kind` (the kind of booking), `lodge_id` (where), and a mix of `BookingBedRequest` rows — which bed kinds and how many of each. `lodge_id` is an input, not a derived field, and the allocator fulfils the requested mix exactly rather than choosing kinds by capacity (domain §11.19, §11.21). **The code now matches the domain model.**
 
-Current verification: **384 tests / 1021 assertions**, RuboCop clean, Zeitwerk clean, Brakeman 0 warnings (`bundle exec`; the `bin/brakeman` wrapper's `--ensure-latest` check is separately red because 8.1.0 is behind 8.1.1), the schema builds successfully from a fresh database, and the full parallel suite is **stable** (three consecutive green runs — the libpq GSSAPI crash is fixed). `bin/bundler-audit` still reports 9 pre-existing advisories (puma 8.0.2, net-ssh 7.3.8; the Critical/High Rails advisories were cleared by the 8.1.4.1 upgrade) — see `05-service-layer-plan.md`.
+Current verification: **420 tests / 1175 assertions**, RuboCop clean, Zeitwerk clean, Brakeman 0 warnings (`bundle exec`; the `bin/brakeman` wrapper's `--ensure-latest` check is separately red because 8.1.0 is behind 8.1.1), the schema builds successfully from a fresh database, and the full parallel suite is **stable** (three consecutive green runs — the libpq GSSAPI crash is fixed). `bin/bundler-audit` still reports 9 pre-existing advisories (puma 8.0.2, net-ssh 7.3.8; the Critical/High Rails advisories were cleared by the 8.1.4.1 upgrade) — see `05-service-layer-plan.md`.
 
 ## Completed
 
@@ -77,17 +77,24 @@ Current verification: **384 tests / 1021 assertions**, RuboCop clean, Zeitwerk c
 - **Actor attribution** — `Booking#with_audit_actor` makes admin
   cancellations record the admin id on `cancelled`, `beds_released`, and
   `refund_processed` events
+- **Booking creation** — `BookingCreator` builds a draft `Booking` and its
+  `BookingBedRequest` rows in one save, with an explicit `price_basis`, the
+  `bed_count` invariant enforced at the write, a confirmation token minted
+  once, and the policy gate applied before the row exists. Bed requests are
+  normalised and duplicates summed; whole-lodge bookings take the active bed
+  count and no request rows (domain §3.9, §3.9a, §4.2, §4.5, §11.19, §11.21)
+- **Hold expiry** — `AbandonStaleHolds` (hourly via
+  `AbandonPendingPaymentJob`) abandons a `pending_payment` booking past its
+  window, releases its beds, and attributes the events to
+  `system`/`abandon_pending_payment`. `Booking#approve` now starts the same
+  24-hour window, so approved whole-lodge requests also lapse (domain §4.4)
 
 ## Next work
 
-1. **Booking creation path** — `BookingCreator` (draft + request rows), the
-   24-hour hold expiry, and the hold window on admin approval. Planned in
-   `08-booking-creation-plan.md`; diagram in
-   `booking-creation-flow.html`.
-2. **Public booking flow** — availability, booking, confirmation, access-link, and cancellation pages.
-3. **Admin UI** — ActiveAdmin registrations for lodges, beds, policies, pricing, closures, bookings, and the approval queue.
-4. **Transactional email** — implement the transactional email surface defined in the domain model.
-5. **Launch readiness** — privacy policy, retention periods, provider decisions, and operational procedures.
+1. **Public booking flow** — availability, booking, confirmation, access-link, and cancellation pages.
+2. **Admin UI** — ActiveAdmin registrations for lodges, beds, policies, pricing, closures, bookings, and the approval queue.
+3. **Transactional email** — implement the transactional email surface defined in the domain model.
+4. **Launch readiness** — privacy policy, retention periods, provider decisions, and operational procedures.
 
 ## Not started
 
@@ -116,13 +123,19 @@ Current verification: **384 tests / 1021 assertions**, RuboCop clean, Zeitwerk c
 - **A draft discard is log-only.** The row is deleted and the only trace is
   one application-log line; there is no durable answer to "what happened to
   this draft?" beyond the log retention window.
-- **Nothing yet writes `BookingBedRequest` rows** — the booking-creation path
-  does not exist yet. The service layer reads the request; something upstream
-  must create the booking and its request rows, and enforce that `bed_count`
-  equals the sum of those rows (domain §3.9a).
-- **The 24-hour hold window is set but nothing lapses it.** `AbandonPendingPaymentJob`
-  (domain §4.4) does not exist, so a `pending_payment` booking holds its beds
-  indefinitely.
+- **A submit still leaves retry and discard to the caller.** `BookingCreator`
+  writes a draft and the caller submits it; a refused submit leaves the draft
+  behind, so the public flow needs a retry or discard path (follow-up 6 in
+  `08-booking-creation-plan.md`).
+- **The hold sweep does not serialise with payment confirmation.** A payment
+  path that loaded the booking as `pending_payment` before the sweep commits
+  can still issue its `confirm!` after the beds are released, because AASM
+  checks state in memory. The payment slice must lock and reload the booking
+  row first (decision D11 in `08-booking-creation-plan.md`).
+- **`requires_admin_approval` is recorded but not authoritative.**
+  `BookingCreator` derives it from `booking_kind`, while `BookingSubmitter`
+  still routes on `booking_kind`. The submitter must switch to the flag when
+  an admin override lands (decision D6 in `08-booking-creation-plan.md`).
 - **Flat-rate overrides are not priced.** `BookingPricer` refuses a booking
   with `flat_rate_override` set (`FlatRateUnsupported`); the admin slice
   must decide what `nights[]` and discounts mean before it is supported
@@ -134,10 +147,6 @@ Current verification: **384 tests / 1021 assertions**, RuboCop clean, Zeitwerk c
   transitioning, so a lodge with a policy but no usable `PricingTable` (or
   no `non_member` tier) is refused with a pricing error rather than
   submitting unpriced.
-- **Admin approval does not start the hold window.** `Booking#approve` moves a
-  whole-lodge request from `pending_admin_approval` to `pending_payment` but
-  leaves `pending_expires_at` nil; the admin flow must set it when that slice
-  is built (domain §4.4).
 - **`bin/bundler-audit` still has 9 pre-existing advisories** — 7 in `puma`
   (8.0.2 → 8.0.3) and 2 in `net-ssh` (7.3.8 → 7.3.10, via the deploy
   toolchain). Patch bumps remain; unrelated to the service layer. See

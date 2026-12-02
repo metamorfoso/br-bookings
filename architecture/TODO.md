@@ -2,7 +2,7 @@
 
 Tracks decisions made and work remaining across the architecture docs.
 
-**Last updated:** after the booking-creation plan
+**Last updated:** after implementing the booking-creation slice
 
 ---
 
@@ -11,7 +11,7 @@ Tracks decisions made and work remaining across the architecture docs.
 | Area | State |
 |---|---|
 | Domain model | **Implemented** — roomless bed-centric model; 19 entities in the roomless schema, 8 open items (§11.17) |
-| Service layer | **Implemented** — target resolution, bed allocation, pricing, draft discard, and cancellation are built; admin/public UI and email are not |
+| Service layer | **Implemented** — target resolution, bed allocation, pricing, draft discard, cancellation, booking creation, and hold expiry are built; admin/public UI and email are not |
 | Operations / logging / access | **Draft** — 4 open items (§9) |
 | Stack decision | **Decided** — Rails 8.1 + Ruby 3.4 + Postgres + Kamal (`03-stack.md`) |
 | Privacy policy | **Not started** — required before launch |
@@ -25,7 +25,7 @@ Tracks decisions made and work remaining across the architecture docs.
 - `05-service-layer-plan.md` — the allocation slice: what was built, what was decided, and the open test-suite problem
 - `06-pricing-services-plan.md` — the pricing slice: the three-layer engine, snapshots, line items, and decisions D1–D8
 - `07-cancellation-services-plan.md` — the cancellation slice: draft discard, policy resolution, refunds, snapshots, and decisions D1–D13
-- `08-booking-creation-plan.md` — the next slice: draft creation, the request rows, the `bed_count` invariant, and the 24-hour hold expiry on submit and approval (planned, not built)
+- `08-booking-creation-plan.md` — the booking-creation slice: draft creation, the request rows, the `bed_count` invariant, and the 24-hour hold expiry on submit and approval (built)
 
 ---
 
@@ -273,6 +273,35 @@ Built per `07-cancellation-services-plan.md`.
       snapshot builder, canceller, draft discard, cancellation and
       discard/submit races); full suite 384 runs / 1021 assertions, green
 
+### Booking creation and hold expiry
+
+Built per `08-booking-creation-plan.md`.
+
+- [x] **Draft creation** — `BookingCreator` normalises the requested mix,
+      derives `price_basis`, `bed_count`, and `requires_admin_approval`,
+      mints the confirmation token, and saves the booking with its
+      `BookingBedRequest` rows in one write. `#build` returns the unsaved
+      form record (domain §3.9, §3.9a, §11.19, §11.21)
+- [x] **Intake rules** — duplicate kinds sum, string counts parse, and zero,
+      negative, fractional, or unknown requests raise `InvalidBedRequest`.
+      Empty mixes raise `EmptyBedRequest`; whole-lodge bookings take no
+      requests and use the active bed count (decisions D4–D5)
+- [x] **Guards** — the policy gate runs before the row exists, and an
+      accommodation type the lodge does not offer is refused (D9–D10)
+- [x] **No draft audit** — creation writes no `BookingEvent`; the trail
+      still starts at `requested`, so `DraftDiscarder` accepts the draft (D8)
+- [x] **Hold window on approval** — `Booking#approve` sets
+      `pending_expires_at` 24 hours out in the same update (D13)
+- [x] **Hold expiry sweep** — `AbandonStaleHolds` locks each expired
+      `pending_payment` booking, re-checks under the lock, releases the
+      beds, and records `status_changed` + `beds_released` as
+      `system`/`abandon_pending_payment` (D11–D12)
+- [x] **Recurring schedule** — hourly `AbandonPendingPaymentJob` in
+      `config/recurring.yml` (production only)
+- [x] **Tests** — creation, normalisation, guards, submit/approve and draft
+      discard integration, model hooks, sweep idempotency, and the job;
+      full suite 420 runs / 1175 assertions, green
+
 ### Stack
 
 - [x] **Rails 8.1 (LTS line) + Ruby 3.4 + PostgreSQL** — decided; see
@@ -457,11 +486,15 @@ relevant.
    §3.15, §4.7).~~
    — **done**: see the Cancellation services section above and
    `07-cancellation-services-plan.md`.
-9. **Admin UI design** — ActiveAdmin registrations; the workflows the
-   model implies (`Policy`, `Bed`, availability calendar, pricing
-   editors, approval queue) — stack doc §4.11
-10. **Email templates** — §8 enumerates ten transactional emails
-11. **Privacy policy** — must exist before launch
+9. ~~**Booking creation and hold expiry** — draft creation, request rows,
+   `bed_count`, and the 24-hour sweep.~~
+   — **done**: see the Booking creation section above and
+   `08-booking-creation-plan.md`.
+10. **Admin UI design** — ActiveAdmin registrations; the workflows the
+    model implies (`Policy`, `Bed`, availability calendar, pricing
+    editors, approval queue) — stack doc §4.11
+11. **Email templates** — §8 enumerates ten transactional emails
+12. **Privacy policy** — must exist before launch
 
 ---
 
