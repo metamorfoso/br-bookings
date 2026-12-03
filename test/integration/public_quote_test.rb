@@ -72,7 +72,6 @@ class PublicQuoteTest < ActionDispatch::IntegrationTest
       start_date: START.iso8601,
       end_date: (START + 2).iso8601,
       booking_kind: "bed",
-      party_size: "2",
       bed_counts: { "bunk" => "1", "double" => "1" },
       contact_name: "Quote Booker",
       contact_email: "quote@example.com",

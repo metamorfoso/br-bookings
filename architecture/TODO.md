@@ -58,10 +58,10 @@ Tracks decisions made and work remaining across the architecture docs.
       return; what would change is recorded in §3.4.
 - [x] **`BedAssignment` promoted from deferred to core** — the occupancy
       record, with a unique constraint on `(bed_id, night_date)` (§3.10)
-- [x] **Bed allocation** — ascending capacity, taken until the party is
-      accommodated (§4.6)
-- [x] **A bed is booked whole**; pricing is per bed, not per person;
-      `party_size` is people and is a capacity constraint (§11.15)
+- [x] **Bed allocation** — each requested kind and count is fulfilled
+      exactly (§4.6)
+- [x] **A bed is booked whole**; pricing is per bed, not per person.
+      There is no party-size field or capacity check (§11.15)
 - [x] `RoomAvailability` replaced by `LodgeClosure` — admin-blocked dates
       only; whole lodge or specific beds; pricing specials belong to
       `PricingOverride` (§3.6)
@@ -154,10 +154,9 @@ and bed allocation only.
       raises `BedRequestUnfulfillable` carrying the kind and both counts;
       the count is never quietly reduced and a bed of another kind is never
       substituted (domain §4.6, §11.21)
-- [x] **Capacity check** — `party_size <= sum(capacity of the allocated
-      beds)`; may be less, never more. The check validates the member's own
-      selection, so a party of two who asked for one bunk is refused even
-      when a double is free (domain §4.6, §11.16)
+- [x] **No capacity check** — the booking is for beds, not people. The
+      member's request is fulfilled exactly or refused for availability,
+      with no separate party count (domain §4.6, §11.15)
 - [x] **Lodge-scoped lock** — `with_advisory_lock!("lodge:<id>",
       transaction: true)`, taken inside the transaction so it runs on the
       same connection as the reads and the writes. The lock serialises; the
@@ -333,7 +332,7 @@ Built per `09-public-booking-flow-plan.md`.
       no Turbo prefetch on the access link, and per-action rate limits
 - [x] **Tests** — quote, submitter guard, availability presenter, form
       object, availability/quote/flow/cancellation integration, and token
-      redaction; full suite 481 runs / 1449 assertions, green
+      redaction; full suite 479 runs / 1449 assertions, green
 
 ### Stack
 

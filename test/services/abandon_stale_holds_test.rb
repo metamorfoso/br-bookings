@@ -45,7 +45,7 @@ class AbandonStaleHoldsTest < ActiveSupport::TestCase
     build_bed(lodge: lodge, kind: "bunk")
 
     result = BookingCreator.new(
-      **build_creator_intake(lodge: lodge, booking_kind: "lodge", requests: nil, party_size: 1)
+      **build_creator_intake(lodge: lodge, booking_kind: "lodge", requests: nil)
     ).call
     booking = BookingSubmitter.new(result.booking).call
     booking.approve!
@@ -120,8 +120,7 @@ class AbandonStaleHoldsTest < ActiveSupport::TestCase
         lodge: @lodge,
         requests: { "bunk" => 1 },
         start_date: booking.start_date,
-        end_date: booking.end_date,
-        party_size: 1
+        end_date: booking.end_date
       )
     ).call
     replacement = BookingSubmitter.new(result.booking).call

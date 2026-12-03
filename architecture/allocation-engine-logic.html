@@ -268,7 +268,7 @@
 
     <div class="node primary">
       <div class="node-head">1 · Entry</div>
-      <div class="node-body"><code>BookingSubmitter</code> receives a <code>draft</code> booking: its lodge, date range, party size, price basis, and either bed-kind request rows or a whole-lodge choice.</div>
+      <div class="node-body"><code>BookingSubmitter</code> receives a <code>draft</code> booking: its lodge, date range, price basis, and either bed-kind request rows or a whole-lodge choice.</div>
     </div>
     <div class="arrow">↓</div>
 
@@ -319,10 +319,9 @@
 
     <div class="node">
       <div class="node-head">5 · Allocate — BedAllocator#allocate</div>
-      <div class="node-body">For each group, take exactly that many free beds <strong>of that kind</strong>, smallest capacity first, then by id. Then check <code>party_size ≤ sum(capacity of allocated beds)</code>.</div>
+      <div class="node-body">For each group, take exactly that many free beds <strong>of that kind</strong>, smallest capacity first, then by id. The booking is for beds, so there is no separate party count to validate.</div>
       <div class="chips">
         <span class="chip amber">shortage → BedRequestUnfulfillable</span>
-        <span class="chip amber">party does not fit → PartyTooLarge</span>
         <span class="chip amber">any whole-lodge bed busy → WholeLodgeUnavailable</span>
       </div>
     </div>
@@ -378,7 +377,6 @@
       <div class="reject-item"><code>EmptyBedRequest</code><br>a bed-kind booking names no beds</div>
       <div class="reject-item"><code>BedRequestUnfulfillable</code><br>a requested kind has too few free beds for the whole stay</div>
       <div class="reject-item"><code>WholeLodgeUnavailable</code><br>at least one active bed is held or closed</div>
-      <div class="reject-item"><code>PartyTooLarge</code><br>the party exceeds the chosen beds’ combined capacity</div>
       <div class="reject-item"><code>BookingNotSubmittable</code><br>the booking left <code>draft</code> — or was deleted — while waiting for the lock</div>
     </div>
   </section>

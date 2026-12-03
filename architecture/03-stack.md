@@ -1301,11 +1301,10 @@ Priority coverage, in order of risk:
    applying to non-members, flat-rate override).
 2. **Bed allocation** — the request names the kinds and the counts, and the
    system fulfils exactly that: a request for 1 double + 2 bunks gets a
-   double and two bunks, smallest capacity first *within* a kind; a party of
-   5 at a lodge of four bunks and one double takes all five; a kind filter
-   that cannot be satisfied is refused rather than falling back, and a
-   party of 2 who asked for one bunk is refused even when a double is free
-   (domain §4.6, §11.16).
+   double and two bunks, smallest capacity first *within* a kind; a
+   whole-lodge request takes every active bed; a kind that cannot be
+   satisfied is refused rather than falling back. There is no separate
+   party count (domain §4.6, §11.16).
 3. **Availability and exclusivity** — the unique constraint on
    `(bed_id, night_date)` holds; a second concurrent request for the
    same beds fails cleanly; a bed-level and a lodge-level target

@@ -310,15 +310,15 @@ module ActiveSupport
         requests: { "bunk" => 1, "double" => 1 },
         start_date: start_date,
         end_date: end_date,
-        party_size: 2,
         contact_name: "Creator Booker",
         contact_email: "creator@example.com",
         contact_phone: "021 555 0100"
       }.merge(overrides)
     end
 
-    # A complete, valid `pricing_snapshot` payload (domain §6.2). Amounts are
-    # strings — that is required, not incidental.
+    # A complete, valid version-1 `pricing_snapshot` payload (domain §6.2).
+    # Amounts are strings — that is required, not incidental. `party_size` is
+    # the legacy optional key; new snapshots omit it.
     def pricing_snapshot_payload(**overrides)
       {
         "computed_at" => "2025-11-15T10:30:00Z",

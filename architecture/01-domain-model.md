@@ -786,7 +786,6 @@ The central record. Captures everything about a reservation.
 | `start_date` | date | inclusive |
 | `end_date` | date | exclusive (i.e. checkout day) |
 | `nights` | int (computed) | `end_date - start_date` |
-| `party_size` | int | **people** in the booking (adults + children; children same price) |
 | `contact_name` | string | always required |
 | `contact_email` | string | **always required, for every booking including members** — normalised (trimmed, lowercased). The orchestration channel for the booking *and* the de facto identifier of the booking owner. |
 | `contact_phone` | string | required |
@@ -1598,8 +1597,7 @@ A request is bookable for a date range when:
 1. the `Policy` for the lodge permits the requested kind (§3.6a);
 2. **for every kind in the request**, enough beds of that kind are free
    for **every** night in the range — no `BedAssignment` row exists for
-   that bed and date, and no `LodgeClosure` covers that bed on that date;
-3. the party's size fits the capacity of the beds it resolves to.
+   that bed and date, and no `LodgeClosure` covers that bed on that date.
 
 A whole-lodge request has no kinds to check: it resolves to every active
 bed at the lodge, so it is bookable only when **every one of them** is
@@ -1676,24 +1674,12 @@ available": if the double was taken in the meantime, the answer is "no,
 the double was just booked", not "here is a bunk instead" (§4.5, the
 lock and the check).
 
-#### Capacity validation
+#### No separate capacity validation
 
-```
-party_size <= sum(capacity of the allocated beds)
-```
-
-A booking whose party exceeds the allocated capacity is **rejected** —
-the member is asked to reduce the party size or request a larger bed.
-There is no silent override.
-
-Because a bed is booked **whole** and its capacity is a property of the
-bed, `party_size` may be *less* than the allocated capacity (one person
-in a double bed). It may never be *more*.
-
-The check applies to the **mix the member chose**, so it validates their
-own selection rather than a choice the system made for them. A member
-who asks for one bunk and brings two people is refused — correctly,
-because they asked for a bunk.
+The booking is for beds. The member chooses the kinds and counts, and
+the system fulfils exactly that or explains why it cannot. Capacity is a
+property of each bed, not a separate party count to validate. There is
+no `party_size` field and no "party too large" refusal.
 
 #### A bed is booked whole
 
@@ -1862,13 +1848,17 @@ requested, payment_succeeded, payment_failed,
 admin_approved, admin_declined,
 confirmed, cancelled, refund_processed,
 cancellation_reversed, refund_corrected, link_resent,
-contact_details_changed, dates_changed, party_size_changed,
+contact_details_changed, dates_changed,
 target_changed, price_basis_changed,
 notes_updated, status_changed,
 flat_rate_override_applied,
 beds_released,
 admin_login (admin-side), system_cleanup
 ```
+
+`party_size_changed` remains a known enum value so historical rows keep
+parsing. It is no longer emitted: the booking is for beds and has no
+party-size field.
 
 `target_changed` and `price_basis_changed` cover an admin moving a
 booking between targets — for example re-scoping a bed booking to a
@@ -1934,7 +1924,6 @@ basis applied, which `MemberDiscount` tier applied, which
   },
   "price_basis": "bed",
   "beds_occupied": 3,
-  "party_size": 2,
   "bed_capacities": [1, 1, 1],
   "accommodation_type": "self_catered",
   "flat_rate_override_applied": false,
@@ -2005,7 +1994,7 @@ basis applied, which `MemberDiscount` tier applied, which
 | `target` | What was actually selected. Answers "what did the member book?" without re-deriving it from the beds. |
 | `price_basis` | The basis the rate lookup used. **The single most important field** — without it, the base price is unexplainable six months later. |
 | `beds_occupied` | How many beds the booking took. |
-| `bed_capacities` | The capacity of each allocated bed, in allocation order. Records *why* a party of 2 could occupy 3 beds. |
+| `bed_capacities` | The capacity of each allocated bed, in allocation order. Keeps the sleeping capacity of the frozen record even though the booking no longer carries a party count. |
 | `base_price_basis` | Per night: whether the rate came from a `bed` rate or a `lodge` rate. Distinguishes "240.00 because 3 beds × 80" from "240.00 because the lodge rate is 240". |
 | `base_pricing.policy_id` | Which `Policy` was in force, and whether it pinned a pricing table. |
 | `base_pricing.policy_pricing_table_id` | Non-null when the policy overrode the scope-based lookup — makes an unusual price traceable. |
@@ -2417,7 +2406,7 @@ a contactable person, and collectively they form a profile.
 | `is_member_booking` | Booking | club membership |
 | `member_work_party_credits` | Booking | participation in club labour |
 | `member_tier_code` | discount_snapshot | status tier |
-| `booking_kind`, `lodge_id`, `party_size`, `start_date`, `end_date` | Booking | travel patterns, group composition |
+| `booking_kind`, `lodge_id`, `start_date`, `end_date` | Booking | travel patterns |
 | `bed_count`, `beds_occupied`, `bed_capacities` | Booking, pricing_snapshot | size of the sleeping party in beds |
 | `applied` override + `applies_to_member_tiers` | pricing_snapshot | that a booking was member-targeted |
 
@@ -2430,7 +2419,7 @@ Recorded so that well-meaning additions do not erode this position.
 - **No IP addresses or user agents** (§11.6)
 - **No dates of birth, no guest postal address** — the lodge address is
   the only address held
-- **No children's details** — `party_size` is a count only
+- **No children's details** — the booking records beds, not people
 - **No user accounts** for members or guests (§7.0)
 - **No device identifiers, no behavioural analytics, no tracking pixels**
 - **No photographs of guests**
@@ -2446,7 +2435,7 @@ editing `special_notes` would permanently retain the old free text.
 **Rule:** a diff records only the fields whose change is the *reason for
 the event*. Specifically:
 
-- **Include** changes to `status`, `start_date`, `end_date`, `party_size`,
+- **Include** changes to `status`, `start_date`, `end_date`,
   `booking_kind`, `lodge_id`, `bed_count`, `price_basis`,
   `is_member_booking`, `member_work_party_credits`, pricing and discount
   totals, `flat_rate_override` — the business facts an event is about.
@@ -2819,9 +2808,9 @@ the search-by-email feature and the email sending path.
 
 ### 11.9 Children pricing (decided)
 
-Children same price as adults. No child-pricing logic. `party_size` is
-total. The booking form has a single "Party size" field, not separate
-adults/children fields.
+Children same price as adults. No child-pricing logic. The booking is
+for beds, not people, so there is no party-size or adults/children
+field.
 
 ### 11.10 Cancellation lifecycle (decided)
 
@@ -2952,14 +2941,14 @@ part of one.
 
 Consequently:
 
-- **Pricing is per bed.** `party_size` is a capacity constraint, not a
-  pricing driver. A double bed is priced as one bed, not two. This
-  keeps `Booking.total` and the refund arithmetic (§3.15) simple.
-- **`party_size` is stored, not derived.** It records *people*; the
-  assigned beds record *units*. The two diverge whenever a bed's
-  capacity exceeds 1.
-- **Validation:** `party_size <= sum(capacity of allocated beds)`. It may
-  be less (one person in a double bed); it may never be more.
+- **Pricing is per bed.** A double bed is priced as one bed, not two.
+  This keeps `Booking.total` and the refund arithmetic (§3.15) simple.
+- **The booking is for beds.** There is no stored party count and no
+  separate people field. The requested kinds and counts are the whole
+  request; the allocated beds record what the member occupies.
+- **No capacity validation.** A bed is booked whole and its capacity is
+  a property of the bed. The system does not compare a party count to
+  the beds because there is no party count to compare.
 
 ### 11.16 Bed allocation (decided)
 
@@ -2984,27 +2973,11 @@ the request asked for two doubles and only one is free, the booking is
 refused with an explanation. It does not fall back to another kind and
 it does not quietly reduce the count.
 
-**`party_size` constrains the allocation; it does not drive it.** It is
-a separate number from the request, and it is checked against the
-capacity of the beds the request resolves to:
-
-```
-party_size <= sum(capacity of the allocated beds)
-```
-
-It may be less (one person in a double bed); it may never be more. A
-member who asks for one bunk and brings two people is refused —
-correctly, because they asked for a bunk.
-
-> **Superseded wording — twice.** An earlier revision of this entry
-> said "take them until the accumulated capacity reaches the party size",
-> making the party size the driver and the requested count a derived
-> output. A later revision made the requested *count* the driver and
-> sorted candidates across kinds by capacity, which meant the system
-> chose the guest's bed kinds and could refuse a party of two for "1
-> bed" when a double was free. Both are replaced by the rule above: the
-> guest chooses the kinds and the counts, and the system fulfils exactly
-> that or explains why it cannot (§11.21).
+There is no separate party count. The requested kinds and counts are
+the allocation rule. An earlier revision used a party size as the
+driver and then as a capacity constraint; both are removed. The guest
+chooses the kinds and the counts, and the system fulfils exactly that
+or explains why it cannot (§11.21).
 
 ### 11.17 Open questions (bed-centric model)
 
@@ -3028,7 +3001,7 @@ correctly, because they asked for a bunk.
 | 2 | **`MemberDiscount` seed overlap** — resolved: `non_member` covers `[0,0)` and `RM30` starts at 1. | Fixed in §3.14. |
 | 3 | **Rate limiting on the public booking form** — nothing prevents automated bulk bookings or a brute-force attempt on `MEMBER_BOOKING_CREDENTIAL`. | `02-operations.md` §3.5 assumes "handled at nginx or the framework layer" but no mechanism is specified. Needs `rack-attack` or an nginx rule. |
 | 4 | **Email delivery failure** — ten emails carry the bearer token and are the only channel to the booker. Bounce handling is unspecified. | A bounced booking email leaves the booking invisible to the booker. Needs a bounce webhook that flags the booking. |
-| 5 | **Admin edits vs. snapshot immutability** — if an admin changes the dates or the party size of a confirmed booking, the frozen `pricing_snapshot` no longer matches the booking. | Either a "re-price" action that supersedes the snapshot with a versioned replacement, or an explicit rule that prices are locked at booking time and corrections go through `flat_rate_override`. |
+| 5 | **Admin edits vs. snapshot immutability** — if an admin changes the dates or the bed mix of a confirmed booking, the frozen `pricing_snapshot` no longer matches the booking. | Either a "re-price" action that supersedes the snapshot with a versioned replacement, or an explicit rule that prices are locked at booking time and corrections go through `flat_rate_override`. |
 | 6 | **Timezone for `days_until_check_in`** — the cancellation preview (§3.15) computes days to check-in, which is date-based. | Compute "today" in Pacific/Auckland, not UTC. |
 
 ### 11.19 The booking target is a kind and a lodge, not a polymorphic pointer (decided)

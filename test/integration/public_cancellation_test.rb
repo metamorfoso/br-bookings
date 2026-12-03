@@ -115,7 +115,6 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
       requests: { "bunk" => 1 },
       start_date: START,
       end_date: START + 2,
-      party_size: 1,
       contact_name: "Cancel Booker",
       contact_email: "cancel@example.com",
       contact_phone: "021 555 0144"

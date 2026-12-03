@@ -52,40 +52,35 @@
     <% end %>
   </fieldset>
 
-  <fieldset class="field-group">
-    <legend>Your stay</legend>
+  <% offered_types = form.offered_accommodation_types.to_a %>
+  <% if offered_types.any? || member_verified? %>
+    <fieldset class="field-group">
+      <legend>Your stay</legend>
 
-    <label>
-      Party size
-      <%= f.number_field :party_size, min: 1,
-            value: form.params[:party_size],
-            data: { quote_field: true } %>
-    </label>
+      <% if offered_types.any? %>
+        <label>
+          Accommodation type
+          <%= select_tag :accommodation_type_id,
+                options_for_select(
+                  offered_types.map { |type| [ type.label, type.id ] },
+                  form.params[:accommodation_type_id]
+                ),
+                include_blank: "No preference",
+                data: { quote_field: true } %>
+        </label>
+      <% end %>
 
-    <% offered_types = form.offered_accommodation_types.to_a %>
-    <% if offered_types.any? %>
-      <label>
-        Accommodation type
-        <%= select_tag :accommodation_type_id,
-              options_for_select(
-                offered_types.map { |type| [ type.label, type.id ] },
-                form.params[:accommodation_type_id]
-              ),
-              include_blank: "No preference",
-              data: { quote_field: true } %>
-      </label>
-    <% end %>
-
-    <% if member_verified? %>
-      <label>
-        Member work-party credits
-        <%= number_field_tag :member_work_party_credits,
-              form.params[:member_work_party_credits],
-              min: 0,
-              data: { quote_field: true } %>
-      </label>
-    <% end %>
-  </fieldset>
+      <% if member_verified? %>
+        <label>
+          Member work-party credits
+          <%= number_field_tag :member_work_party_credits,
+                form.params[:member_work_party_credits],
+                min: 0,
+                data: { quote_field: true } %>
+        </label>
+      <% end %>
+    </fieldset>
+  <% end %>
 
   <fieldset class="field-group">
     <legend>Contact details</legend>

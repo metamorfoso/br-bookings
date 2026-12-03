@@ -14,12 +14,13 @@ module Public
     Review = Struct.new(:booking, :quote, keyword_init: true)
 
     # The validation keys that matter for a quote. Contact details are
-    # deliberately absent: the live quote never needs them.
-    PRICING_ATTRIBUTES = %i[start_date end_date party_size booking_kind bed_count].freeze
+    # deliberately absent: the live quote never needs them. The booking is
+    # for beds, so there is no party-size field to validate.
+    PRICING_ATTRIBUTES = %i[start_date end_date booking_kind bed_count].freeze
 
     # Failures the member can fix by changing the form.
     FORM_ERRORS = [
-      PartyTooLarge, EmptyBedRequest, InvalidBedRequest, AccommodationTypeNotOffered,
+      EmptyBedRequest, InvalidBedRequest, AccommodationTypeNotOffered,
       NoActiveBeds, LodgeNotBookable, LodgeBookingTakesNoRequest
     ].freeze
 
@@ -204,7 +205,6 @@ module Public
         booking_kind: booking_kind,
         start_date: parsed_start_date,
         end_date: parsed_end_date,
-        party_size: party_size,
         contact_name: params[:contact_name],
         contact_email: params[:contact_email],
         contact_phone: params[:contact_phone],
@@ -214,15 +214,6 @@ module Public
         member_work_party_credits: normalized_credits,
         special_notes: params[:special_notes]
       }
-    end
-
-    def party_size
-      value = params[:party_size]
-      return nil if value.blank?
-
-      Integer(value.to_s.strip, 10)
-    rescue ArgumentError
-      nil
     end
 
     # A guest's credits are ignored entirely; a member's must be a

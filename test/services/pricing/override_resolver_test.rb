@@ -89,7 +89,7 @@ class Pricing::OverrideResolverTest < ActiveSupport::TestCase
     Policy.find_by!(target_kind: "lodge", target_id: @lodge.id).update!(allows_whole_target: true)
     lodge_booking = build_booking(lodge: @lodge, booking_kind: "lodge", start_date: START_DATE,
                                   end_date: END_DATE, is_member_booking: true,
-                                  member_work_party_credits: 6, party_size: 1)
+                                  member_work_party_credits: 6)
     lodge_night = Pricing::Calculator.new(lodge_booking, beds: @beds + [ build_bed(lodge: @lodge, kind: "double") ]).call.nights.first
 
     assert_equal BigDecimal("42.00"), lodge_night.override_discount_amount

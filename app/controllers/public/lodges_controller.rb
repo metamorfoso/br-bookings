@@ -40,7 +40,7 @@ module Public
 
     def booking_params
       @booking_params ||= params.permit(
-        :start_date, :end_date, :booking_kind, :party_size, :contact_name,
+        :start_date, :end_date, :booking_kind, :contact_name,
         :contact_email, :contact_phone, :accommodation_type_id,
         :member_work_party_credits, :special_notes, :quoted_total,
         :booking_nonce, bed_counts: {}
@@ -61,8 +61,6 @@ module Public
         kind = default_kind
         defaults[:booking_kind] = kind if kind.present?
       end
-
-      defaults[:party_size] = 1 if form_params[:party_size].blank?
 
       if kind == "bed" && form_params[:bed_counts].blank?
         bed_kind = @availability.default_bed_kind

@@ -65,7 +65,7 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
     nonce = hidden_value("booking_nonce", response.body)
 
     params = booking_params(nonce, lodge: lodge, booking_kind: "lodge",
-                            bed_counts: nil, party_size: "2")
+                            bed_counts: nil)
     post review_bookings_path, params: params, headers: TURBO_STREAM
     total = extract_total(response.body)
 
@@ -116,7 +116,7 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
   test "beds taken after the quote stream an explanation and write no booking" do
     params, nonce = start_booking
 
-    holder = build_booking(lodge: @lodge, start_date: START, end_date: START + 2, party_size: 1)
+    holder = build_booking(lodge: @lodge, start_date: START, end_date: START + 2)
     build_booking_bed_request(booking: holder, bed_kind: "bunk", bed_count: 1)
     build_booking_bed_request(booking: holder, bed_kind: "double", bed_count: 1)
     BookingSubmitter.new(holder).call
@@ -201,7 +201,6 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
       start_date: START.iso8601,
       end_date: (START + 2).iso8601,
       booking_kind: "bed",
-      party_size: "2",
       bed_counts: { "bunk" => "1", "double" => "1" },
       contact_name: "Flow Booker",
       contact_email: "flow@example.com",
@@ -226,7 +225,6 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
       requests: { "bunk" => 1 },
       start_date: START,
       end_date: START + 2,
-      party_size: 1,
       contact_name: "Access Booker",
       contact_email: "access@example.com",
       contact_phone: "021 555 0133"

@@ -107,38 +107,6 @@ class BedAllocatorTest < ActiveSupport::TestCase
     assert_match(/no bunk is free/i, error.message)
   end
 
-  test "it refuses when the party is larger than the chosen beds" do
-    build_bed(lodge: @lodge, kind: "bunk", capacity: 1)
-
-    booking = booking_for(party_size: 2)
-    build_booking_bed_request(booking: booking, bed_kind: "bunk", bed_count: 1)
-
-    error = assert_raises(PartyTooLarge) { allocator_for(booking).allocate }
-    assert_equal 2, error.party_size
-    assert_equal 1, error.capacity
-  end
-
-  test "it refuses a party of two who asked for one bunk even when a double is free" do
-    build_bed(lodge: @lodge, kind: "bunk", capacity: 1)
-    build_bed(lodge: @lodge, kind: "double", capacity: 2)
-
-    booking = booking_for(party_size: 2)
-    build_booking_bed_request(booking: booking, bed_kind: "bunk", bed_count: 1)
-
-    # The check validates the member's own selection, not a choice the
-    # system made for them (domain §4.6, §11.16).
-    assert_raises(PartyTooLarge) { allocator_for(booking).allocate }
-  end
-
-  test "it permits a party smaller than the allocated capacity" do
-    build_bed(lodge: @lodge, kind: "double", capacity: 2)
-
-    booking = booking_for(party_size: 1)
-    build_booking_bed_request(booking: booking, bed_kind: "double", bed_count: 1)
-
-    assert_equal 1, allocator_for(booking).allocate.size
-  end
-
   test "it ignores inactive beds" do
     build_bed(lodge: @lodge, kind: "bunk", active: false)
 
@@ -175,23 +143,12 @@ class BedAllocatorTest < ActiveSupport::TestCase
     build_bed(lodge: lodge, kind: "double")
     build_bed(lodge: lodge, kind: "triple", active: false)
 
-    booking = booking_for(lodge: lodge, booking_kind: "lodge", bed_count: 2, party_size: 3)
+    booking = booking_for(lodge: lodge, booking_kind: "lodge", bed_count: 2)
 
     beds = allocator_for(booking, lodge: lodge).allocate
 
     assert_equal 2, beds.size
     assert_equal [ "bunk", "double" ], beds.map(&:kind).sort
-  end
-
-  test "a whole-lodge booking is refused when the party exceeds the lodge capacity" do
-    lodge = build_bookable_lodge(allows_whole_target: true)
-    build_bed(lodge: lodge, kind: "bunk", capacity: 1)
-    build_bed(lodge: lodge, kind: "double", capacity: 2)
-
-    booking = booking_for(lodge: lodge, booking_kind: "lodge", bed_count: 2, party_size: 5)
-
-    error = assert_raises(PartyTooLarge) { allocator_for(booking, lodge: lodge).allocate }
-    assert_equal 3, error.capacity
   end
 
   test "a whole-lodge booking is refused when a bed is closed" do
@@ -200,7 +157,7 @@ class BedAllocatorTest < ActiveSupport::TestCase
     build_bed(lodge: lodge, kind: "double")
     LodgeClosure.create!(lodge: lodge, bed: closed, date: @start, reason: :maintenance)
 
-    booking = booking_for(lodge: lodge, booking_kind: "lodge", bed_count: 2, party_size: 2)
+    booking = booking_for(lodge: lodge, booking_kind: "lodge", bed_count: 2)
 
     error = assert_raises(WholeLodgeUnavailable) { allocator_for(booking, lodge: lodge).allocate }
     assert_equal 2, error.requested_count
@@ -217,7 +174,7 @@ class BedAllocatorTest < ActiveSupport::TestCase
     other_allocator = allocator_for(other, lodge: lodge)
     other_allocator.write_assignments!(other_allocator.allocate)
 
-    booking = booking_for(lodge: lodge, booking_kind: "lodge", bed_count: 2, party_size: 2)
+    booking = booking_for(lodge: lodge, booking_kind: "lodge", bed_count: 2)
 
     error = assert_raises(WholeLodgeUnavailable) { allocator_for(booking, lodge: lodge).allocate }
     assert_equal 2, error.requested_count

@@ -76,7 +76,6 @@ class Pricing::QuoteTest < ActiveSupport::TestCase
       lodge: @lodge,
       start_date: MONDAY,
       end_date: MONDAY + 2,
-      party_size: 2,
       **attributes
     )
   end

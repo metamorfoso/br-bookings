@@ -20,9 +20,8 @@
 #    asked for and one is free, the booking is refused with an
 #    explanation. It does not quietly become one double (domain §4.6).
 #
-# `party_size` constrains the allocation; it does not drive it. The check
-# is `party_size <= sum(capacity of the allocated beds)`. It may be less
-# — one person in a double bed — and may never be more.
+# The booking is for beds. Capacity is a property of the bed that was
+# chosen, not a separate party count to validate.
 #
 # The allocator reads availability and writes `BedAssignment` rows. It
 # does not take a lock itself: the caller holds the lodge-scoped lock
@@ -44,7 +43,6 @@ class BedAllocator
   # The beds this booking occupies.
   #
   # @raise [BedRequestUnfulfillable] when a kind cannot be fulfilled
-  # @raise [PartyTooLarge] when the party does not fit the chosen beds
   # @return [Array<Bed>]
   def allocate
     allocated = []
@@ -52,8 +50,6 @@ class BedAllocator
     resolver.request_groups.each do |group|
       allocated.concat(allocate_group(group))
     end
-
-    validate_capacity!(allocated)
 
     allocated
   end
@@ -116,14 +112,5 @@ class BedAllocator
       requested_count: group.bed_count,
       available_count: available
     )
-  end
-
-  # The party must fit the beds it resolves to (domain §4.6).
-  def validate_capacity!(beds)
-    capacity = beds.sum(&:capacity)
-
-    return if booking.party_size <= capacity
-
-    raise PartyTooLarge.new(party_size: booking.party_size, capacity: capacity)
   end
 end

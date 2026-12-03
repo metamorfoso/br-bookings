@@ -223,7 +223,6 @@ class Pricing::CalculatorTest < ActiveSupport::TestCase
       lodge: @lodge,
       start_date: MONDAY,
       end_date: Date.new(2025, 12, 2),
-      party_size: 2,
       **attributes
     )
   end

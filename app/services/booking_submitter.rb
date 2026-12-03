@@ -46,7 +46,6 @@ class BookingSubmitter
   #
   # @raise [LodgeNotBookable] when the lodge's policy does not permit it
   # @raise [BedRequestUnfulfillable] when a requested kind is unavailable
-  # @raise [PartyTooLarge] when the party does not fit the requested beds
   # @return [Booking] the booking, now holding beds
   def call
     Booking.transaction do

@@ -29,7 +29,6 @@ module Pricing
         "target" => target,
         "price_basis" => booking.price_basis,
         "beds_occupied" => result.beds.size,
-        "party_size" => booking.party_size,
         "bed_capacities" => result.beds.map(&:capacity),
         "accommodation_type" => booking.accommodation_type&.code,
         "flat_rate_override_applied" => false,

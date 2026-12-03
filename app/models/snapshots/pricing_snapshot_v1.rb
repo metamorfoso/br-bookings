@@ -11,7 +11,6 @@ module Snapshots
       target
       price_basis
       beds_occupied
-      party_size
       bed_capacities
       accommodation_type
       flat_rate_override_applied
@@ -47,8 +46,11 @@ module Snapshots
       REQUIRED_KEYS
     end
 
+    # `party_size` was written by older snapshots. The booking is for
+    # beds now, so new snapshots omit it; the reader still accepts it so
+    # existing records keep parsing.
     def self.optional_keys
-      []
+      %w[party_size]
     end
 
     def self.from_h(hash)
@@ -62,7 +64,7 @@ module Snapshots
         raise ShapeError, "pricing snapshot is missing required keys: #{missing.join(', ')}"
       end
 
-      unknown = payload.keys - REQUIRED_KEYS
+      unknown = payload.keys - REQUIRED_KEYS - optional_keys
       unless unknown.empty?
         raise ShapeError, "pricing snapshot has unknown keys: #{unknown.sort.join(', ')}"
       end

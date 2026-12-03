@@ -211,7 +211,7 @@ class BookingCreatorTest < ActiveSupport::TestCase
     build_bed(lodge: @lodge, kind: "bunk")
     build_bed(lodge: @lodge, kind: "double")
 
-    result = create_booking(requests: { "bunk" => 1, "double" => 1 }, party_size: 2)
+    result = create_booking(requests: { "bunk" => 1, "double" => 1 })
     booking = BookingSubmitter.new(result.booking).call
 
     assert_predicate booking, :pending_payment?
@@ -230,7 +230,7 @@ class BookingCreatorTest < ActiveSupport::TestCase
     build_bed(lodge: lodge, kind: "double")
 
     result = BookingCreator.new(
-      **build_creator_intake(lodge: lodge, booking_kind: "lodge", requests: nil, party_size: 2)
+      **build_creator_intake(lodge: lodge, booking_kind: "lodge", requests: nil)
     ).call
     booking = BookingSubmitter.new(result.booking).call
 

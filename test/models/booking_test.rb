@@ -286,20 +286,20 @@ class BookingTest < ActiveSupport::TestCase
     booking = build_booking(lodge: @lodge)
 
     assert_no_difference -> { BookingEvent.count } do
-      booking.update!(party_size: 4)
+      booking.update!(bed_count: 3)
     end
   end
 
   test "an attribute change appends an event" do
     booking = build_booking(lodge: @lodge)
     booking.submit
-    booking.update!(party_size: 4)
+    booking.update!(bed_count: 3)
 
     event = booking.booking_events.reload.last
 
-    assert_equal "party_size_changed", event.event_type
-    assert_equal 1, event.diff_snapshot["party_size"]["old"]
-    assert_equal 4, event.diff_snapshot["party_size"]["new"]
+    assert_equal "target_changed", event.event_type
+    assert_equal 1, event.diff_snapshot["bed_count"]["old"]
+    assert_equal 3, event.diff_snapshot["bed_count"]["new"]
   end
 
   test "a date change appends a dates changed event" do

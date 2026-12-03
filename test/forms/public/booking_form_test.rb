@@ -37,6 +37,13 @@ class Public::BookingFormTest < ActiveSupport::TestCase
     assert_empty review.booking.bed_requests
   end
 
+  test "party size is not part of the booking" do
+    review = build_form(party_size: "99").review
+
+    assert_not_nil review
+    refute_respond_to review.booking, :party_size
+  end
+
   test "a guest's credits are dropped" do
     form = build_form(member_verified: false, member_work_party_credits: "6")
 
@@ -85,15 +92,14 @@ class Public::BookingFormTest < ActiveSupport::TestCase
     end
   end
 
-  test "review rejects invalid dates, party, kind, and an empty bed mix" do
+  test "review rejects invalid dates, kind, and an empty bed mix" do
     past = build_form(start_date: (Time.zone.today - 1).iso8601)
     reversed = build_form(end_date: START.iso8601)
     too_long = build_form(end_date: (START + 61).iso8601)
-    no_party = build_form(party_size: "")
     bad_kind = build_form(booking_kind: "tent")
     no_beds = build_form(bed_counts: {})
 
-    [ past, reversed, too_long, no_party, bad_kind, no_beds ].each do |form|
+    [ past, reversed, too_long, bad_kind, no_beds ].each do |form|
       assert_nil form.review
       assert form.errors.any?, "expected errors for #{form.params.inspect}"
     end
@@ -125,7 +131,7 @@ class Public::BookingFormTest < ActiveSupport::TestCase
   end
 
   test "a model validation failure populates errors and writes nothing" do
-    form = build_form(party_size: "")
+    form = build_form(contact_name: "")
 
     assert_no_difference -> { Booking.count } do
       assert_nil form.submit
@@ -139,7 +145,7 @@ class Public::BookingFormTest < ActiveSupport::TestCase
     build_booking_bed_request(booking: held, bed_kind: "bunk", bed_count: 1)
     BookingSubmitter.new(held).call
 
-    form = build_form(bed_counts: { "bunk" => "1" }, party_size: "1")
+    form = build_form(bed_counts: { "bunk" => "1" })
 
     assert_no_difference -> { Booking.count } do
       assert_nil form.submit
@@ -167,7 +173,6 @@ class Public::BookingFormTest < ActiveSupport::TestCase
       start_date: START.iso8601,
       end_date: (START + 2).iso8601,
       booking_kind: "bed",
-      party_size: "2",
       bed_counts: { "bunk" => "1", "double" => "1" },
       contact_name: "Form Booker",
       contact_email: "form@example.com",

@@ -29,6 +29,7 @@ class PublicAvailabilityTest < ActionDispatch::IntegrationTest
     assert_select "#booking-form"
     assert_select "#booking-summary .price-breakdown"
     assert_select "input[name='quoted_total']"
+    assert_select "input[name='party_size']", count: 0
   end
 
   test "the default range renders an initial quote when no dates are given" do

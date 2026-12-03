@@ -65,7 +65,7 @@ class BookingReleaserTest < ActiveSupport::TestCase
     lodge = build_bookable_lodge(allows_whole_target: true)
     build_pricing_table(lodge: lodge)
     build_bed(lodge: lodge, kind: "bunk")
-    booking = build_booking(lodge: lodge, booking_kind: "lodge", bed_count: 1, party_size: 1)
+    booking = build_booking(lodge: lodge, booking_kind: "lodge", bed_count: 1)
     BookingSubmitter.new(booking).call
     assert_equal 2, booking.bed_assignments.count
 

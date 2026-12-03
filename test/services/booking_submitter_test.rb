@@ -72,7 +72,7 @@ class BookingSubmitterTest < ActiveSupport::TestCase
     build_bed(lodge: lodge, kind: "bunk")
     build_bed(lodge: lodge, kind: "double")
 
-    booking = build_booking(lodge: lodge, booking_kind: "lodge", bed_count: 2, party_size: 2)
+    booking = build_booking(lodge: lodge, booking_kind: "lodge", bed_count: 2)
 
     BookingSubmitter.new(booking).call
 
@@ -92,7 +92,7 @@ class BookingSubmitterTest < ActiveSupport::TestCase
     build_booking_bed_request(booking: held, bed_kind: "bunk", bed_count: 1)
     BookingSubmitter.new(held).call
 
-    whole = build_booking(lodge: lodge, booking_kind: "lodge", bed_count: 2, party_size: 2)
+    whole = build_booking(lodge: lodge, booking_kind: "lodge", bed_count: 2)
 
     assert_raises(WholeLodgeUnavailable) { BookingSubmitter.new(whole).call }
 

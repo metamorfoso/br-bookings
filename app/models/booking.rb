@@ -72,7 +72,6 @@ class Booking < ApplicationRecord
   validates :contact_phone, presence: true
   validates :start_date, presence: true
   validates :end_date, presence: true
-  validates :party_size, numericality: { greater_than: 0 }
   validates :booking_kind, inclusion: { in: BOOKING_KINDS }
   validates :currency, presence: true
   validate :end_date_after_start_date
@@ -336,7 +335,6 @@ class Booking < ApplicationRecord
   AUDITED_FIELD_EVENTS = {
     "start_date" => "dates_changed",
     "end_date" => "dates_changed",
-    "party_size" => "party_size_changed",
     "booking_kind" => "target_changed",
     "lodge_id" => "target_changed",
     "bed_count" => "target_changed",

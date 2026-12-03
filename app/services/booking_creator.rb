@@ -38,7 +38,6 @@ class BookingCreator
   # @param booking_kind [String] "bed" or "lodge"
   # @param start_date [Date] check-in date
   # @param end_date [Date] check-out date (exclusive)
-  # @param party_size [Integer] number of people
   # @param contact_name [String] the booker's name
   # @param contact_email [String] the booker's email
   # @param contact_phone [String] the booker's phone
@@ -47,7 +46,7 @@ class BookingCreator
   # @param is_member_booking [Boolean] whether the booker is a member
   # @param member_work_party_credits [Integer, nil] member credits to claim
   # @param special_notes [String, nil] free-text notes
-  def initialize(lodge:, booking_kind:, start_date:, end_date:, party_size:,
+  def initialize(lodge:, booking_kind:, start_date:, end_date:,
                  contact_name:, contact_email:, contact_phone:,
                  requests: nil, accommodation_type: nil, is_member_booking: false,
                  member_work_party_credits: nil, special_notes: nil)
@@ -55,7 +54,6 @@ class BookingCreator
     @booking_kind = booking_kind
     @start_date = start_date
     @end_date = end_date
-    @party_size = party_size
     @contact_name = contact_name
     @contact_email = contact_email
     @contact_phone = contact_phone
@@ -66,7 +64,7 @@ class BookingCreator
     @special_notes = special_notes
   end
 
-  attr_reader :lodge, :booking_kind, :start_date, :end_date, :party_size,
+  attr_reader :lodge, :booking_kind, :start_date, :end_date,
               :contact_name, :contact_email, :contact_phone, :requests,
               :accommodation_type, :is_member_booking,
               :member_work_party_credits, :special_notes
@@ -119,7 +117,6 @@ class BookingCreator
       confirmation_token_rotated_at: nil,
       start_date: start_date,
       end_date: end_date,
-      party_size: party_size,
       contact_name: contact_name,
       contact_email: contact_email,
       contact_phone: contact_phone,

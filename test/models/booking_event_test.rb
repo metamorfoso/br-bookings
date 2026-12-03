@@ -53,7 +53,7 @@ class BookingEventTest < ActiveSupport::TestCase
 
   test "included business fields record old and new values" do
     included = %w[
-      status start_date end_date party_size
+      status start_date end_date
       booking_kind lodge_id bed_count price_basis
       is_member_booking member_work_party_credits
       base_price discount_amount total flat_rate_override

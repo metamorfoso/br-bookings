@@ -1,11 +1,16 @@
 # Public Booking Flow — Vertical Slice Plan
 
-**Status:** planned (not implemented)  
-**Last updated:** 2026-12-02  
+**Status:** implemented (party-size changes supersede parts of this plan)  
+**Last updated:** 2026-12-03  
 **Predecessor:** `08-booking-creation-plan.md` (draft creation and hold expiry)  
 **Source of truth:** `01-domain-model.md` §3.9, §3.10, §3.15, §4.4–§4.7,
 §6, §7.0, §7.1, §7.3, §9, §11.4, §11.7; `03-stack.md` §4.12, §6.1–§6.5;
 `02-operations.md` §3.3; `STATUS.md`; `TODO.md`.
+
+> **Update 2026-12-03:** party size was removed from the system. The
+> booking is for beds only. There is no party-size input, no stored
+> `party_size`, and no capacity check. Where this document still mentions
+> `party_size`, treat it as superseded.
 
 > **This is one slice and one flow:** *find a lodge → see free beds → see a
 > live price → confirm → get an access link → use that link to view or

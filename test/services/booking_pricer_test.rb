@@ -84,8 +84,7 @@ class BookingPricerTest < ActiveSupport::TestCase
   end
 
   test "the audit event records the three totals" do
-    draft = build_booking(lodge: @lodge, start_date: START_DATE, end_date: END_DATE,
-                          party_size: 2, is_member_booking: true, member_work_party_credits: 6)
+    draft = build_booking(lodge: @lodge, start_date: START_DATE, end_date: END_DATE, is_member_booking: true, member_work_party_credits: 6)
     booking = BookingPricer.new(draft, beds: @beds).call
     event = booking.booking_events.ordered.reload.last
 
@@ -107,7 +106,7 @@ class BookingPricerTest < ActiveSupport::TestCase
   test "a pricing error writes nothing" do
     lodge = build_bookable_lodge
     build_bed(lodge: lodge, kind: "bunk")
-    draft = build_booking(lodge: lodge, start_date: START_DATE, end_date: END_DATE, party_size: 1)
+    draft = build_booking(lodge: lodge, start_date: START_DATE, end_date: END_DATE)
 
     assert_raises(PricingTableNotFound) do
       BookingPricer.new(draft, beds: [ lodge.beds.first ]).call
@@ -147,6 +146,6 @@ class BookingPricerTest < ActiveSupport::TestCase
   end
 
   def draft_booking
-    build_booking(lodge: @lodge, start_date: START_DATE, end_date: END_DATE, party_size: 2)
+    build_booking(lodge: @lodge, start_date: START_DATE, end_date: END_DATE)
   end
 end
