@@ -24,8 +24,9 @@ class PublicAvailabilityTest < ActionDispatch::IntegrationTest
     get availability_lodge_path(@lodge), params: { start_date: START.iso8601, end_date: (START + 2).iso8601 }
 
     assert_response :success
-    assert_select "#availability-summary"
-    assert_select "table.availability-table"
+    assert_select "table.availability-table", count: 0
+    assert_select "h2", text: "Available beds", count: 0
+    assert_select "#booking-form .bed-count", text: /free/
     assert_select "#booking-form"
     assert_select "#booking-summary .price-breakdown"
     assert_select "input[name='quoted_total']"

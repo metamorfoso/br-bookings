@@ -153,19 +153,6 @@ textarea {
   align-items: center;
 }
 
-.availability-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: 1rem;
-}
-
-.availability-table th,
-.availability-table td {
-  padding: 0.4rem 0.6rem;
-  border-bottom: 1px solid var(--line);
-  text-align: left;
-}
-
 .booking-summary {
   border: 1px solid var(--line);
   border-radius: 0.5rem;

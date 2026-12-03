@@ -51,7 +51,7 @@ module Public
         redirect_to bookings_confirmation_path, status: :see_other, notice: "Your beds are held."
       else
         respond_to do |format|
-          format.turbo_stream { render_summary_stream(with_availability: true) }
+          format.turbo_stream { render_summary_stream }
           format.html { render_availability }
         end
       end
@@ -130,27 +130,12 @@ module Public
       booking_params[:booking_nonce].present? && session[:booking_nonce].blank?
     end
 
-    def render_summary_stream(with_availability: false)
-      streams = [
-        turbo_stream.replace(
-          "booking-summary",
-          partial: "public/bookings/summary",
-          locals: summary_locals
-        )
-      ]
-
-      if with_availability
-        build_availability
-        if @availability.valid?
-          streams << turbo_stream.replace(
-            "availability-summary",
-            partial: "public/bookings/availability",
-            locals: { availability: @availability }
-          )
-        end
-      end
-
-      render turbo_stream: streams
+    def render_summary_stream
+      render turbo_stream: turbo_stream.replace(
+        "booking-summary",
+        partial: "public/bookings/summary",
+        locals: summary_locals
+      )
     end
 
     def summary_locals

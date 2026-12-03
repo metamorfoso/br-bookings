@@ -27,8 +27,6 @@
 <% if @availability.errors.any? %>
   <%= render "public/shared/errors", errors: @availability.errors %>
 <% elsif @availability.valid? %>
-  <%= render "public/bookings/availability", availability: @availability %>
-
   <% if @form_available && @form.present? %>
     <%= render "public/bookings/form",
           form: @form,
