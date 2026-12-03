@@ -1856,10 +1856,6 @@ beds_released,
 admin_login (admin-side), system_cleanup
 ```
 
-`party_size_changed` remains a known enum value so historical rows keep
-parsing. It is no longer emitted: the booking is for beds and has no
-party-size field.
-
 `target_changed` and `price_basis_changed` cover an admin moving a
 booking between targets — for example re-scoping a bed booking to a
 whole-lodge booking, or moving it to a different lodge. Both are

@@ -46,11 +46,8 @@ module Snapshots
       REQUIRED_KEYS
     end
 
-    # `party_size` was written by older snapshots. The booking is for
-    # beds now, so new snapshots omit it; the reader still accepts it so
-    # existing records keep parsing.
     def self.optional_keys
-      %w[party_size]
+      []
     end
 
     def self.from_h(hash)
@@ -94,10 +91,6 @@ module Snapshots
 
     def beds_occupied
       raw["beds_occupied"]
-    end
-
-    def party_size
-      raw["party_size"]
     end
 
     def bed_capacities

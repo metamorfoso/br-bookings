@@ -332,7 +332,7 @@ Built per `09-public-booking-flow-plan.md`.
       no Turbo prefetch on the access link, and per-action rate limits
 - [x] **Tests** — quote, submitter guard, availability presenter, form
       object, availability/quote/flow/cancellation integration, and token
-      redaction; full suite 479 runs / 1449 assertions, green
+      redaction; full suite 479 runs / 1446 assertions, green
 
 ### Stack
 

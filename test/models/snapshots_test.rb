@@ -18,7 +18,6 @@ class SnapshotsTest < ActiveSupport::TestCase
     assert_equal "bed", snapshot.price_basis
     assert_equal "lodge", snapshot.target_kind
     assert_equal 5, snapshot.beds_occupied
-    assert_equal 2, snapshot.party_size
     assert_equal [ 1, 1, 1, 1, 2 ], snapshot.bed_capacities
     assert_equal "NZD", snapshot.currency
   end

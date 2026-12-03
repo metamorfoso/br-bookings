@@ -317,8 +317,7 @@ module ActiveSupport
     end
 
     # A complete, valid version-1 `pricing_snapshot` payload (domain §6.2).
-    # Amounts are strings — that is required, not incidental. `party_size` is
-    # the legacy optional key; new snapshots omit it.
+    # Amounts are strings — that is required, not incidental.
     def pricing_snapshot_payload(**overrides)
       {
         "computed_at" => "2025-11-15T10:30:00Z",
@@ -330,7 +329,6 @@ module ActiveSupport
         },
         "price_basis" => "bed",
         "beds_occupied" => 5,
-        "party_size" => 2,
         "bed_capacities" => [ 1, 1, 1, 1, 2 ],
         "accommodation_type" => "self_catered",
         "flat_rate_override_applied" => false,

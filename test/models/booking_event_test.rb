@@ -159,7 +159,7 @@ class BookingEventTest < ActiveSupport::TestCase
       admin_approved admin_declined
       confirmed cancelled refund_processed
       cancellation_reversed refund_corrected link_resent
-      contact_details_changed dates_changed party_size_changed
+      contact_details_changed dates_changed
       target_changed price_basis_changed
       notes_updated status_changed
       flat_rate_override_applied

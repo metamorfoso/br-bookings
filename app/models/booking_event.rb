@@ -18,7 +18,8 @@ class BookingEvent < ApplicationRecord
     link_resent: 10,
     contact_details_changed: 11,
     dates_changed: 12,
-    party_size_changed: 13,
+    # 13 is retired. Values above are not renumbered, so stored rows keep
+    # their meaning.
     target_changed: 14,
     price_basis_changed: 15,
     notes_updated: 16,

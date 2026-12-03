@@ -12,7 +12,7 @@ The **service layer is built for allocation, pricing, cancellation, and booking 
 
 A booking records **what was requested**: `booking_kind` (the kind of booking), `lodge_id` (where), and a mix of `BookingBedRequest` rows — which bed kinds and how many of each. `lodge_id` is an input, not a derived field, and the allocator fulfils the requested mix exactly rather than choosing kinds by capacity (domain §11.19, §11.21). **The code now matches the domain model.**
 
-Current verification: **479 tests / 1449 assertions**, RuboCop clean, Zeitwerk clean, Brakeman 0 warnings (`bundle exec`; the `bin/brakeman` wrapper's `--ensure-latest` check is separately red because 8.1.0 is behind 8.1.1), the schema builds successfully from a fresh database, and the full parallel suite is **stable** (three consecutive green runs — the libpq GSSAPI crash is fixed). `bin/bundler-audit` reports **no vulnerabilities** (puma 8.1.4, net-ssh 7.3.10, brakeman 8.1.1) and Ruby is 3.4.13 (CVE-2026-132825), so the full `bin/ci` gate is green.
+Current verification: **479 tests / 1446 assertions**, RuboCop clean, Zeitwerk clean, Brakeman 0 warnings (`bundle exec`; the `bin/brakeman` wrapper's `--ensure-latest` check is separately red because 8.1.0 is behind 8.1.1), the schema builds successfully from a fresh database, and the full parallel suite is **stable** (three consecutive green runs — the libpq GSSAPI crash is fixed). `bin/bundler-audit` reports **no vulnerabilities** (puma 8.1.4, net-ssh 7.3.10, brakeman 8.1.1) and Ruby is 3.4.13 (CVE-2026-132825), so the full `bin/ci` gate is green.
 
 ## Completed
 
