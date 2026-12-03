@@ -157,7 +157,7 @@ module Seeds
   DEMO_LODGE = {
     name: "Demo Lodge",
     description: "The lodge the seeded data belongs to. A worked example of a " \
-                 "lodge with a mix of bed kinds, so a fresh install has " \
+                 "lodge with a flat pool of 18 bunks, so a fresh install has " \
                  "something to book against.",
     street: "1 Example Road",
     city: "Auckland",
@@ -166,13 +166,10 @@ module Seeds
     country: "New Zealand"
   }.freeze
 
-  DEMO_BEDS = [
-    { kind: "bunk", label: "Bunk 1", capacity: 1 },
-    { kind: "bunk", label: "Bunk 2", capacity: 1 },
-    { kind: "double", label: "Double 1", capacity: 2 },
-    { kind: "double", label: "Double 2", capacity: 3 },
-    { kind: "triple", label: "Triple 1", capacity: 3 }
-  ].freeze
+  # The demo lodge is a flat pool of bunks: no doubles or triples.
+  DEMO_BEDS = (1..18).map do |number|
+    { kind: "bunk", label: "Bunk #{number}", capacity: 1 }
+  end.freeze
 
   # The rate card for the demo lodge. Both bases are configured, so a
   # bed-kind booking and a whole-lodge booking can both be priced

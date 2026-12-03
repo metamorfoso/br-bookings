@@ -31,6 +31,16 @@ class PublicAvailabilityTest < ActionDispatch::IntegrationTest
     assert_select "input[name='quoted_total']"
   end
 
+  test "the default range renders an initial quote when no dates are given" do
+    get availability_lodge_path(@lodge)
+
+    assert_response :success
+    assert_select "input[type='hidden'][name='start_date'][value='#{Time.zone.today.iso8601}']"
+    assert_select "input[type='hidden'][name='end_date'][value='#{(Time.zone.today + 1).iso8601}']"
+    assert_select "#booking-summary .price-breakdown"
+    assert_select "input[name='quoted_total']"
+  end
+
   test "the date form reloads with new params" do
     get availability_lodge_path(@lodge), params: { start_date: START.iso8601, end_date: (START + 3).iso8601 }
 

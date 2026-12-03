@@ -23,6 +23,11 @@ module Public
       return unless @form_available
 
       form_params = defaults_for(booking_params.to_h).merge(booking_params.to_h)
+      # The page defaulted a missing date range to today -> tomorrow; the
+      # booking form must submit the same range, or its first quote sees
+      # blank dates and refuses.
+      form_params[:start_date] = @availability.start_date.iso8601 if form_params[:start_date].blank?
+      form_params[:end_date] = @availability.end_date.iso8601 if form_params[:end_date].blank?
       @form = BookingForm.new(
         lodge: @lodge,
         member_verified: member_verified?,
