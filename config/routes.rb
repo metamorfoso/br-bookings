@@ -9,6 +9,26 @@ Rails.application.routes.draw do
   # get "manifest" => "rails/pwa#manifest", as: :pwa_manifest
   # get "service-worker" => "rails/pwa#service_worker", as: :pwa_service_worker
 
-  # Defines the root path route ("/")
-  # root "posts#index"
+  root "public/lodges#index"
+
+  scope module: "public" do
+    resources :lodges, only: [] do
+      get :availability, on: :member
+    end
+
+    resources :bookings, only: [ :create ]
+
+    post "bookings/review", to: "bookings#review", as: :review_bookings
+
+    # Static routes must come before GET /bookings/:token, or the token
+    # constraint swallows them.
+    get  "bookings/confirmation", to: "bookings#confirmation",
+         as: :bookings_confirmation
+    get  "bookings/:token", to: "bookings#show", as: :booking,
+         constraints: { token: /[A-Za-z0-9_-]+/ }
+    post "bookings/cancel", to: "bookings#cancel", as: :cancel_booking
+
+    post   "member/verify", to: "member_sessions#create", as: :member_verify
+    delete "member",        to: "member_sessions#destroy", as: :member_logout
+  end
 end

@@ -8,11 +8,11 @@
 
 The **domain model layer is complete**: the roomless v1 schema, models, validations, associations, enums, AASM booking state machine, append-only audit trail, versioned snapshot readers, reference seeds, and model tests are implemented.
 
-The **service layer is built for allocation, pricing, cancellation, and booking creation**. A cancellation resolves the policy rule, computes the refund, writes the frozen snapshot and a stub refund `Payment`, releases the beds, and records the audit trail in one transaction. Drafts are discarded rather than cancelled, and the audit trail starts at `requested`. `BookingCreator` turns a validated intake into a draft `Booking` and its `BookingBedRequest` rows, and an hourly sweep abandons `pending_payment` holds once their 24-hour window lapses. The public booking flow, admin UI, and transactional email are still to come.
+The **service layer is built for allocation, pricing, cancellation, and booking creation**. A cancellation resolves the policy rule, computes the refund, writes the frozen snapshot and a stub refund `Payment`, releases the beds, and records the audit trail in one transaction. Drafts are discarded rather than cancelled, and the audit trail starts at `requested`. `BookingCreator` turns a validated intake into a draft `Booking` and its `BookingBedRequest` rows, and an hourly sweep abandons `pending_payment` holds once their 24-hour window lapses. The **public booking flow is built**: lodge list, availability, live server-priced quote, guarded submit, tokenless confirmation, access link, and self-service cancellation. Admin UI and transactional email are still to come.
 
 A booking records **what was requested**: `booking_kind` (the kind of booking), `lodge_id` (where), and a mix of `BookingBedRequest` rows — which bed kinds and how many of each. `lodge_id` is an input, not a derived field, and the allocator fulfils the requested mix exactly rather than choosing kinds by capacity (domain §11.19, §11.21). **The code now matches the domain model.**
 
-Current verification: **420 tests / 1175 assertions**, RuboCop clean, Zeitwerk clean, Brakeman 0 warnings (`bundle exec`; the `bin/brakeman` wrapper's `--ensure-latest` check is separately red because 8.1.0 is behind 8.1.1), the schema builds successfully from a fresh database, and the full parallel suite is **stable** (three consecutive green runs — the libpq GSSAPI crash is fixed). `bin/bundler-audit` reports **no vulnerabilities** (puma 8.1.4, net-ssh 7.3.10, brakeman 8.1.1) and Ruby is 3.4.13 (CVE-2026-132825), so the full `bin/ci` gate is green.
+Current verification: **481 tests / 1449 assertions**, RuboCop clean, Zeitwerk clean, Brakeman 0 warnings (`bundle exec`; the `bin/brakeman` wrapper's `--ensure-latest` check is separately red because 8.1.0 is behind 8.1.1), the schema builds successfully from a fresh database, and the full parallel suite is **stable** (three consecutive green runs — the libpq GSSAPI crash is fixed). `bin/bundler-audit` reports **no vulnerabilities** (puma 8.1.4, net-ssh 7.3.10, brakeman 8.1.1) and Ruby is 3.4.13 (CVE-2026-132825), so the full `bin/ci` gate is green.
 
 ## Completed
 
@@ -88,18 +88,24 @@ Current verification: **420 tests / 1175 assertions**, RuboCop clean, Zeitwerk c
   window, releases its beds, and attributes the events to
   `system`/`abandon_pending_payment`. `Booking#approve` now starts the same
   24-hour window, so approved whole-lodge requests also lapse (domain §4.4)
+- **Public booking flow** — lodge list, date-validated availability page,
+  read-only `Pricing::Quote` (with `Calculator#bed_count`), debounced
+  Turbo Stream quote, `BookingSubmitter#expected_total` price guard,
+  tokenless confirmation with the access link, bearer-token access page,
+  and self-service cancellation. The submit path discards a clean draft on
+  every handled failure, so the member stays on the form with no orphan
+  row. Token redaction, `no-store`/`no-referrer` headers, rate limits, and
+  the shared member credential are in place (`09-public-booking-flow-plan.md`)
 
 ## Next work
 
-1. **Public booking flow** — availability, booking, confirmation, access-link, and cancellation pages.
-2. **Admin UI** — ActiveAdmin registrations for lodges, beds, policies, pricing, closures, bookings, and the approval queue.
-3. **Transactional email** — implement the transactional email surface defined in the domain model.
-4. **Launch readiness** — privacy policy, retention periods, provider decisions, and operational procedures.
+1. **Admin UI** — ActiveAdmin registrations for lodges, beds, policies, pricing, closures, bookings, and the approval queue.
+2. **Transactional email** — implement the transactional email surface defined in the domain model.
+3. **Launch readiness** — privacy policy, retention periods, provider decisions, and operational procedures.
 
 ## Not started
 
 - Admin UI
-- Public booking UI
 - Transactional email
 - Privacy and retention implementation
 - Production deployment validation
@@ -123,10 +129,17 @@ Current verification: **420 tests / 1175 assertions**, RuboCop clean, Zeitwerk c
 - **A draft discard is log-only.** The row is deleted and the only trace is
   one application-log line; there is no durable answer to "what happened to
   this draft?" beyond the log retention window.
-- **A submit still leaves retry and discard to the caller.** `BookingCreator`
-  writes a draft and the caller submits it; a refused submit leaves the draft
-  behind, so the public flow needs a retry or discard path (follow-up 6 in
-  `08-booking-creation-plan.md`).
+- **Submit retry and discard now live in the public form.** `BookingCreator`
+  still writes a draft and the caller submits it; `Public::BookingForm`
+  discards the clean draft on a handled failure, so no orphan row is left
+  (follow-up 6 in `08-booking-creation-plan.md` closed by the public flow).
+- **The public flow has no payment, email, or admin approval UI.** A
+  `pending_payment` hold still expires after 24 hours with no way to pay;
+  the access link is shown once and not sent; whole-lodge requests wait for
+  an admin outside this slice (`09-public-booking-flow-plan.md` §1).
+- **Double-submit protection is cheap, not durable.** A session nonce plus
+  the lodge lock and rate limit make a true concurrent replay unlikely, but
+  a durable idempotency key is follow-up F1.
 - **The hold sweep does not serialise with payment confirmation.** A payment
   path that loaded the booking as `pending_payment` before the sweep commits
   can still issue its `confirm!` after the beds are released, because AASM

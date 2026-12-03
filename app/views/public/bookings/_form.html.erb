@@ -1,0 +1,120 @@
+<% selected_kind = form.params[:booking_kind].presence ||
+     (availability.bed_offered? ? "bed" : "lodge") %>
+
+<%= form_with url: review_bookings_path, method: :post,
+      data: {
+        controller: "booking-quote booking-kind",
+        booking_quote_url_value: review_bookings_path,
+        turbo_stream: true
+      },
+      html: { id: "booking-form", class: "booking-form" } do |f| %>
+
+  <%= hidden_field_tag :lodge_id, form.lodge.id, data: { quote_include: true } %>
+  <%= hidden_field_tag :booking_nonce, nonce %>
+  <%= hidden_field_tag :start_date, form.params[:start_date], data: { quote_field: true } %>
+  <%= hidden_field_tag :end_date, form.params[:end_date], data: { quote_field: true } %>
+
+  <fieldset class="field-group">
+    <legend>What would you like to book?</legend>
+
+    <% if availability.bed_offered? %>
+      <label class="radio">
+        <%= f.radio_button :booking_kind, "bed",
+              checked: selected_kind == "bed",
+              data: { quote_field: true } %>
+        Individual beds
+      </label>
+    <% end %>
+
+    <% if availability.whole_lodge_offered? && availability.whole_lodge_available? %>
+      <label class="radio">
+        <%= f.radio_button :booking_kind, "lodge",
+              checked: selected_kind == "lodge",
+              data: { quote_field: true } %>
+        The whole lodge
+      </label>
+    <% end %>
+  </fieldset>
+
+  <fieldset class="field-group" data-booking-kind-target="beds">
+    <legend>How many beds?</legend>
+
+    <% availability.kinds.each do |row| %>
+      <% next if row[:total].zero? %>
+      <label class="bed-count">
+        <span><%= bed_kind_label(row[:kind]) %></span>
+        <%= number_field_tag "bed_counts[#{row[:kind]}]",
+              form.bed_count_for(row[:kind]),
+              min: 0, max: row[:free],
+              data: { quote_field: true, booking_kind_target: "beds" } %>
+        <span class="muted"><%= row[:free] %> free</span>
+      </label>
+    <% end %>
+  </fieldset>
+
+  <fieldset class="field-group">
+    <legend>Your stay</legend>
+
+    <label>
+      Party size
+      <%= f.number_field :party_size, min: 1,
+            value: form.params[:party_size],
+            data: { quote_field: true } %>
+    </label>
+
+    <% offered_types = form.offered_accommodation_types.to_a %>
+    <% if offered_types.any? %>
+      <label>
+        Accommodation type
+        <%= select_tag :accommodation_type_id,
+              options_for_select(
+                offered_types.map { |type| [ type.label, type.id ] },
+                form.params[:accommodation_type_id]
+              ),
+              include_blank: "No preference",
+              data: { quote_field: true } %>
+      </label>
+    <% end %>
+
+    <% if member_verified? %>
+      <label>
+        Member work-party credits
+        <%= number_field_tag :member_work_party_credits,
+              form.params[:member_work_party_credits],
+              min: 0,
+              data: { quote_field: true } %>
+      </label>
+    <% end %>
+  </fieldset>
+
+  <fieldset class="field-group">
+    <legend>Contact details</legend>
+
+    <label>
+      Name
+      <%= f.text_field :contact_name, value: form.params[:contact_name], required: true %>
+    </label>
+
+    <label>
+      Email
+      <%= f.email_field :contact_email, value: form.params[:contact_email], required: true %>
+    </label>
+
+    <label>
+      Phone
+      <%= f.telephone_field :contact_phone, value: form.params[:contact_phone], required: true %>
+    </label>
+
+    <label>
+      Notes (optional)
+      <%= f.text_area :special_notes, value: form.params[:special_notes], rows: 3 %>
+    </label>
+  </fieldset>
+
+  <%= render "public/bookings/summary",
+        form: form,
+        booking: form.booking,
+        quote: form.quote,
+        message: form.message,
+        errors: form.errors %>
+<% end %>

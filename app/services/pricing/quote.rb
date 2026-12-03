@@ -1,0 +1,46 @@
+module Pricing
+  # A read-only price for the booking form's live summary
+  # (architecture/09-public-booking-flow-plan.md §7.1).
+  #
+  # It runs the same `Calculator` as the submit path but passes the
+  # requested bed count instead of allocated beds, so a quote can price a
+  # mix before anything is held. It writes nothing: no snapshot, no line
+  # items, no audit event.
+  #
+  # The `Result` deliberately omits `snapshot` and `line_items`, so a
+  # caller cannot mistake a quote for the frozen record.
+  class Quote
+    Result = Struct.new(
+      :booking, :base_price, :member_discount_amount,
+      :override_discount_amount, :discount_amount, :total,
+      :nights, :tier, :policy,
+      keyword_init: true
+    )
+
+    # @param booking [Booking] an unsaved or draft booking carrying the
+    #   requested shape (dates, kind, bed count, party, member fields)
+    def initialize(booking)
+      @booking = booking
+    end
+
+    attr_reader :booking
+
+    # @raise [BookingServiceError] when the booking cannot be priced
+    # @return [Result]
+    def call
+      result = Calculator.new(booking, bed_count: booking.bed_count).call
+
+      Result.new(
+        booking: booking,
+        base_price: result.base_price,
+        member_discount_amount: result.member_discount_amount,
+        override_discount_amount: result.override_discount_amount,
+        discount_amount: result.discount_amount,
+        total: result.total,
+        nights: result.nights,
+        tier: result.tier,
+        policy: result.policy
+      )
+    end
+  end
+end

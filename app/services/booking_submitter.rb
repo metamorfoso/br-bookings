@@ -31,11 +31,16 @@
 # One lock per lodge. Requests for different lodges proceed concurrently.
 class BookingSubmitter
   # @param booking [Booking] the booking to submit
-  def initialize(booking)
+  # @param expected_total [Numeric, String, nil] the total the member saw in
+  #   the quote. When supplied, the price computed under the lodge lock must
+  #   match it or the submit is refused with `PriceChanged`
+  #   (architecture/09-public-booking-flow-plan.md D6).
+  def initialize(booking, expected_total: nil)
     @booking = booking
+    @expected_total = expected_total
   end
 
-  attr_reader :booking
+  attr_reader :booking, :expected_total
 
   # Submits the booking.
   #
@@ -57,6 +62,7 @@ class BookingSubmitter
         # `beds_occupied` in the snapshot are truthful. A pricing failure
         # rolls back the assignments and leaves the booking in draft.
         BookingPricer.new(booking, beds: beds).call
+        guard_expected_total!
         transition!
       end
     end
@@ -102,6 +108,19 @@ class BookingSubmitter
   # request, which is how a small pool gets exhausted under load.
   def with_lodge_lock(&block)
     Booking.with_advisory_lock!("lodge:#{booking.lodge_id}", transaction: true, &block)
+  end
+
+  # The final guard against a stale quote. It runs after pricing and before
+  # the transition, so a mismatch rolls back the assignments, snapshot, line
+  # items and pricing event, leaving a clean draft.
+  def guard_expected_total!
+    return if expected_total.nil?
+
+    expected = Pricing::Amounts.round(expected_total)
+    actual = Pricing::Amounts.round(booking.total)
+    return if expected == actual
+
+    raise PriceChanged.new(expected: expected, actual: actual)
   end
 
   def allocator

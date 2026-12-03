@@ -1,0 +1,50 @@
+<div id="booking-summary" class="booking-summary" aria-live="polite">
+  <% if errors.present? %>
+    <ul class="errors">
+      <% errors.each do |error| %>
+        <li><%= error %></li>
+      <% end %>
+    </ul>
+  <% end %>
+
+  <% if quote %>
+    <dl class="price-breakdown">
+      <dt>Base price</dt>
+      <dd><%= money(quote.base_price) %></dd>
+
+      <% if quote.member_discount_amount.positive? %>
+        <dt>Member discount</dt>
+        <dd>−<%= money(quote.member_discount_amount) %></dd>
+      <% end %>
+
+      <% if quote.override_discount_amount.positive? %>
+        <dt>Specials</dt>
+        <dd>−<%= money(quote.override_discount_amount) %></dd>
+      <% end %>
+
+      <dt class="total">Total</dt>
+      <dd class="total"><%= money(quote.total) %></dd>
+    </dl>
+
+    <p class="muted">
+      <%= pluralize(quote.nights.size, "night") %>,
+      <%= pluralize(booking.bed_count, "bed") %>.
+    </p>
+
+    <%= hidden_field_tag :quoted_total, money_value(quote.total) %>
+  <% end %>
+
+  <p class="summary-message"><%= message %></p>
+  <p class="summary-pending" data-booking-quote-target="pending" hidden>Updating price…</p>
+
+  <button type="submit"
+          form="booking-form"
+          formaction="<%= bookings_path %>"
+          formmethod="post"
+          class="confirm-button"
+          data-booking-quote-target="confirm"
+          data-turbo-submits-with="Holding beds…"
+          <%= "disabled" unless quote %>>
+    <%= quote ? "Confirm and hold these beds" : "Choose beds to see a price" %>
+  </button>
+</div>

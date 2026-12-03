@@ -1,0 +1,52 @@
+<% content_for :title, "Your booking" %>
+<% content_for :head do %>
+  <meta name="turbo-cache-control" content="no-cache">
+<% end %>
+
+<section class="page-heading">
+  <h1>Your booking</h1>
+  <p class="status-copy"><%= status_copy(@booking) %></p>
+</section>
+
+<dl class="booking-details">
+  <dt>Lodge</dt>
+  <dd><%= @booking.lodge.name %></dd>
+
+  <dt>Dates</dt>
+  <dd><%= @booking.start_date.to_fs(:long) %> to <%= @booking.end_date.to_fs(:long) %></dd>
+
+  <dt>Beds</dt>
+  <dd><%= booking_bed_mix(@booking) %></dd>
+
+  <dt>Total</dt>
+  <dd><%= money(@booking.total) %></dd>
+</dl>
+
+<% if @cancellation_error.present? %>
+  <p class="errors"><%= @cancellation_error %></p>
+<% end %>
+
+<% if @booking.booking_cancellation.present? %>
+  <% cancellation = @booking.booking_cancellation %>
+  <section class="cancellation-record">
+    <h2>Cancellation</h2>
+    <p>
+      Cancelled on <%= cancellation.cancelled_at.to_fs(:long) %>
+      (<%= cancellation.reason.humanize.downcase %>).
+    </p>
+    <% if cancellation.actual_refund_amount.positive? %>
+      <p>Refund: <%= money(cancellation.actual_refund_amount) %></p>
+    <% else %>
+      <p>No refund was due.</p>
+    <% end %>
+  </section>
+<% elsif @preview.present? %>
+  <%= render "public/bookings/cancellation",
+        booking: @booking,
+        preview: @preview,
+        token: params[:token],
+        reason: params[:reason],
+        explanation: params[:explanation] %>
+<% end %>
+
+<p><%= link_to "Back to lodges", root_path %></p>

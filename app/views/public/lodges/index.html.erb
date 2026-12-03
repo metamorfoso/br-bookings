@@ -1,0 +1,24 @@
+<% content_for :title, "Book a stay" %>
+
+<section class="page-heading">
+  <h1>Book a stay</h1>
+  <p>Choose a lodge, pick your dates, and see what is free.</p>
+</section>
+
+<% if @lodges.any? %>
+  <ul class="lodge-list">
+    <% @lodges.each do |lodge| %>
+      <li class="lodge-card">
+        <h2><%= link_to lodge.name, availability_lodge_path(lodge) %></h2>
+        <% if lodge.description.present? %>
+          <p><%= lodge.description %></p>
+        <% end %>
+        <% if lodge.city.present? || lodge.region.present? %>
+          <p class="muted"><%= [ lodge.city, lodge.region ].compact_blank.join(", ") %></p>
+        <% end %>
+      </li>
+    <% end %>
+  </ul>
+<% else %>
+  <p>No lodges are open for booking right now.</p>
+<% end %>

@@ -18,9 +18,14 @@ module Pricing
     # @param beds [Array<Bed>, nil] allocated beds in allocation order. When
     #   omitted, the booking's assigned beds are used, so a test can price a
     #   booking with hand-written assignments.
-    def initialize(booking, beds: nil)
+    # @param bed_count [Integer, nil] the number of beds to price without
+    #   allocated beds. Used by the read-only quote, which prices the
+    #   requested mix before anything is allocated
+    #   (architecture/09-public-booking-flow-plan.md §7.2).
+    def initialize(booking, beds: nil, bed_count: nil)
       @booking = booking
       @beds = beds
+      @bed_count = bed_count
     end
 
     attr_reader :booking
@@ -55,6 +60,12 @@ module Pricing
       @beds ||= booking.beds.distinct.order(:capacity, :id).to_a
     end
 
+    # The bed basis. A quote passes the requested count because nothing has
+    # been allocated yet; the submit path passes the allocated beds.
+    def bed_count
+      @bed_count.nil? ? beds.size : @bed_count
+    end
+
     def build_night(date, table:, tier:, resolver:, overrides:)
       night_type = date.saturday? ? "saturday" : "weekday"
       base = base_price(table, night_type)
@@ -72,7 +83,7 @@ module Pricing
       Night.new(
         date: date,
         night_type: night_type,
-        beds: beds.size,
+        beds: bed_count,
         base_price: base,
         price_basis: booking.price_basis,
         member_discount_pct: tier.percentage,
@@ -92,7 +103,7 @@ module Pricing
 
       rate = Amounts.round(rate)
 
-      booking.price_basis == "bed" ? rate * beds.size : rate
+      booking.price_basis == "bed" ? rate * bed_count : rate
     end
 
     # Half-up to cents, per night (decision D8).

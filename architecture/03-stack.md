@@ -32,13 +32,16 @@ background email delivery.
 | Advisory locks | `with_advisory_lock` | 7.6.x |
 | DB views (optional) | `scenic` | 1.9.x |
 | Asset pipeline | Propshaft | 1.3.x |
+| HTML over the wire | turbo-rails + stimulus-rails | bundled with Rails 8 |
+| JS modules | importmap-rails (no Node) | bundled with Rails 8 |
 | Deployment | Kamal | 2.12.x |
 | Templates | ERB + Rails mailer | — |
 | Tests | Minitest | bundled |
 | Lint | rubocop-rails-omakase | bundled |
 
-**Deliberately excluded:** GraphQL, Action Cable, Hotwire/Turbo-driven
-SPA, Redis/Sidekiq, a JS runtime in the image, Devise token auth,
+**Deliberately excluded:** GraphQL, Action Cable, a Hotwire/Turbo-driven
+SPA (server-rendered Hotwire is used; see §4.12), Redis/Sidekiq, a JS
+runtime in the image, Devise token auth,
 `acts_as_paranoid`, PaperTrail, Sentry/Rollbar/Scout, Shrine, Griddler,
 Prawn. Rationale in §8.
 
@@ -824,16 +827,30 @@ slow, one can be added without changing the domain.
 
 ### 4.12 Public booking flow (non-admin)
 
-Not ActiveAdmin. Rails controllers with ERB views.
+Not ActiveAdmin. Rails controllers with ERB views, Turbo Drive for
+navigation, Turbo Streams over HTTP for the live quote and confirm
+region, and Stimulus for debounce and toggles. No Action Cable, no SPA,
+no Node or bundler.
 
 ```
-GET  /                  # lodge list / landing
-POST /member/verify     # shared credential
-GET  /book/new          # booking form
-POST /bookings          # create booking
-GET  /bookings/:token   # view booking (bearer token in path)
-POST /bookings/cancel   # cancel flow (bearer token in request body)
+GET  /                                  # lodge list / landing
+GET  /lodges/:id/availability           # dates, free beds, form, initial quote
+POST /bookings/review                   # read-only quote (Turbo Stream or HTML)
+POST /bookings                          # create + submit with expected_total guard
+GET  /bookings/confirmation             # tokenless confirmation / access link
+GET  /bookings/:token                   # view booking (bearer token in path)
+POST /bookings/cancel                   # cancel flow (bearer token in request body)
+POST /member/verify                     # shared credential
+DELETE /member                          # leave member mode
 ```
+
+The quote endpoint writes nothing and prices the requested mix without
+allocating beds. `POST /bookings` is the only writer. Its optional
+`quoted_total` guard compares the price computed under the lodge lock to
+the figure the member confirmed; a mismatch rolls the submit back and
+streams the new quote. The confirmation route is tokenless so no token
+can land in a `Location` header; the access page remains the
+bearer-credential surface. See `09-public-booking-flow-plan.md` §4–§7.
 
 **Booking access is by token only.** There is no "enter your email to
 see your bookings" flow (domain §7.4 — it would let anyone who knows an
@@ -1131,29 +1148,25 @@ lists `:token` in `filter_parameters`, so a query-string token would be
 redacted out of the box. A **path** token is not a parameter, so it is
 not covered — it must be handled by a path-level filter.
 
-**Required: a Rack middleware that redacts the token from the path
-before it reaches the log.**
+**Implemented: prepend `ActionDispatch::Request#filtered_path`.** The
+initializer `config/initializers/booking_token_redaction.rb` rewrites the
+logged path and leaves `PATH_INFO` untouched, so routing still sees the
+real token:
 
 ```ruby
-# lib/middleware/token_path_filter.rb
-class TokenPathFilter
-  # Matches /bookings/<token> but NOT the literal /bookings/cancel
-  # (which carries no secret — its token is in the request body).
-  PATTERN = %r{\A/bookings/(?!cancel\z)[A-Za-z0-9_-]+}
+module BookingTokenPathFilter
+  PATTERN = %r{
+    \A/bookings/
+    (?! confirmation (?:[/?#]|\z) | cancel (?:[/?#]|\z))
+    [A-Za-z0-9_-]+
+  }x
 
-  def initialize(app)
-    @app = app
-  end
-
-  def call(env)
-    request = ActionDispatch::Request.new(env)
-    if (m = PATTERN.match(request.path))
-      env["ORIGINAL_FULLPATH"] = request.fullpath   # keep for routing if needed
-      env["PATH_INFO"] = request.path.sub(m[0], "/bookings/[redacted]")
-    end
-    @app.call(env)
+  def filtered_path
+    super.sub(PATTERN, "/bookings/[FILTERED]")
   end
 end
+
+ActionDispatch::Request.prepend(BookingTokenPathFilter)
 ```
 
 Verified behaviour of the pattern:
@@ -1162,24 +1175,12 @@ Verified behaviour of the pattern:
 |---|---|
 | `/bookings/abc123XYZ` | REDACTED |
 | `/bookings/cancel` | logged as-is (no secret) |
-| `/bookings/abc123/cancel` | REDACTED (defence in depth; not used) |
+| `/bookings/confirmation` | logged as-is (no secret) |
 | `/bookings` | logged as-is |
 
-Two cautions:
-
-- **Do not mutate `PATH_INFO` in place** if routing depends on the real
-  token. The pattern above records the original in
-  `ORIGINAL_FULLPATH`; the booking controller must read the token from
-  there, or the middleware must be mounted to run after routing.
-  A safer variant filters a copy of the env for logging only and leaves
-  routing untouched.
-- **The middleware must cover every path shape that carries a token.**
-  The only such shape in v1 is `GET /bookings/:token`. The cancel route
-  carries its token in the request body, not the path (§6.3), so it is
-  covered by `filter_parameters` and needs no path rule. A middleware
-  that only matches `/bookings/{token}` exactly is therefore correct —
-  but it must not be *widened* to `/bookings/[^/]+/.+`, which would
-  match the cancel shape and redact a non-secret path.
+The tokenless confirmation route (§4.12) means no token can reach a
+`Location` header either. The cancel token stays in the body and is
+covered by `filter_parameters`.
 
 **Keeping the token in the path is still the right call.** The
 out-of-the-box `filter_parameters` support is real, but it protects the
@@ -1335,7 +1336,7 @@ each addition is a new thing that can fail.
 | Excluded | Reason |
 |---|---|
 | **GraphQL** | No API consumer. The only clients are the server-rendered admin and the public booking flow. |
-| **Action Cable / Turbo Streams** | No real-time requirement. The approval queue is email-driven (domain §8). |
+| **Action Cable** | No websocket requirement. The public flow uses HTTP Turbo Streams for its own quote region; nothing broadcasts between users (domain §8). |
 | **Redis + Sidekiq** | Solid Queue is Postgres-backed and runs in-Puma. Redis would be a second stateful service to secure, back up, and monitor — for no gain at this scale. |
 | **Devise / devise_token_auth** | The auth model is a shared env credential plus a session plus a bearer token. Devise would add machinery without adding capability. |
 | **`acts_as_paranoid`** | Soft deletes are explicit `active` booleans in the domain model. `booking_events` is append-only via DB trigger, not soft-delete. |

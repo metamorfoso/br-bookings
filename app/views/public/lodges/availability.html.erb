@@ -1,0 +1,49 @@
+<% content_for :title, @lodge.name %>
+<% content_for :head do %>
+  <meta name="turbo-cache-control" content="no-cache">
+<% end %>
+
+<section class="page-heading">
+  <p><%= link_to "← All lodges", root_path %></p>
+  <h1><%= @lodge.name %></h1>
+  <% if @lodge.description.present? %>
+    <p><%= @lodge.description %></p>
+  <% end %>
+</section>
+
+<%= form_with url: availability_lodge_path(@lodge), method: :get, local: true,
+      html: { class: "date-form" } do |f| %>
+  <label>
+    Check in
+    <%= date_field_tag :start_date, @availability.start_date&.iso8601, required: true %>
+  </label>
+  <label>
+    Check out
+    <%= date_field_tag :end_date, @availability.end_date&.iso8601, required: true %>
+  </label>
+  <%= f.submit "Check availability" %>
+<% end %>
+
+<% if @availability.errors.any? %>
+  <%= render "public/shared/errors", errors: @availability.errors %>
+<% elsif @availability.valid? %>
+  <%= render "public/bookings/availability", availability: @availability %>
+
+  <% if @form_available && @form.present? %>
+    <%= render "public/bookings/form",
+          form: @form,
+          availability: @availability,
+          nonce: session[:booking_nonce] %>
+  <% elsif !@availability.any_offer? %>
+    <p class="notice">
+      <%= @lodge.name %> is not taking bookings for those dates.
+    </p>
+  <% else %>
+    <% if @form.present? && @form.errors.any? %>
+      <%= render "public/shared/errors", errors: @form.errors %>
+    <% end %>
+    <p class="notice">
+      No beds are available for those dates. Try another date range.
+    </p>
+  <% end %>
+<% end %>

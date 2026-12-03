@@ -239,4 +239,54 @@ class BookingSubmitterTest < ActiveSupport::TestCase
     assert_not_nil booking.pending_expires_at
     assert_operator booking.pending_expires_at, :>, Time.current
   end
+
+  # --- Price guard (architecture/09-public-booking-flow-plan.md D6) -------
+
+  test "a matching expected_total submits normally" do
+    build_bed(lodge: @lodge, kind: "bunk")
+
+    booking = bed_booking do |b|
+      build_booking_bed_request(booking: b, bed_kind: "bunk", bed_count: 1)
+    end
+    expected = Pricing::Quote.new(booking).call.total
+
+    BookingSubmitter.new(booking, expected_total: expected).call
+
+    assert_predicate booking, :pending_payment?
+    assert_equal expected, booking.total
+  end
+
+  test "a mismatched expected_total raises PriceChanged and leaves a clean draft" do
+    build_bed(lodge: @lodge, kind: "bunk")
+
+    booking = bed_booking do |b|
+      build_booking_bed_request(booking: b, bed_kind: "bunk", bed_count: 1)
+    end
+
+    error = assert_raises(PriceChanged) do
+      BookingSubmitter.new(booking, expected_total: BigDecimal("1.00")).call
+    end
+
+    assert_equal BigDecimal("1.00"), error.expected
+    assert_operator error.actual, :>, 0
+
+    booking.reload
+    assert_predicate booking, :draft?
+    assert_equal 0, booking.bed_assignments.count
+    assert_equal 0, booking.line_items.count
+    refute booking.priced?
+    refute booking.booking_events.exists?
+  end
+
+  test "no expected_total preserves the existing behaviour" do
+    build_bed(lodge: @lodge, kind: "bunk")
+
+    booking = bed_booking do |b|
+      build_booking_bed_request(booking: b, bed_kind: "bunk", bed_count: 1)
+    end
+
+    BookingSubmitter.new(booking).call
+
+    assert_predicate booking, :pending_payment?
+  end
 end

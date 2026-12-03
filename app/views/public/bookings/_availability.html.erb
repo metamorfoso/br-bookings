@@ -1,0 +1,37 @@
+<div id="availability-summary" class="availability-summary" aria-live="polite">
+  <% if availability.valid? %>
+    <h2>Available beds</h2>
+
+    <% if availability.kinds.any? %>
+      <table class="availability-table">
+        <thead>
+          <tr>
+            <th>Bed kind</th>
+            <th>Beds</th>
+            <th>Free</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% availability.kinds.each do |row| %>
+            <tr>
+              <td><%= bed_kind_label(row[:kind]) %></td>
+              <td><%= row[:total] %></td>
+              <td><%= row[:free] %></td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    <% end %>
+
+    <% if availability.whole_lodge_offered? %>
+      <p class="availability-note">
+        Whole lodge:
+        <strong><%= availability.whole_lodge_available? ? "free" : "not fully free" %></strong>
+      </p>
+    <% end %>
+
+    <% if availability.free_beds.empty? %>
+      <p>No beds are available for these dates.</p>
+    <% end %>
+  <% end %>
+</div>

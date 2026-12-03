@@ -207,6 +207,15 @@ class Pricing::CalculatorTest < ActiveSupport::TestCase
     assert_equal 30, parsed.percentage
   end
 
+  test "bed_count prices the same mix before allocation" do
+    allocated = Pricing::Calculator.new(booking(bed_count: 2), beds: [ @bunk, @double ]).call
+    quoted = Pricing::Calculator.new(booking(bed_count: 2), bed_count: 2).call
+
+    assert_equal allocated.total, quoted.total
+    assert_equal allocated.base_price, quoted.base_price
+    assert_equal 2, quoted.nights.first.beds
+  end
+
   private
 
   def booking(**attributes)

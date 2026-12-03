@@ -14,6 +14,12 @@ gem "bcrypt", "~> 3.1.7"
 # Booking state machine (architecture/03-stack.md §4.6)
 gem "aasm", "~> 6.0"
 
+# Public booking flow: server-rendered HTML over the wire
+# (architecture/09-public-booking-flow-plan.md §6)
+gem "turbo-rails"
+gem "stimulus-rails"
+gem "importmap-rails"
+
 # Versions SQL functions and triggers as Rails migrations (architecture/03-stack.md §4.3)
 gem "fx", "~> 0.12"
 

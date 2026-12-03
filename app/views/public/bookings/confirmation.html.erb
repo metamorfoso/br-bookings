@@ -1,0 +1,37 @@
+<% content_for :title, "Your booking" %>
+<% content_for :head do %>
+  <meta name="turbo-cache-control" content="no-cache">
+<% end %>
+
+<section class="page-heading">
+  <h1>Your booking</h1>
+  <p class="status-copy"><%= status_copy(@booking) %></p>
+</section>
+
+<dl class="booking-details">
+  <dt>Lodge</dt>
+  <dd><%= @booking.lodge.name %></dd>
+
+  <dt>Dates</dt>
+  <dd><%= @booking.start_date.to_fs(:long) %> to <%= @booking.end_date.to_fs(:long) %></dd>
+
+  <dt>Beds</dt>
+  <dd><%= booking_bed_mix(@booking) %></dd>
+
+  <dt>Total</dt>
+  <dd><%= money(@booking.total) %></dd>
+</dl>
+
+<section class="access-link">
+  <h2>Save your access link</h2>
+  <p>
+    This link is the only way back into your booking. No email has been sent,
+    so save or bookmark it now.
+  </p>
+  <p>
+    <a href="<%= booking_url(session[:booking_token]) %>"
+       data-turbo-prefetch="false"><%= booking_url(session[:booking_token]) %></a>
+  </p>
+</section>
+
+<p><%= link_to "Book another stay", root_path %></p>

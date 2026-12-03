@@ -1,0 +1,16 @@
+<% content_for :title, "Review your booking" %>
+<% content_for :head do %>
+  <meta name="turbo-cache-control" content="no-cache">
+<% end %>
+
+<section class="page-heading">
+  <h1>Review your booking</h1>
+  <p>Check the price below, then confirm to hold the beds.</p>
+</section>
+
+<%= render "public/bookings/availability", availability: @availability %>
+
+<%= render "public/bookings/form",
+      form: @form,
+      availability: @availability,
+      nonce: session[:booking_nonce] %>

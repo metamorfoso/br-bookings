@@ -20,9 +20,36 @@
 
     <%# Includes all stylesheet files in app/assets/stylesheets %>
     <%= stylesheet_link_tag :app %>
+    <%= javascript_importmap_tags %>
   </head>
 
   <body>
-    <%= yield %>
+    <header class="site-header">
+      <%= link_to "Book a stay", root_path, class: "site-title" %>
+      <% if respond_to?(:member_session_available?) && member_session_available? %>
+        <nav class="member-nav">
+          <% if member_verified? %>
+            <span>Member mode</span>
+            <%= button_to "Leave member mode", member_logout_path, method: :delete,
+                  class: "link-button" %>
+          <% else %>
+            <%= form_with url: member_verify_path, method: :post, class: "member-form" do |f| %>
+              <%= hidden_field_tag :return_to, request.fullpath %>
+              <%= f.password_field :credential, placeholder: "Member credential",
+                    autocomplete: "current-password", required: true %>
+              <%= f.submit "Enter member mode" %>
+            <% end %>
+          <% end %>
+        </nav>
+      <% end %>
+    </header>
+
+    <% flash.each do |type, message| %>
+      <p class="flash flash-<%= type %>"><%= message %></p>
+    <% end %>
+
+    <main class="container">
+      <%= yield %>
+    </main>
   </body>
 </html>

@@ -2,7 +2,7 @@
 
 Tracks decisions made and work remaining across the architecture docs.
 
-**Last updated:** after implementing the booking-creation slice
+**Last updated:** after implementing the public booking-flow slice
 
 ---
 
@@ -11,7 +11,7 @@ Tracks decisions made and work remaining across the architecture docs.
 | Area | State |
 |---|---|
 | Domain model | **Implemented** — roomless bed-centric model; 19 entities in the roomless schema, 8 open items (§11.17) |
-| Service layer | **Implemented** — target resolution, bed allocation, pricing, draft discard, cancellation, booking creation, and hold expiry are built; admin/public UI and email are not |
+| Service layer | **Implemented** — target resolution, bed allocation, pricing, draft discard, cancellation, booking creation, hold expiry, and the public booking flow are built; admin UI and email are not |
 | Operations / logging / access | **Draft** — 4 open items (§9) |
 | Stack decision | **Decided** — Rails 8.1 + Ruby 3.4 + Postgres + Kamal (`03-stack.md`) |
 | Privacy policy | **Not started** — required before launch |
@@ -26,6 +26,7 @@ Tracks decisions made and work remaining across the architecture docs.
 - `06-pricing-services-plan.md` — the pricing slice: the three-layer engine, snapshots, line items, and decisions D1–D8
 - `07-cancellation-services-plan.md` — the cancellation slice: draft discard, policy resolution, refunds, snapshots, and decisions D1–D13
 - `08-booking-creation-plan.md` — the booking-creation slice: draft creation, the request rows, the `bed_count` invariant, and the 24-hour hold expiry on submit and approval (built)
+- `09-public-booking-flow-plan.md` — the public flow: availability, live quote, guarded submit, tokenless confirmation, access link, cancellation, Hotwire, token redaction, and rate limits (built)
 
 ---
 
@@ -301,6 +302,38 @@ Built per `08-booking-creation-plan.md`.
 - [x] **Tests** — creation, normalisation, guards, submit/approve and draft
       discard integration, model hooks, sweep idempotency, and the job;
       full suite 420 runs / 1175 assertions, green
+
+### Public booking flow
+
+Built per `09-public-booking-flow-plan.md`.
+
+- [x] **Hotwire foundation** — `turbo-rails`, `stimulus-rails`, and
+      `importmap-rails` installed with no Node or bundler; Turbo Drive for
+      navigation, HTTP Turbo Streams for the summary region, and Stimulus
+      for debounce and the whole-lodge toggle
+- [x] **Availability** — active lodge list, date-range validation (past,
+      reversed, over 60 nights), `Public::LodgeAvailability` as a read-only
+      presenter over `Availability::BedAvailability`, and an initial
+      server-rendered quote
+- [x] **Live quote** — `Pricing::Quote` and `Calculator#bed_count` price the
+      requested mix without allocating; `POST /bookings/review` writes
+      nothing and returns a Turbo Stream summary or the no-JS review page
+- [x] **Guarded submit** — `BookingSubmitter#expected_total` compares the
+      locked total with the quoted total, raises `PriceChanged`, and rolls
+      back the assignments, snapshot, line items, and event. A handled
+      failure discards the clean draft and streams the new summary
+- [x] **Confirmation and access** — tokenless `GET /bookings/confirmation`
+      backed by the session, bearer `GET /bookings/:token`, truthful status
+      copy that never claims a payment was taken
+- [x] **Self-service cancellation** — preview and form on the access page,
+      token in the body, `expected_refund_amount` staleness guard,
+      post-cancel redirect to the tokenless confirmation
+- [x] **Security** — shared member credential with a 12-hour session,
+      `filtered_path` token redaction, `no-store`/`no-referrer` headers,
+      no Turbo prefetch on the access link, and per-action rate limits
+- [x] **Tests** — quote, submitter guard, availability presenter, form
+      object, availability/quote/flow/cancellation integration, and token
+      redaction; full suite 481 runs / 1449 assertions, green
 
 ### Stack
 
