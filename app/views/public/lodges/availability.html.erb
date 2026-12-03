@@ -12,6 +12,7 @@
 </section>
 
 <%= form_with url: availability_lodge_path(@lodge), method: :get, local: true,
+      data: { controller: "availability-dates" },
       html: { class: "date-form" } do |f| %>
   <label>
     Check in
@@ -21,7 +22,10 @@
     Check out
     <%= date_field_tag :end_date, @availability.end_date&.iso8601, required: true %>
   </label>
-  <%= f.submit "Check availability" %>
+
+  <noscript>
+    <%= f.submit "Check availability" %>
+  </noscript>
 <% end %>
 
 <% if @availability.errors.any? %>
