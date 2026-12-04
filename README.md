@@ -85,8 +85,9 @@ saying which bed kinds and how many of each, rather than a polymorphic
 
 ## Local setup
 
-Prerequisites: rbenv with Ruby 3.4.9, Homebrew PostgreSQL 17, and libvips
-(for Active Storage image variants).
+Prerequisites: rbenv with Ruby 3.4.9, Homebrew PostgreSQL 17, libvips
+(for Active Storage image variants), and Google Chrome (for the real-browser
+system tests).
 
 ```bash
 # 1. Ruby
@@ -113,10 +114,14 @@ If PostgreSQL is on the default port, omit `PGPORT`.
 ## Tests and linting
 
 ```bash
-bin/ci          # rubocop, bundler-audit, brakeman, tests, seeds
+bin/ci          # rubocop, bundler-audit, brakeman, tests, seeds, system tests
 bin/rails test
+bin/e2e         # real-browser system tests in headless Chrome
 bin/rubocop
 ```
+
+The system tests use Cuprite. Set `BROWSER_PATH` if Chrome is not found
+automatically.
 
 ## Background jobs
 

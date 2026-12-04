@@ -1,0 +1,11 @@
+#!/usr/bin/env ruby
+# Real-browser system tests. Chrome is required; Cuprite drives it headless.
+#
+# Run one file with:
+#   PARALLEL_WORKERS=1 bin/rails test test/system/booking_flow_test.rb
+require "rbconfig"
+
+ENV["RAILS_ENV"] ||= "test"
+ENV["PARALLEL_WORKERS"] ||= "1"
+
+exec RbConfig.ruby, "bin/rails", "test:system"

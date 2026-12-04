@@ -1,0 +1,88 @@
+require "application_system_test_case"
+
+# The full public path, exercised in a real browser. The request-level
+# integration tests cannot catch a Turbo frame swallowing a redirect or a
+# Stimulus validation message, so this test covers both.
+class BookingFlowTest < ApplicationSystemTestCase
+  START = Time.zone.today + 30
+  NEW_START = START + 2
+  NEW_END = START + 4
+
+  setup do
+    @lodge = build_bookable_lodge(name: "E2E Lodge")
+    build_bed(lodge: @lodge, kind: "bunk")
+    build_bed(lodge: @lodge, kind: "bunk")
+    build_pricing_table(
+      lodge: @lodge,
+      cells: { "bed" => { "weekday" => 70.0, "saturday" => 80.0 } }
+    )
+  end
+
+  test "a guest changes dates and completes a booking" do
+    visit availability_lodge_path(
+      @lodge,
+      start_date: START.iso8601,
+      end_date: (START + 1).iso8601
+    )
+
+    assert_text "E2E Lodge"
+    assert_no_selector ".summary-message"
+
+    fill_in "Name", with: "E2E Guest"
+    fill_in "Email", with: "e2e@example.com"
+    fill_in "Phone", with: "021 555 0100"
+
+    page.execute_script(<<~JS)
+      window.__e2eNoReload = true
+      const start = document.querySelector("input[name='start_date']:not([type=hidden])")
+      const end = document.querySelector("input[name='end_date']:not([type=hidden])")
+      start.value = "#{NEW_START.iso8601}"
+      end.value = "#{NEW_END.iso8601}"
+      end.dispatchEvent(new Event("change", { bubbles: true }))
+    JS
+
+    assert_text "2 nights"
+    assert_equal true, page.evaluate_script("window.__e2eNoReload")
+    assert_field "Name", with: "E2E Guest"
+    assert_text "Cancellation policy"
+
+    find("input[name='bed_counts[bunk]']").set("2")
+    assert_text "2 nights, 2 beds."
+    assert_selector "[data-booking-quote-target='confirm']:not([disabled])"
+
+    click_button "Confirm and hold these beds"
+
+    assert_text "Pay for your booking"
+    assert_current_path new_booking_payment_path
+    assert_selector "header.site-header"
+    assert_text "Your details"
+    assert_text "E2E Guest"
+    assert_text "e2e@example.com"
+
+    booking = Booking.order(:created_at).last
+    assert_predicate booking, :pending_payment?
+    assert_equal "E2E Guest", booking.contact_name
+    assert_equal 2, booking.bed_count
+
+    click_button "Pay now"
+
+    assert_text "Your booking is confirmed."
+    assert_match %r{\A/bookings/[A-Za-z0-9_-]+\z}, current_path
+    assert_selector "header.site-header"
+    assert_predicate booking.reload, :confirmed?
+  end
+
+  test "an over-request is blocked before it reaches the server" do
+    visit availability_lodge_path(
+      @lodge,
+      start_date: START.iso8601,
+      end_date: (START + 1).iso8601
+    )
+
+    find("input[name='bed_counts[bunk]']").set("3")
+
+    assert_text "Value must be less than or equal to 2."
+    assert_selector "[data-booking-quote-target='confirm'][disabled]"
+    refute_match(/2 beds/, page.text)
+  end
+end
