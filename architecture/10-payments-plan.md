@@ -97,12 +97,17 @@ Lodge list
     303 GET /bookings/payment
         |
         v
-  Payment screen (tokenless)
+  Payment review (tokenless)
     Booking summary
+    Contact details
     Amount due
     Hold expiry
-    [Pay now]
-    Access link as a fallback
+    [Continue to test payment]
+        |
+        v
+  Stub provider page (development/test only)
+    Explicitly marked as a mock
+    [Pay now (test)]
         |
         v
   Stub: POST /bookings/pay, token in the body
@@ -166,8 +171,8 @@ cancellation preview.
 | D1 | What is the seam? | `Payments::Capture` is the only writer of charge Payments and the only caller of `Booking#confirm!`. |
 | D2 | Where does the form submit? | `POST /bookings` redirects a bed booking to the payment screen. A whole-lodge request goes to the access page. |
 | D3 | Is the payment screen tokenless? | Yes. It reads `session[:booking_token]`. The token is in the form body, not the URL. |
-| D4 | What does the stub look like? | A local HTML payment page with the amount, hold expiry, and a Pay button. It posts to `POST /bookings/pay`. |
-| D5 | What does a real provider look like? | The same payment screen creates a hosted checkout and redirects away. The provider calls back to a tokenless return route. The callback calls the same `Payments::Capture`. |
+| D4 | What does the stub look like? | A separate, explicitly marked provider page at `GET /bookings/payment/stub`. It shows the amount, hold expiry, and a test Pay button, and posts to `POST /bookings/pay`. It is fenced off from the review screen so it cannot be mistaken for production UI. |
+| D5 | What does a real provider look like? | The payment review creates a hosted checkout and redirects away. The provider calls back to a tokenless return route. The callback calls the same `Payments::Capture`. |
 | D6 | When is the booking confirmed? | Only after the success callback. The payment screen does not confirm. |
 | D7 | Where does the member land after payment? | `GET /bookings/:token`, the confirmation page with the token in the URL. |
 | D8 | Is the tokenless confirmation page kept? | No. The access page is the confirmation page. `GET /bookings/confirmation` is removed. |
@@ -297,21 +302,35 @@ Model changes:
 ### `Public::PaymentsController#new`
 
 - `before_action :set_token_page_headers`
-- Read `session[:booking_token]`.
-- Find the booking by token.
-- Redirect to root if there is no token or booking.
-- If `pending_payment`, render the payment page.
+- `before_action :set_pending_booking` reads `session[:booking_token]`,
+  finds the booking, and redirects when the booking is missing or not
+  payable.
+- If `pending_payment`, render the payment review.
 - If `confirmed`, redirect to `booking_path(token)`.
 - If `pending_admin_approval`, redirect to `booking_path(token)`.
 - If `abandoned` or `cancelled`, redirect to `booking_path(token)`.
 
-The payment page shows:
+The payment review shows:
 
 - booking summary and amount due
 - hold expiry
-- “Test payment. No real money will be taken.” when the stub is enabled
-- the pay form with the token in a hidden field
-- the access link as a fallback, with `data-turbo-prefetch="false"`
+- contact details
+- “Continue to test payment” when the stub is enabled, or a notice that
+  payment is not configured
+
+It intentionally has no access link. The review is not a durable booking
+surface; the token-bearing page is only reached after the provider callback.
+
+### `Public::PaymentsController#stub`
+
+- Same session lookup and status guards as `#new`.
+- Return 404 unless `Payments.stub_enabled?`.
+- Render a separate view marked “Stub payment provider”.
+- Show the amount, hold expiry, and “Pay now (test)”.
+- Post to `POST /bookings/pay` with the token in the body.
+
+This endpoint is the local stand-in for the hosted provider page. It is
+development/test only and must never be the production payment surface.
 
 ### `Public::PaymentsController#create`
 
@@ -321,8 +340,8 @@ The payment page shows:
 - Call `Payments::Capture`.
 - On success, set `session[:booking_token] = token` and redirect to
   `booking_path(token)` with a notice.
-- On `Payments::ServiceError`, re-render the payment page with 422 and the
-  error. Do not redirect to a token-bearing path.
+- On `Payments::ServiceError`, re-render the stub provider page with 422
+  and the error. Do not redirect to a token-bearing path.
 
 ### `Public::BookingsController#create`
 

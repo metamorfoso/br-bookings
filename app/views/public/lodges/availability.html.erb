@@ -17,12 +17,17 @@
         html: { class: "date-form" } do |f| %>
     <label>
       Check in
-      <%= date_field_tag :start_date, @availability.start_date&.iso8601, required: true %>
+      <%= date_field_tag :start_date, @availability.start_date&.iso8601,
+            required: true, min: @availability.today.iso8601 %>
     </label>
     <label>
       Check out
-      <%= date_field_tag :end_date, @availability.end_date&.iso8601, required: true %>
+      <%= date_field_tag :end_date, @availability.end_date&.iso8601,
+            required: true,
+            min: ((@availability.start_date || @availability.today) + 1).iso8601 %>
     </label>
+
+    <p class="date-hint" data-availability-dates-target="error" role="status" hidden></p>
 
     <noscript>
       <%= f.submit "Check availability" %>

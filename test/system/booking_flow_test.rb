@@ -64,12 +64,50 @@ class BookingFlowTest < ApplicationSystemTestCase
     assert_equal "E2E Guest", booking.contact_name
     assert_equal 2, booking.bed_count
 
-    click_button "Pay now"
+    click_link "Continue to test payment"
+
+    assert_current_path stub_booking_payment_path
+    assert_text(/stub payment provider/i)
+    assert_text "Test checkout"
+
+    click_button "Pay now (test)"
 
     assert_text "Your booking is confirmed."
     assert_match %r{\A/bookings/[A-Za-z0-9_-]+\z}, current_path
     assert_selector "header.site-header"
     assert_predicate booking.reload, :confirmed?
+  end
+
+  test "a start date past the current end does not wipe the form" do
+    visit availability_lodge_path(
+      @lodge,
+      start_date: START.iso8601,
+      end_date: (START + 1).iso8601
+    )
+
+    fill_in "Name", with: "Transition Guest"
+    fill_in "Email", with: "transition@example.com"
+    fill_in "Phone", with: "021 555 0111"
+
+    page.execute_script(<<~JS)
+      window.__e2eNoReload = true
+      const start = document.querySelector("input[name='start_date']:not([type=hidden])")
+      start.value = "#{NEW_START.iso8601}"
+      start.dispatchEvent(new Event("change", { bubbles: true }))
+    JS
+
+    assert_text "Check-out must be after check-in."
+    assert_equal true, page.evaluate_script("window.__e2eNoReload")
+    assert_field "Name", with: "Transition Guest"
+
+    page.execute_script(<<~JS)
+      const end = document.querySelector("input[name='end_date']:not([type=hidden])")
+      end.value = "#{NEW_END.iso8601}"
+      end.dispatchEvent(new Event("change", { bubbles: true }))
+    JS
+
+    assert_text "2 nights"
+    assert_field "Name", with: "Transition Guest"
   end
 
   test "an over-request is blocked before it reaches the server" do

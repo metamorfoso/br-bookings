@@ -1,0 +1,41 @@
+<% content_for :title, "Stub payment provider" %>
+<% content_for :head do %>
+  <meta name="turbo-cache-control" content="no-cache">
+<% end %>
+
+<section class="stub-payment">
+  <p class="stub-payment-badge">Stub payment provider</p>
+
+  <h1>Test checkout</h1>
+  <p>
+    This page stands in for the hosted payment provider. It exists only in
+    development and test, captures the payment synchronously, and returns
+    through the same callback a real provider would use.
+  </p>
+
+  <% if @error.present? %>
+    <ul class="errors">
+      <li><%= @error %></li>
+    </ul>
+  <% end %>
+
+  <dl class="booking-details">
+    <dt>Lodge</dt>
+    <dd><%= @booking.lodge.name %></dd>
+
+    <dt>Amount due</dt>
+    <dd><%= money(@booking.total) %></dd>
+
+    <% if @booking.pending_expires_at.present? %>
+      <dt>Hold expires</dt>
+      <dd><%= @booking.pending_expires_at.to_fs(:long) %></dd>
+    <% end %>
+  </dl>
+
+  <p class="notice">Test payment. No real money will be taken.</p>
+
+  <%= form_with url: booking_payment_path, method: :post, local: true do |f| %>
+    <%= hidden_field_tag :token, session[:booking_token] %>
+    <%= f.submit "Pay now (test)", class: "confirm-button" %>
+  <% end %>
+</section>

@@ -11,7 +11,7 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     build_pricing_table(lodge: @lodge)
   end
 
-  test "a bed booking submit lands on the payment screen" do
+  test "a bed booking submit lands on the payment review" do
     submit_bed_booking
 
     assert_response :see_other
@@ -20,8 +20,10 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     follow_redirect!
     assert_response :success
     assert_select ".booking-details"
-    assert_select "form[action='#{booking_payment_path}']"
-    assert_match(/Test payment. No real money will be taken./, response.body)
+    assert_select "a[href='#{stub_booking_payment_path}']", text: "Continue to test payment"
+    assert_select "form[action='#{booking_payment_path}']", count: 0
+    assert_select ".access-link", count: 0
+    refute_match(/Test payment. No real money will be taken./, response.body)
   end
 
   test "a whole-lodge submit lands on the access page, not the payment screen" do
@@ -46,7 +48,7 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     assert_predicate Booking.find_by_confirmation_token(token), :pending_admin_approval?
   end
 
-  test "the payment screen shows the amount, hold expiry and pay form" do
+  test "the payment review shows the amount, hold expiry and contact details" do
     submit_bed_booking
     follow_redirect!
 
@@ -66,11 +68,27 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     end
     assert_match(/NZ\$ #{Pricing::Amounts.format(booking.total)}/, response.body)
     assert_match(/#{Regexp.escape(booking.pending_expires_at.to_fs(:long))}/, response.body)
-    assert_select "input[type='hidden'][name='token']"
-    assert_select "input[type='submit'][value='Pay now']"
+    assert_select "a[href='#{stub_booking_payment_path}']", text: "Continue to test payment"
+    assert_select "input[type='hidden'][name='token']", count: 0
+    assert_select "input[type='submit'][value='Pay now (test)']", count: 0
   end
 
-  test "the payment screen hides the pay form when the stub is disabled" do
+  test "the stub provider page shows the fenced test checkout" do
+    submit_bed_booking
+    follow_redirect!
+
+    get stub_booking_payment_path
+
+    assert_response :success
+    assert_select ".stub-payment-badge", text: "Stub payment provider"
+    assert_select ".stub-payment" do
+      assert_match(/stands in for the hosted payment provider/, response.body)
+      assert_select "input[type='hidden'][name='token']"
+      assert_select "input[type='submit'][value='Pay now (test)']"
+    end
+  end
+
+  test "the payment review hides the stub handoff when the stub is disabled" do
     submit_bed_booking
     follow_redirect!
 
@@ -78,21 +96,37 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
       get new_booking_payment_path
 
       assert_response :success
-      assert_select "form[action='#{booking_payment_path}']", count: 0
-      assert_select "input[type='submit'][value='Pay now']", count: 0
+      assert_select "a[href='#{stub_booking_payment_path}']", count: 0
+      assert_match(/Payment is not configured yet/, response.body)
       refute_match(/Test payment. No real money will be taken./, response.body)
     end
   end
 
-  test "the payment screen and confirmation are no-store and no-referrer" do
+  test "the stub provider page is 404 when the stub is disabled" do
     submit_bed_booking
     follow_redirect!
+
+    with_payment_processor("manual") do
+      get stub_booking_payment_path
+
+      assert_response :not_found
+    end
+  end
+
+  test "the payment review, stub and confirmation are no-store and no-referrer" do
+    token, = create_pending_booking
+
+    get booking_path(token)
+    get new_booking_payment_path
 
     assert_equal "no-store", response.headers["Cache-Control"]
     assert_equal "no-referrer", response.headers["Referrer-Policy"]
 
-    token = response.body[%r{/bookings/([A-Za-z0-9_-]{20,})}, 1]
-    assert token.present?
+    get stub_booking_payment_path
+
+    assert_equal "no-store", response.headers["Cache-Control"]
+    assert_equal "no-referrer", response.headers["Referrer-Policy"]
+
     post booking_payment_path, params: { token: token }
     follow_redirect!
 

@@ -55,21 +55,8 @@
 </section>
 
 <% if @stub_enabled %>
-  <p class="notice">Test payment. No real money will be taken.</p>
-
-  <%= form_with url: booking_payment_path, method: :post, local: true do |f| %>
-    <%= hidden_field_tag :token, session[:booking_token] %>
-    <%= f.submit "Pay now", class: "confirm-button" %>
-  <% end %>
+  <%= link_to "Continue to test payment", stub_booking_payment_path,
+        class: "confirm-button" %>
+<% else %>
+  <p class="notice">Payment is not configured yet. Your booking is still held.</p>
 <% end %>
-
-<section class="access-link">
-  <h2>Your booking</h2>
-  <p>You can return to this booking without paying.</p>
-  <p>
-    <%= link_to "View your booking", booking_path(session[:booking_token]),
-          data: { turbo_prefetch: false } %>
-  </p>
-</section>
-
-<p><%= link_to "Book another stay", root_path %></p>

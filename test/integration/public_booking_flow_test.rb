@@ -37,9 +37,12 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
     follow_redirect!
     assert_response :success
     assert_select ".booking-details"
-    assert_match(/Pay now/, response.body)
-    token = response.body[%r{/bookings/([A-Za-z0-9_-]{20,})}, 1]
-    assert token.present?, "payment screen should show the access link"
+    assert_select "a[href='#{stub_booking_payment_path}']", text: "Continue to test payment"
+
+    get stub_booking_payment_path
+    assert_response :success
+    token = hidden_value("token", response.body)
+    assert token.present?, "stub provider should carry the booking token"
 
     booking = Booking.order(:created_at).last
     assert_predicate booking, :pending_payment?
