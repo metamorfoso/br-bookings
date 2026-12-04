@@ -20,6 +20,8 @@ class TokenRedactionTest < ActiveSupport::TestCase
       /bookings/payment?x=1
       /bookings/payment/return
       /bookings/pay
+      /bookings/review
+      /bookings/review?x=1
       /bookings/cancel
     ].each do |path|
       assert_equal path, request_for(path).filtered_path, "expected #{path} to be left unchanged"
@@ -45,6 +47,7 @@ class TokenRedactionTest < ActiveSupport::TestCase
       http://www.example.com/bookings/payment
       http://www.example.com/bookings/pay
       http://www.example.com/bookings/payment/return
+      http://www.example.com/bookings/review
       http://www.example.com/bookings/cancel
       /bookings
     ].each do |location|

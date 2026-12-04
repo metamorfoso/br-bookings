@@ -15,6 +15,7 @@ module RedirectTokenRedaction
     (?!
       payment (?:[/?#]|\z) |
       pay     (?:[/?#]|\z) |
+      review  (?:[/?#]|\z) |
       cancel  (?:[/?#]|\z)
     )
     [A-Za-z0-9_-]+
