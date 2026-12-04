@@ -22,18 +22,6 @@
   <dd><%= money(@booking.total) %></dd>
 </dl>
 
-<section class="access-link">
-  <h2>Save your access link</h2>
-  <p>
-    This link is the only way back into your booking. No email has been sent,
-    so save or bookmark it now.
-  </p>
-  <p>
-    <a href="<%= booking_url(params[:token]) %>"
-       data-turbo-prefetch="false"><%= booking_url(params[:token]) %></a>
-  </p>
-</section>
-
 <% if @cancellation_error.present? %>
   <p class="errors"><%= @cancellation_error %></p>
 <% end %>
@@ -56,9 +44,7 @@
   <%= render "public/bookings/cancellation",
         booking: @booking,
         preview: @preview,
-        token: params[:token],
-        reason: params[:reason],
-        explanation: params[:explanation] %>
+        token: params[:token] %>
 <% end %>
 
 <p><%= link_to "Back to lodges", root_path %></p>

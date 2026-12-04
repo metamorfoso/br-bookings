@@ -43,14 +43,11 @@
 <% end %>
 
 <section class="access-link">
-  <h2>Save your access link</h2>
+  <h2>Your booking</h2>
+  <p>You can return to this booking without paying.</p>
   <p>
-    This link is the only way back into your booking. No email has been sent,
-    so save or bookmark it now.
-  </p>
-  <p>
-    <a href="<%= booking_url(session[:booking_token]) %>"
-       data-turbo-prefetch="false"><%= booking_url(session[:booking_token]) %></a>
+    <%= link_to "View your booking", booking_path(session[:booking_token]),
+          data: { turbo_prefetch: false } %>
   </p>
 </section>
 

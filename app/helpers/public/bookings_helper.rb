@@ -48,12 +48,6 @@ module Public
       end
     end
 
-    def self_service_reasons
-      BookingCanceller::SELF_SERVICE_REASONS.map do |reason|
-        [ reason.humanize, reason ]
-      end
-    end
-
     def cancellation_copy(preview)
       if preview.no_payment_taken?
         "No payment has been taken, so cancelling releases your beds with no refund due."

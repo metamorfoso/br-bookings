@@ -20,7 +20,7 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
 
     assert_difference -> { BookingCancellation.count }, 1 do
       post cancel_booking_path,
-           params: { token: token, reason: "guest_requested", expected_refund_amount: "0.00" }
+           params: { token: token, expected_refund_amount: "0.00" }
     end
 
     assert_response :see_other
@@ -42,8 +42,7 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
 
     assert_difference -> { Payment.where(kind: "refund").count }, 1 do
       post cancel_booking_path,
-           params: { token: token, reason: "member_no_longer_traveling",
-                     expected_refund_amount: booking.total.to_s }
+           params: { token: token, expected_refund_amount: booking.total.to_s }
     end
 
     assert_response :see_other
@@ -54,16 +53,23 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
     assert_equal(-booking.total, refund.amount)
   end
 
-  test "other without an explanation is refused" do
+  test "the public form records a guest-requested cancellation without asking for a reason" do
     token, booking = create_pending_booking
 
-    assert_no_difference -> { BookingCancellation.count } do
-      post cancel_booking_path,
-           params: { token: token, reason: "other", expected_refund_amount: "0.00" }
-    end
+    get booking_path(token)
 
-    assert_response :unprocessable_entity
-    assert_predicate booking.reload, :pending_payment?
+    assert_response :success
+    assert_select "form.cancellation-form"
+    assert_select "select[name='reason']", count: 0
+    assert_select "textarea[name='explanation']", count: 0
+
+    post cancel_booking_path, params: { token: token, expected_refund_amount: "0.00" }
+
+    assert_response :see_other
+    booking.reload
+    assert_predicate booking, :cancelled?
+    assert_equal "guest_requested", booking.booking_cancellation.reason
+    assert_nil booking.booking_cancellation.explanation
   end
 
   test "a changed refund writes nothing and re-displays the new figure" do
@@ -73,7 +79,7 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
 
     assert_no_difference -> { BookingCancellation.count } do
       post cancel_booking_path,
-           params: { token: token, reason: "guest_requested", expected_refund_amount: "1.00" }
+           params: { token: token, expected_refund_amount: "1.00" }
     end
 
     assert_response :unprocessable_entity
@@ -84,11 +90,11 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
   test "an already cancelled booking cannot be cancelled again" do
     token, = create_pending_booking
     post cancel_booking_path,
-         params: { token: token, reason: "guest_requested", expected_refund_amount: "0.00" }
+         params: { token: token, expected_refund_amount: "0.00" }
 
     assert_no_difference -> { BookingCancellation.count } do
       post cancel_booking_path,
-           params: { token: token, reason: "guest_requested", expected_refund_amount: "0.00" }
+           params: { token: token, expected_refund_amount: "0.00" }
     end
 
     assert_response :unprocessable_entity
@@ -97,7 +103,7 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
   test "a cancelled access page shows the record and no form" do
     token, = create_pending_booking
     post cancel_booking_path,
-         params: { token: token, reason: "guest_requested", expected_refund_amount: "0.00" }
+         params: { token: token, expected_refund_amount: "0.00" }
 
     get booking_path(token)
 

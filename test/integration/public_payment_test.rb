@@ -109,7 +109,8 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     assert_equal 1, booking.payments.charges.succeeded.count
     assert_match(/Your booking is confirmed./, response.body)
     assert_select ".booking-details"
-    assert_select ".access-link"
+    assert_select ".access-link", count: 0
+    refute_match(/Save your access link/, response.body)
     assert_select ".cancellation-section"
   end
 

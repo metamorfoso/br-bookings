@@ -7,16 +7,6 @@
     <%= hidden_field_tag :token, token %>
     <%= hidden_field_tag :expected_refund_amount, money_value(preview.actual_refund_amount) %>
 
-    <label>
-      Reason
-      <%= select_tag :reason, options_for_select(self_service_reasons, local_assigns[:reason]) %>
-    </label>
-
-    <label>
-      Explanation (required if you choose "Other")
-      <%= text_area_tag :explanation, local_assigns[:explanation], rows: 3 %>
-    </label>
-
     <%= f.submit "Cancel booking", data: { turbo_confirm: "Cancel this booking?" } %>
   <% end %>
 </section>

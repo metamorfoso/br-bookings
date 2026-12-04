@@ -78,8 +78,7 @@ module Public
       BookingCanceller.new(
         @booking,
         actor: :self_service,
-        reason: params[:reason],
-        explanation: params[:explanation],
+        reason: "guest_requested",
         expected_refund_amount: params[:expected_refund_amount]
       ).call
 
