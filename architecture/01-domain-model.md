@@ -1501,15 +1501,16 @@ no separate "pending" state to keep in sync — the old
 reachable only from a whole-lodge target.
 
 **The hold window.** `Booking.pending_expires_at` records when the hold
-lapses. `AbandonPendingPaymentJob` runs hourly and transitions any
+lapses. `AbandonPendingPaymentJob` runs every minute and transitions any
 booking in `pending_payment` past `pending_expires_at` to `abandoned`,
 deleting its `BedAssignment` rows.
 
-The window is **24 hours from entering `pending_payment`**, not from
-last activity. The trade-off is deliberate: a longer window holds beds
-away from other members for longer; a shorter one risks a member
-losing a booking they were about to pay for. 24 hours matches the
-club's existing expectation of an overnight payment window.
+A self-service bed booking holds for **15 minutes from entering
+`pending_payment`**, not from last activity. The member is already on
+the payment screen when the window starts, so a short window stops an
+abandoned checkout from blocking the beds. An admin-approved whole-lodge
+request gets **24 hours**, because the member may not be online when the
+admin approves it.
 
 The `pending_admin_approval` hold has **no expiry** — a whole-lodge
 request awaiting a committee decision may wait indefinitely, and

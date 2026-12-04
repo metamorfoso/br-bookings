@@ -220,6 +220,7 @@ class BookingCreatorTest < ActiveSupport::TestCase
     assert booking.priced?
     assert_not_nil booking.pending_expires_at
     assert_operator booking.pending_expires_at, :>, Time.current
+    assert_operator booking.pending_expires_at, :<=, Time.current + 16.minutes
     assert booking.booking_events.exists?(event_type: :requested)
   end
 
@@ -242,8 +243,8 @@ class BookingCreatorTest < ActiveSupport::TestCase
 
     assert_predicate booking, :pending_payment?
     assert_not_nil booking.pending_expires_at
-    assert_operator booking.pending_expires_at, :>=, before + Booking::PENDING_HOLD_WINDOW
-    assert_operator booking.pending_expires_at, :<=, Time.current + Booking::PENDING_HOLD_WINDOW
+    assert_operator booking.pending_expires_at, :>=, before + 24.hours
+    assert_operator booking.pending_expires_at, :<=, Time.current + 24.hours
   end
 
   test "creator then DraftDiscarder removes the draft" do

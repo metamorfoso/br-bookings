@@ -157,7 +157,7 @@ class BookingTest < ActiveSupport::TestCase
     assert booking.cancelled?
   end
 
-  test "approval starts the 24-hour hold window" do
+  test "approval starts the approved-payment window" do
     booking = build_booking(lodge: @lodge)
     booking.submit_for_approval
 
@@ -166,8 +166,8 @@ class BookingTest < ActiveSupport::TestCase
 
     assert_predicate booking, :pending_payment?
     assert_not_nil booking.reload.pending_expires_at
-    assert_operator booking.pending_expires_at, :>=, before + Booking::PENDING_HOLD_WINDOW
-    assert_operator booking.pending_expires_at, :<=, Time.current + Booking::PENDING_HOLD_WINDOW
+    assert_operator booking.pending_expires_at, :>=, before + 24.hours
+    assert_operator booking.pending_expires_at, :<=, Time.current + 24.hours
   end
 
   test "abandon records the old and new status names in the diff" do

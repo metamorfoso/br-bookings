@@ -10,6 +10,12 @@
 > This plan supersedes `09-public-booking-flow-plan.md` D7 and the tokenless
 > confirmation page. The payment step now follows the booking form, and the
 > confirmation page is the bearer-token access page.
+>
+> **Update 2026-12-04:** the self-service hold is now 15 minutes and the sweep
+> runs every minute; an admin-approved whole-lodge request keeps its 24-hour
+> payment window. The confirmation page no longer shows a "save your access
+> link" section, and the public cancellation form records `guest_requested`
+> without asking for a reason.
 
 ---
 

@@ -1,4 +1,4 @@
-# Abandons `pending_payment` holds whose 24-hour window has lapsed (domain
+# Abandons `pending_payment` holds whose payment window has lapsed (domain
 # §4.4, decision D11 in architecture/08-booking-creation-plan.md).
 #
 # A hold is a real allocation: the beds are written as `BedAssignment` rows

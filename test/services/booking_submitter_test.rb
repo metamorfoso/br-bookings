@@ -63,7 +63,7 @@ class BookingSubmitterTest < ActiveSupport::TestCase
 
     assert_not_nil booking.pending_expires_at
     assert_operator booking.pending_expires_at, :>, Time.current
-    assert_operator booking.pending_expires_at, :<=, Time.current + Booking::PENDING_HOLD_WINDOW + 1.minute
+    assert_operator booking.pending_expires_at, :<=, Time.current + 16.minutes
   end
 
   test "a whole-lodge booking goes to admin approval and has no expiry" do

@@ -15,4 +15,4 @@ production:
     schedule: every hour at minute 12
   abandon_pending_payment:
     class: AbandonPendingPaymentJob
-    schedule: every hour
+    schedule: every minute

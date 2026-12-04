@@ -1,5 +1,5 @@
 module Payments
-  # Raised when the 24-hour bed hold has lapsed but the sweep has not yet
+  # Raised when the bed hold has lapsed but the sweep has not yet
   # abandoned the booking (§7, §13). No money moves.
   class HoldExpired < ServiceError
     attr_reader :booking

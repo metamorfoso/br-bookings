@@ -25,8 +25,16 @@ class Booking < ApplicationRecord
   # The actor identifiers used by the audit trail (domain §1, §9).
   SHARED_MEMBER_CREDENTIAL = BookingEvent::SHARED_MEMBER_CREDENTIAL
 
-  # How long a bed hold lasts once the booking leaves draft (domain §4.4).
-  PENDING_HOLD_WINDOW = 24.hours
+  # How long a self-service bed hold lasts once the booking leaves draft
+  # (domain §4.4). Short enough that an abandoned payment screen stops
+  # blocking the beds; the member is already on the payment screen when it
+  # starts.
+  PENDING_HOLD_WINDOW = 15.minutes
+
+  # How long an approved whole-lodge request has to be paid. Approval is an
+  # admin action and the member may not be online when it happens, so this
+  # window is deliberately longer than the self-service hold.
+  APPROVED_PAYMENT_WINDOW = 24.hours
 
   enum :status, {
     draft: 0,
@@ -128,10 +136,10 @@ class Booking < ApplicationRecord
     end
 
     event :approve do
-      # Entering `pending_payment` starts the same 24-hour hold window as a
-      # submit (domain §4.4). Setting it in the before hook means the expiry
-      # lands in the same update as the status change.
-      before { self.pending_expires_at = Time.current + PENDING_HOLD_WINDOW }
+      # Entering `pending_payment` starts the approved-payment window. This
+      # is longer than the self-service hold because the member may not be
+      # online when the admin approves.
+      before { self.pending_expires_at = Time.current + APPROVED_PAYMENT_WINDOW }
       after { record_event(:admin_approved) }
       transitions from: :pending_admin_approval, to: :pending_payment
     end
