@@ -7,6 +7,11 @@
 §6, §7.0, §7.1, §7.3, §9, §11.4, §11.7; `03-stack.md` §4.12, §6.1–§6.5;
 `02-operations.md` §3.3; `STATUS.md`; `TODO.md`.
 
+> **Update 2026-12-04:** `10-payments-plan.md` supersedes decision D7 and
+> the tokenless confirmation page. A bed booking now goes from the form to a
+> tokenless payment screen, and the bearer-token access page is the
+> confirmation page. Whole-lodge requests still land on the access page.
+
 > **Update 2026-12-03:** party size was removed from the system. The
 > booking is for beds only. There is no party-size input, no stored
 > `party_size`, and no capacity check. Where this document still mentions

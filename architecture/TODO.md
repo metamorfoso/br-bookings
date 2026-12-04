@@ -2,7 +2,7 @@
 
 Tracks decisions made and work remaining across the architecture docs.
 
-**Last updated:** after implementing the public booking-flow slice
+**Last updated:** after implementing the payments slice
 
 ---
 
@@ -11,7 +11,7 @@ Tracks decisions made and work remaining across the architecture docs.
 | Area | State |
 |---|---|
 | Domain model | **Implemented** — roomless bed-centric model; 19 entities in the roomless schema, 8 open items (§11.17) |
-| Service layer | **Implemented** — target resolution, bed allocation, pricing, draft discard, cancellation, booking creation, hold expiry, and the public booking flow are built; admin UI and email are not |
+| Service layer | **Implemented** — target resolution, bed allocation, pricing, draft discard, cancellation, booking creation, hold expiry, the public booking flow, and the stub payments seam are built; Stripe, provider refunds, admin UI, and email are not |
 | Operations / logging / access | **Draft** — 4 open items (§9) |
 | Stack decision | **Decided** — Rails 8.1 + Ruby 3.4 + Postgres + Kamal (`03-stack.md`) |
 | Privacy policy | **Not started** — required before launch |
@@ -26,7 +26,8 @@ Tracks decisions made and work remaining across the architecture docs.
 - `06-pricing-services-plan.md` — the pricing slice: the three-layer engine, snapshots, line items, and decisions D1–D8
 - `07-cancellation-services-plan.md` — the cancellation slice: draft discard, policy resolution, refunds, snapshots, and decisions D1–D13
 - `08-booking-creation-plan.md` — the booking-creation slice: draft creation, the request rows, the `bed_count` invariant, and the 24-hour hold expiry on submit and approval (built)
-- `09-public-booking-flow-plan.md` — the public flow: availability, live quote, guarded submit, tokenless confirmation, access link, cancellation, Hotwire, token redaction, and rate limits (built)
+- `09-public-booking-flow-plan.md` — the public flow: availability, live quote, guarded submit, access link, cancellation, Hotwire, token redaction, and rate limits (built; D7 and the tokenless confirmation page superseded by `10-payments-plan.md`)
+- `10-payments-plan.md` — the payment seam: `Payments::Capture`, the stub processor, the tokenless payment screen, the token-bearing confirmation page, one-charge enforcement, and redirect-log redaction (built)
 
 ---
 
@@ -333,6 +334,41 @@ Built per `09-public-booking-flow-plan.md`.
 - [x] **Tests** — quote, submitter guard, availability presenter, form
       object, availability/quote/flow/cancellation integration, and token
       redaction; full suite 479 runs / 1446 assertions, green
+
+### Payments seam
+
+Built per `10-payments-plan.md`.
+
+- [x] **Processor seam** — `Payments::Capture` is the only writer of
+      succeeded charge `Payment` rows and the only payment caller of
+      `Booking#confirm!`; `Payments::StubProcessor` is synchronous and
+      side-effect free; a future provider returns the same
+      `Payments::Result`
+- [x] **Payment-first flow** — a bed submit redirects to the tokenless
+      payment screen (token in the session and form body), and payment
+      success redirects to the bearer-token access page, now the
+      confirmation page. A whole-lodge request still goes to the access
+      page for approval
+- [x] **One charge per booking** — `Booking#with_lock` and state/expiry
+      guards serialise payment against the hold sweep; a partial unique
+      index on `(booking_id) WHERE kind = 0 AND status = 1` is the database
+      backstop; a second capture returns the first charge
+- [x] **Audit ordering** — `payment_succeeded` (with payment id, amount
+      string, and external id) is recorded before the `confirmed`
+      transition; an admin capture is attributed to the admin
+- [x] **Token redaction** — the request path filter leaves the static
+      booking routes alone, and a redirect log filter rebuilds the event
+      for both log subscribers so absolute and relative
+      `/bookings/<token>` locations log as `/bookings/[FILTERED]`
+- [x] **Configuration** — `PAYMENT_PROCESSOR=stub` in development and test;
+      the stub screen and endpoint are absent in production
+- [x] **Tests** — processor, capture success/idempotency/state guards/
+      expiry/actor attribution, row-lock and sweep/payment races, payment
+      and confirmation integration, model validation and the unique index,
+      and end-to-end redirect-log redaction; full suite 513 runs / 1655
+      assertions, green
+- [ ] **Next:** Stripe hosted checkout and webhooks, provider refunds,
+      payment/receipt emails
 
 ### Stack
 
