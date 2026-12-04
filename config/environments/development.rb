@@ -1,5 +1,9 @@
 require "active_support/core_ext/integer/time"
 
+# Local payments use the stub; production leaves this unset
+# (architecture/10-payments-plan.md §11).
+ENV["PAYMENT_PROCESSOR"] ||= "stub"
+
 Rails.application.configure do
   # Settings specified here will take precedence over those in config/application.rb.
 

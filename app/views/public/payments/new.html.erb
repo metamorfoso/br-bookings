@@ -1,12 +1,18 @@
-<% content_for :title, "Your booking" %>
+<% content_for :title, "Pay for your booking" %>
 <% content_for :head do %>
   <meta name="turbo-cache-control" content="no-cache">
 <% end %>
 
 <section class="page-heading">
-  <h1>Your booking</h1>
+  <h1>Pay for your booking</h1>
   <p class="status-copy"><%= status_copy(@booking) %></p>
 </section>
+
+<% if @error.present? %>
+  <ul class="errors">
+    <li><%= @error %></li>
+  </ul>
+<% end %>
 
 <dl class="booking-details">
   <dt>Lodge</dt>
@@ -18,9 +24,23 @@
   <dt>Beds</dt>
   <dd><%= booking_bed_mix(@booking) %></dd>
 
-  <dt>Total</dt>
+  <dt>Amount due</dt>
   <dd><%= money(@booking.total) %></dd>
+
+  <% if @booking.pending_expires_at.present? %>
+    <dt>Hold expires</dt>
+    <dd><%= @booking.pending_expires_at.to_fs(:long) %></dd>
+  <% end %>
 </dl>
+
+<% if @stub_enabled %>
+  <p class="notice">Test payment. No real money will be taken.</p>
+
+  <%= form_with url: booking_payment_path, method: :post, local: true do |f| %>
+    <%= hidden_field_tag :token, session[:booking_token] %>
+    <%= f.submit "Pay now", class: "confirm-button" %>
+  <% end %>
+<% end %>
 
 <section class="access-link">
   <h2>Save your access link</h2>

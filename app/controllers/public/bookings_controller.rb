@@ -8,7 +8,7 @@ module Public
     VISIBLE_STATUSES = %w[pending_payment pending_admin_approval confirmed cancelled abandoned].freeze
 
     before_action :set_no_cache_headers, only: %i[review create]
-    before_action :set_token_page_headers, only: %i[confirmation show cancel]
+    before_action :set_token_page_headers, only: %i[show cancel]
     before_action :set_lodge, only: %i[review create]
 
     rate_limit to: 60, within: 1.minute, only: :review
@@ -38,7 +38,7 @@ module Public
     # price guard.
     def create
       if consumed_nonce?
-        redirect_to bookings_confirmation_path, status: :see_other
+        redirect_to new_booking_payment_path, status: :see_other
         return
       end
 
@@ -48,22 +48,18 @@ module Public
       if result
         session.delete(:booking_nonce)
         session[:booking_token] = result.raw_token
-        redirect_to bookings_confirmation_path, status: :see_other, notice: "Your beds are held."
+
+        if result.booking.pending_admin_approval?
+          redirect_to booking_path(result.raw_token), status: :see_other,
+                      notice: "Your request has been received."
+        else
+          redirect_to new_booking_payment_path, status: :see_other
+        end
       else
         respond_to do |format|
           format.turbo_stream { render_summary_stream }
           format.html { render_availability }
         end
-      end
-    end
-
-    # Tokenless confirmation. The raw token is held in the session and only
-    # ever appears in the link shown on this page (D7).
-    def confirmation
-      @booking = visible_booking(Booking.find_by_confirmation_token(session[:booking_token]))
-
-      if @booking.nil?
-        redirect_to root_path, status: :see_other, alert: "Open the booking link to view a booking."
       end
     end
 
@@ -88,7 +84,8 @@ module Public
       ).call
 
       session[:booking_token] = params[:token]
-      redirect_to bookings_confirmation_path, status: :see_other, notice: "Your booking has been cancelled."
+      redirect_to booking_path(params[:token]), status: :see_other,
+                  notice: "Your booking has been cancelled."
     rescue CancellationServiceError, ActiveRecord::RecordInvalid => e
       @booking.reload
       load_cancellation_preview

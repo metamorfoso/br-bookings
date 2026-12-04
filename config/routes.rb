@@ -22,8 +22,9 @@ Rails.application.routes.draw do
 
     # Static routes must come before GET /bookings/:token, or the token
     # constraint swallows them.
-    get  "bookings/confirmation", to: "bookings#confirmation",
-         as: :bookings_confirmation
+    get  "bookings/payment", to: "payments#new", as: :new_booking_payment
+    post "bookings/pay", to: "payments#create", as: :booking_payment
+    get  "bookings/payment/return", to: "payments#return", as: :booking_payment_return
     get  "bookings/:token", to: "bookings#show", as: :booking,
          constraints: { token: /[A-Za-z0-9_-]+/ }
     post "bookings/cancel", to: "bookings#cancel", as: :cancel_booking

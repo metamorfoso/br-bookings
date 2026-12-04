@@ -1,3 +1,7 @@
+# Local payments use the stub; production leaves this unset
+# (architecture/10-payments-plan.md §11).
+ENV["PAYMENT_PROCESSOR"] ||= "stub"
+
 # The test environment is used exclusively to run your application's
 # test suite. You never need to work with it otherwise. Remember that
 # your test database is "scratch space" for the test suite and is wiped
