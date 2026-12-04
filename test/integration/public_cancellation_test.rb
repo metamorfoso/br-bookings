@@ -30,6 +30,7 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
     assert_predicate booking, :cancelled?
     assert_equal 0, booking.bed_assignments.count
     assert_equal 0, booking.payments.count
+    assert_nil booking.booking_cancellation.explanation
   end
 
   test "a confirmed booking refunds the policy amount and releases beds" do
@@ -53,7 +54,7 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
     assert_equal(-booking.total, refund.amount)
   end
 
-  test "the public form records a guest-requested cancellation without asking for a reason" do
+  test "the public form records an optional cancellation note" do
     token, booking = create_pending_booking
 
     get booking_path(token)
@@ -61,15 +62,19 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "form.cancellation-form"
     assert_select "select[name='reason']", count: 0
-    assert_select "textarea[name='explanation']", count: 0
+    assert_select "textarea[name='explanation']"
 
-    post cancel_booking_path, params: { token: token, expected_refund_amount: "0.00" }
+    post cancel_booking_path,
+         params: { token: token, explanation: "Snowed in", expected_refund_amount: "0.00" }
 
     assert_response :see_other
     booking.reload
     assert_predicate booking, :cancelled?
     assert_equal "guest_requested", booking.booking_cancellation.reason
-    assert_nil booking.booking_cancellation.explanation
+    assert_equal "Snowed in", booking.booking_cancellation.explanation
+
+    get booking_path(token)
+    assert_match(/Note: Snowed in/, response.body)
   end
 
   test "a changed refund writes nothing and re-displays the new figure" do

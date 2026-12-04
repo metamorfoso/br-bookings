@@ -79,6 +79,7 @@ module Public
         @booking,
         actor: :self_service,
         reason: "guest_requested",
+        explanation: params[:explanation],
         expected_refund_amount: params[:expected_refund_amount]
       ).call
 

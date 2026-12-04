@@ -15,7 +15,7 @@
 > runs every minute; an admin-approved whole-lodge request keeps its 24-hour
 > payment window. The confirmation page no longer shows a "save your access
 > link" section, and the public cancellation form records `guest_requested`
-> without asking for a reason.
+> without asking for a reason, with an optional note.
 
 ---
 

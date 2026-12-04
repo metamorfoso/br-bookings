@@ -34,6 +34,9 @@
       Cancelled on <%= cancellation.cancelled_at.to_fs(:long) %>
       (<%= cancellation.reason.humanize.downcase %>).
     </p>
+    <% if cancellation.explanation.present? %>
+      <p>Note: <%= cancellation.explanation %></p>
+    <% end %>
     <% if cancellation.actual_refund_amount.positive? %>
       <p>Refund: <%= money(cancellation.actual_refund_amount) %></p>
     <% else %>
@@ -44,7 +47,8 @@
   <%= render "public/bookings/cancellation",
         booking: @booking,
         preview: @preview,
-        token: params[:token] %>
+        token: params[:token],
+        explanation: params[:explanation] %>
 <% end %>
 
 <p><%= link_to "Back to lodges", root_path %></p>
