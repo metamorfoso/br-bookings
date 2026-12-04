@@ -1,54 +1,82 @@
 module Public
-  # The tokenless payment review, the fenced stub provider, and the payment
+  # The tokenless payment handoff, the fenced stub provider, and the payment
   # callback (architecture/10-payments-plan.md §9).
   #
-  # The review screen reads the token from the session; the stub posts it in
-  # the body. The raw token therefore never appears in the review URL, and
-  # the success redirect is the only token-bearing Location.
+  # The shape follows Stripe Checkout: `start` creates a session and redirects
+  # to its `url`; the provider page is reachable from that URL alone; the
+  # provider sends the browser to `success_url`; and fulfillment is keyed by
+  # `client_reference_id`, never by the browser session. The raw booking token
+  # stays in the session and is only used for the final confirmation redirect.
   class PaymentsController < BaseController
     before_action :set_token_page_headers
-    before_action :set_pending_booking, only: %i[new stub]
+    before_action :set_pending_booking, only: :start
+    before_action :set_checkout, only: %i[stub create return]
 
     rate_limit to: 10, within: 1.minute, only: :create
 
-    # The real payment review. With a hosted provider this action creates a
-    # checkout and redirects away; the stub link below is the local stand-in.
-    def new
-      @stub_enabled = Payments.stub_enabled?
+    # The tokenless handoff. Creates a checkout session and redirects to the
+    # provider's hosted page. With Stripe this action calls
+    # `Stripe::Checkout::Session.create` and redirects to `session.url`.
+    def start
+      if Payments.stub_enabled?
+        redirect_to Payments::StubCheckout.create(@booking).url, status: :see_other
+      else
+        render :unavailable
+      end
     end
 
     # The stub provider page. This is deliberately a separate endpoint and
-    # view, never a production surface. It stands in for the hosted provider
-    # page and returns through the same callback as a real checkout would.
+    # view, never a production surface. It is reached by its session id, like
+    # a hosted Checkout page, and never reads the booking token.
     def stub
-      head :not_found unless Payments.stub_enabled?
+      redirect_to @checkout.success_url, status: :see_other if @checkout.paid?
     end
 
-    # The stub callback. The token is in the body, never in a Location on
-    # failure; a successful payment is the one redirect that carries it.
+    # The provider-side payment action. The stub captures synchronously; a
+    # real integration would leave this to Stripe and fulfil from the
+    # `checkout.session.completed` webhook. Either way the browser then goes
+    # to `success_url`, not straight to the confirmation page.
     def create
-      booking = Booking.find_by_confirmation_token(params[:token])
-      return head :not_found if booking.nil? || !Payments.stub_enabled?
+      Payments::Capture.new(@checkout.booking, processor: Payments::StubProcessor.new).call
 
-      Payments::Capture.new(booking, processor: Payments::StubProcessor.new).call
-
-      session[:booking_token] = params[:token]
-      redirect_to booking_path(params[:token]), status: :see_other,
-                  notice: "Payment received. Your booking is confirmed."
+      redirect_to @checkout.success_url, status: :see_other
     rescue Payments::ServiceError => e
-      @booking = booking.reload
-      @stub_enabled = Payments.stub_enabled?
+      @booking = @checkout.booking.reload
       @error = e.message
       render :stub, status: :unprocessable_entity
     end
 
-    # Future provider callback. The real return route belongs to the Stripe
-    # slice; until then it is indistinguishable from an unknown path.
+    # The Stripe-style return route. The session id is looked up server-side;
+    # the query string is never trusted for the booking or the amount. The
+    # webhook is the authoritative fulfilment path, so this route only reads
+    # the result and hands the browser the bearer link.
     def return
-      head :not_found
+      unless @checkout.booking.confirmed?
+        redirect_to stub_booking_payment_path(session_id: @checkout.id),
+                    status: :see_other
+        return
+      end
+
+      redirect_to booking_path(access_token_for(@checkout.booking)),
+                  status: :see_other
     end
 
     private
+
+    def set_checkout
+      @checkout = Payments::StubCheckout.find(params[:session_id])
+      head :not_found if @checkout.nil? || !Payments.stub_enabled?
+    end
+
+    # The browser normally still holds the token from the booking form. A
+    # return in another browser has no session token, so issue a fresh one
+    # rather than send the guest to a dead link.
+    def access_token_for(booking)
+      token = session[:booking_token]
+      return token if token.present? && Booking.find_by_confirmation_token(token) == booking
+
+      booking.rotate_confirmation_token!.tap { |raw| session[:booking_token] = raw }
+    end
 
     def set_pending_booking
       token = session[:booking_token]

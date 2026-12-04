@@ -47,10 +47,16 @@ class RedirectLogRedactionTest < ActionDispatch::IntegrationTest
     assert_log_is_redacted(token)
   end
 
-  test "payment success redirects to the token but logs it filtered, and the body token is absent" do
+  test "payment success redirects to the token but logs it filtered, and the stub body has no token" do
     booking = fixed_token_booking
 
-    post booking_payment_path, params: { token: RAW }
+    get booking_path(RAW)
+    get start_booking_payment_path
+    follow_redirect!
+    refute_includes response.body, RAW
+
+    post booking_payment_path(session_id: request.query_parameters["session_id"])
+    follow_redirect!
 
     assert_includes response.location, RAW
     refute_includes @io.string, RAW

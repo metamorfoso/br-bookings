@@ -97,21 +97,19 @@ Lodge list
     303 GET /bookings/payment
         |
         v
-  Payment review (tokenless)
-    Booking summary
-    Contact details
-    Amount due
-    Hold expiry
-    [Continue to test payment]
+  Payment handoff (tokenless)
+    Create a Checkout Session
+    Stub: 303 GET /bookings/payment/stub?session_id=cs_stub_...
+    Real: 303 to the Stripe-hosted checkout URL
         |
         v
-  Stub provider page (development/test only)
+  Provider page (development/test stub shown here)
     Explicitly marked as a mock
     [Pay now (test)]
         |
         v
-  Stub: POST /bookings/pay, token in the body
-  Real: redirect to the provider, then callback
+  Stub: POST /bookings/pay?session_id=..., session identifies booking
+  Real: Stripe processes payment and sends a webhook
         |
         v
   Payments::Capture
@@ -120,6 +118,10 @@ Lodge list
     write succeeded charge
     record payment_succeeded
     confirm!
+        |
+        v
+  Stub: 303 GET /bookings/payment/return?session_id=...
+  Real: 303 to success_url with {CHECKOUT_SESSION_ID}
         |
         v
   303 GET /bookings/:token
@@ -169,11 +171,11 @@ cancellation preview.
 | # | Question | Decision |
 |---|---|---|
 | D1 | What is the seam? | `Payments::Capture` is the only writer of charge Payments and the only caller of `Booking#confirm!`. |
-| D2 | Where does the form submit? | `POST /bookings` redirects a bed booking to the payment screen. A whole-lodge request goes to the access page. |
-| D3 | Is the payment screen tokenless? | Yes. It reads `session[:booking_token]`. The token is in the form body, not the URL. |
-| D4 | What does the stub look like? | A separate, explicitly marked provider page at `GET /bookings/payment/stub`. It shows the amount, hold expiry, and a test Pay button, and posts to `POST /bookings/pay`. It is fenced off from the review screen so it cannot be mistaken for production UI. |
-| D5 | What does a real provider look like? | The payment review creates a hosted checkout and redirects away. The provider calls back to a tokenless return route. The callback calls the same `Payments::Capture`. |
-| D6 | When is the booking confirmed? | Only after the success callback. The payment screen does not confirm. |
+| D2 | Where does the form submit? | `POST /bookings` redirects a bed booking to the tokenless payment handoff. A whole-lodge request goes to the access page. |
+| D3 | Is the payment handoff tokenless? | Yes. It reads `session[:booking_token]` only to find the booking to hand off. The provider page, pay form, and return URL carry a signed checkout session id, never the token. |
+| D4 | What does the stub look like? | A Stripe-shaped Checkout Session. `Payments::StubCheckout` returns a signed, expiring `cs_stub_...` id plus `url`, `success_url`, `cancel_url`, and `client_reference_id`. The page shows the amount, hold expiry, session id, and a test Pay button, and posts to `POST /bookings/pay?session_id=...`. It is fenced off from production. |
+| D5 | What does a real provider look like? | The handoff creates a Stripe Checkout Session and redirects to `session.url`. `success_url` carries `{CHECKOUT_SESSION_ID}`. The webhook, not the browser return, drives `Payments::Capture`. See `11-stripe-integration-notes.md`. |
+| D6 | When is the booking confirmed? | Only after the success callback. The payment handoff does not confirm. |
 | D7 | Where does the member land after payment? | `GET /bookings/:token`, the confirmation page with the token in the URL. |
 | D8 | Is the tokenless confirmation page kept? | No. The access page is the confirmation page. `GET /bookings/confirmation` is removed. |
 | D9 | How is the token kept out of logs? | The request path filter covers `GET /bookings/:token`. A redirect log filter redacts the token in `Redirected to` lines. |
@@ -187,9 +189,10 @@ cancellation preview.
 ## 6. Routes
 
 ```
-GET  /bookings/payment        -> public/payments#new       (tokenless, session)
-POST /bookings/pay            -> public/payments#create    (token in body)
-GET  /bookings/payment/return -> public/payments#return    (future provider callback)
+GET  /bookings/payment        -> public/payments#start     (tokenless, session)
+GET  /bookings/payment/stub   -> public/payments#stub      (?session_id=cs_stub_...)
+POST /bookings/pay            -> public/payments#create    (?session_id=cs_stub_...)
+GET  /bookings/payment/return -> public/payments#return    (?session_id=cs_stub_...)
 GET  /bookings/:token         -> public/bookings#show      (confirmation/access)
 POST /bookings/cancel         -> public/bookings#cancel    (token in body)
 ```
@@ -202,8 +205,8 @@ GET /bookings/confirmation
 
 Static routes must be declared before `GET /bookings/:token`.
 
-The token never appears in the payment screen URL or in the redirect that
-follows `POST /bookings`. It appears only in the final confirmation URL.
+The token never appears in a pre-payment page, form, or URL. It appears
+only in the redirect that follows a successful payment callback.
 
 ## 7. Service design
 
@@ -226,6 +229,25 @@ external_id: "stub:<booking id>"
 stub_reason: "auto-approved (stub)"
 raw_response: { "stub" => true, "reason" => "auto-approved (stub)" }
 ```
+
+### `Payments::StubCheckout`
+
+Local stand-in for a Stripe Checkout Session. No I/O.
+
+```
+create(booking) -> Payments::CheckoutSession
+  id:                "cs_stub_<signed booking id>"
+  url:               /bookings/payment/stub?session_id=...
+  success_url:       /bookings/payment/return?session_id=...
+  cancel_url:        the lodge availability page
+  client_reference_id: booking.id
+  expires_at:        booking.pending_expires_at
+  payment_status:    "unpaid" or "paid"
+```
+
+The signed id expires with the hold. `find` returns nil for an unknown,
+tampered, or expired id. It is not a bearer credential: it resolves to one
+booking and nothing else.
 
 ### `Payments::Capture`
 
@@ -299,57 +321,70 @@ Model changes:
 
 ## 9. Controllers and views
 
-### `Public::PaymentsController#new`
+### `Public::PaymentsController#start`
 
 - `before_action :set_token_page_headers`
 - `before_action :set_pending_booking` reads `session[:booking_token]`,
   finds the booking, and redirects when the booking is missing or not
   payable.
-- If `pending_payment`, render the payment review.
+- If `pending_payment`, create a checkout session and redirect to its
+  `url`. The stub calls `Payments::StubCheckout.create`; a real provider
+  calls `Stripe::Checkout::Session.create` and redirects to `session.url`.
 - If `confirmed`, redirect to `booking_path(token)`.
 - If `pending_admin_approval`, redirect to `booking_path(token)`.
 - If `abandoned` or `cancelled`, redirect to `booking_path(token)`.
 
-The payment review shows:
-
-- booking summary and amount due
-- hold expiry
-- “Continue to test payment” when the stub is enabled, or a notice that
-  payment is not configured
-
-Contact details stay on the booking form, where the guest reviews them
-immediately before creating the hold. The review does not repeat them.
-
-It intentionally has no access link. The review is not a durable booking
-surface; the token-bearing page is only reached after the provider callback.
+There is no visible review page. The booking form was the review, and the
+token-bearing page is only reached after the provider callback.
 
 ### `Public::PaymentsController#stub`
 
-- Same session lookup and status guards as `#new`.
-- Return 404 unless `Payments.stub_enabled?`.
+- Load the checkout from `params[:session_id]` with
+  `Payments::StubCheckout.find`.
+- Return 404 if the session is unknown, expired, or the stub is disabled.
+- Redirect to the session’s `success_url` if it is already paid.
 - Render a separate view marked “Stub payment provider”.
-- Show the amount, hold expiry, and “Pay now (test)”.
-- Post to `POST /bookings/pay` with the token in the body.
+- Show the lodge, stay, amount, hold expiry, and session id.
+- Show “Pay now (test)” and a cancel link to the session’s `cancel_url`.
+- The view and form carry the checkout session id, never the booking token.
 
-This endpoint is the local stand-in for the hosted provider page. It is
+This endpoint is the local stand-in for Stripe’s hosted page. It is
 development/test only and must never be the production payment surface.
 
 ### `Public::PaymentsController#create`
 
 - `rate_limit to: 10, within: 1.minute, only: :create`
-- Find the booking by the body token.
-- Return 404 if unknown or the stub is disabled.
-- Call `Payments::Capture`.
-- On success, set `session[:booking_token] = token` and redirect to
-  `booking_path(token)` with a notice.
+- Load the checkout from `params[:session_id]`.
+- Return 404 if unknown, expired, or the stub is disabled.
+- Call `Payments::Capture` with the checkout’s booking.
+- On success, redirect to the checkout’s `success_url`, matching Stripe’s
+  redirect to `success_url`. Do not redirect straight to the token page.
 - On `Payments::ServiceError`, re-render the stub provider page with 422
   and the error. Do not redirect to a token-bearing path.
+
+The capture here stands in for Stripe’s `checkout.session.completed`
+webhook. A real provider calls the same `Payments::Capture` from
+`ProcessPaymentJob`.
+
+### `Public::PaymentsController#return`
+
+- Load the checkout from `params[:session_id]`.
+- Return 404 if unknown, expired, or the stub is disabled.
+- If the booking is not confirmed, send the browser back to the provider
+  page rather than trusting the query string.
+- If confirmed, redirect to `booking_path(token)`. Use the token already in
+  the browser session; if it is missing or stale (return in another
+  browser), rotate the confirmation token so the guest still lands on a
+  live link.
+
+The return route is a convenience. The webhook is the authoritative
+fulfilment path, and `Payments::Capture` is idempotent so both can run.
 
 ### `Public::BookingsController#create`
 
 Change the success redirect:
 
-- bed booking (`pending_payment`) -> `new_booking_payment_path`
+- bed booking (`pending_payment`) -> `start_booking_payment_path`
 - whole-lodge (`pending_admin_approval`) -> `booking_path(token)`
 
 ### `Public::BookingsController#show`
@@ -397,8 +432,8 @@ Keep:
 
 - `Cache-Control: no-store` on the payment screen and confirmation page.
 - `Referrer-Policy: no-referrer` on both.
-- `data-turbo-prefetch="false"` on the access link.
 - nginx path redaction for `/bookings/:token`.
+- no pre-payment page or form carrying the raw token.
 
 ### 10.1 Log redaction tests
 
@@ -408,8 +443,9 @@ These are required tests, not optional checks.
 
 - `/bookings/<token>` becomes `/bookings/[FILTERED]`.
 - `/bookings/<token>?page=2` keeps the query string and redacts the token.
-- `/bookings/payment`, `/bookings/pay`, `/bookings/payment/return`,
-  `/bookings/cancel`, and `/bookings` are left unchanged.
+- `/bookings/payment`, `/bookings/payment/stub`, `/bookings/pay`,
+  `/bookings/payment/return`, `/bookings/cancel`, and `/bookings` are left
+  unchanged.
 
 **Redirect filter**
 
@@ -425,17 +461,19 @@ Capture `Rails.logger` for each flow and assert the raw token is absent:
 
 - `POST /bookings` for a whole-lodge request, which redirects to
   `/bookings/<token>`.
-- `POST /bookings/pay` success, which redirects to `/bookings/<token>`.
+- `POST /bookings/pay?session_id=...`, which redirects through the success
+  URL to `/bookings/<token>`.
 - `POST /bookings/cancel` success, which redirects to `/bookings/<token>`.
 - `GET /bookings/<token>` itself.
 
 In each case:
 
-- assert the response `Location` header does contain the token, because that
-  is the intended bearer URL;
+- assert the response `Location` header of the final redirect does contain
+  the token, because that is the intended bearer URL;
 - assert the captured log does not contain the raw token;
 - assert the captured log contains `/bookings/[FILTERED]`;
-- assert the `POST /bookings/pay` body token is not present in the log.
+- assert the checkout session id in the pay request is not treated as a
+  token and is not redacted.
 
 Use a fixed raw token in the test, not a random one, so the assertion cannot
 accidentally match other log content.
@@ -455,8 +493,8 @@ record the actual output.
 - `Payments.stub_enabled?` is true only when `PAYMENT_PROCESSOR=stub` and the
   environment is not production.
 - Development and test set `PAYMENT_PROCESSOR=stub`.
-- Production leaves it unset. The payment screen does not show a stub pay
-  form and `POST /bookings/pay` returns 404.
+- Production leaves it unset. The payment handoff does not redirect to the
+  stub page and `POST /bookings/pay` returns 404.
 - The real provider path is a follow-up.
 
 ## 12. Tests
@@ -484,15 +522,24 @@ record the actual output.
 
 ### Integration
 
-- A bed booking submit redirects to the payment screen.
-- A whole-lodge submit redirects to the access page, not the payment screen.
-- The payment screen shows the amount, hold expiry, and pay form.
-- The payment screen hides the pay form when the stub is disabled.
-- `POST /bookings/pay` confirms the booking and redirects to
-  `/bookings/:token`.
+- A bed booking submit redirects through the tokenless payment handoff to
+  the stub provider page with a `cs_stub_...` session id.
+- A whole-lodge submit redirects to the access page, not the payment handoff.
+- The stub provider page shows the amount, hold expiry, session id, pay form,
+  and cancel link.
+- The payment handoff renders an unavailable page when the stub is disabled.
+- `POST /bookings/pay?session_id=...` confirms the booking and redirects to
+  the session’s success URL.
+- The success URL redirects to `/bookings/:token`, the first response that
+  carries the token.
+- The checkout completes with no booking token in the browser session,
+  proving the signed session alone identifies the booking.
+- The return in a fresh browser rotates the token and still lands on a live
+  confirmation page.
 - The final page has the token in the URL.
 - The tokenless confirmation route is gone.
-- The payment screen and confirmation page are `no-store` and `no-referrer`.
+- The payment handoff, stub page, and confirmation page are `no-store` and
+  `no-referrer`.
 - The access page shows the confirmed status and the refund preview.
 
 ### Log redaction
@@ -506,7 +553,8 @@ record the actual output.
 - The captured log for each of those flows contains no raw token.
 - The response `Location` header still contains the token, because the
   confirmation page is the bearer URL.
-- The body token on `POST /bookings/pay` is not logged.
+- The checkout session id on `POST /bookings/pay` is not logged as a token
+  and is not redacted.
 
 ### Model
 
@@ -525,6 +573,10 @@ record the actual output.
 | Whole-lodge awaiting approval | Access page, no pay form. |
 | Already confirmed | Payment screen redirects to the access page. |
 | Stub disabled | Payment screen has no form; POST returns 404. |
+| Checkout session missing or tampered | Provider page and pay endpoint return 404. |
+| Checkout session expired | Provider page and pay endpoint return 404; the sweep abandons the booking. |
+| Return before capture | Return redirects to the provider page; it never trusts the query string. |
+| Return in another browser | The return rotates the confirmation token and redirects to the fresh link. |
 | Session token missing | Payment screen redirects to root. |
 | Token in redirect log | Filtered. |
 | Late external charge after cancellation | Deferred to the Stripe slice. |
@@ -545,8 +597,9 @@ record the actual output.
 
 ## 15. Acceptance criteria
 
-- [ ] A bed booking submit lands on the payment screen.
-- [ ] The payment screen shows the amount and hold expiry.
+- [ ] A bed booking submit lands on the stub provider page through the
+      tokenless payment handoff.
+- [ ] The stub provider page shows the amount and hold expiry.
 - [ ] The stub pay confirms the booking and lands on `/bookings/:token`.
 - [ ] The confirmation page has the token in the URL and shows the
       confirmed status.
@@ -555,8 +608,9 @@ record the actual output.
       approval.
 - [ ] A second payment attempt writes nothing new.
 - [ ] An expired hold cannot be paid.
-- [ ] The payment screen and confirmation page are `no-store` and
-      `no-referrer`.
+- [ ] The payment handoff, stub page, and confirmation page are `no-store`
+      and `no-referrer`.
+- [ ] The raw token never appears in a pre-payment page, form, or URL.
 - [ ] The raw token does not appear in the Rails log for payment success,
       whole-lodge submit, cancellation success, or the confirmation request.
 - [ ] The `Location` header still contains the token, and the logged redirect

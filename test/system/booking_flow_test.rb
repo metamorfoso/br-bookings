@@ -52,21 +52,15 @@ class BookingFlowTest < ApplicationSystemTestCase
 
     click_button "Confirm and hold these beds"
 
-    assert_text "Pay for your booking"
-    assert_current_path new_booking_payment_path
+    assert_current_path stub_booking_payment_path, ignore_query: true
     assert_selector "header.site-header"
+    assert_text(/stub payment provider/i)
+    assert_text "Test checkout"
 
     booking = Booking.order(:created_at).last
     assert_predicate booking, :pending_payment?
     assert_equal "E2E Guest", booking.contact_name
     assert_equal 2, booking.bed_count
-    assert_text booking.reference
-
-    click_link "Continue to test payment"
-
-    assert_current_path stub_booking_payment_path
-    assert_text(/stub payment provider/i)
-    assert_text "Test checkout"
 
     click_button "Pay now (test)"
 

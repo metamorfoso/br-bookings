@@ -11,19 +11,26 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     build_pricing_table(lodge: @lodge)
   end
 
-  test "a bed booking submit lands on the payment review" do
+  test "a bed booking submit lands on the stub provider through the payment handoff" do
     submit_bed_booking
 
     assert_response :see_other
-    assert_equal new_booking_payment_path, URI.parse(response.location).path
+    assert_equal start_booking_payment_path, URI.parse(response.location).path
+
+    follow_redirect!
+    assert_response :see_other
+    assert_equal stub_booking_payment_path, URI.parse(response.location).path
+    session_id = checkout_session_id(response.location)
+    assert_match(/\Acs_stub_/, session_id)
 
     follow_redirect!
     assert_response :success
-    assert_select ".booking-details"
-    assert_select "a[href='#{stub_booking_payment_path}']", text: "Continue to test payment"
-    assert_select "form[action='#{booking_payment_path}']", count: 0
-    assert_select ".access-link", count: 0
-    refute_match(/Test payment. No real money will be taken./, response.body)
+    assert_select ".stub-payment-badge"
+    assert_select "form[action^='#{booking_payment_path}']"
+    assert_select "input[name='token']", count: 0
+    assert_match(/stands in for Stripe-hosted Checkout/, response.body)
+    assert_match(/Test payment. No real money will be taken./, response.body)
+    assert_select "a", text: /Cancel and return/
   end
 
   test "a whole-lodge submit lands on the access page, not the payment screen" do
@@ -43,85 +50,71 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     assert_response :see_other
     path = URI.parse(response.location).path
     assert_match %r{\A/bookings/[A-Za-z0-9_-]+\z}, path
-    refute_equal new_booking_payment_path, path
+    refute_equal start_booking_payment_path, path
     token = path.split("/").last
     assert_predicate Booking.find_by_confirmation_token(token), :pending_admin_approval?
   end
 
-  test "the payment review shows the amount, hold expiry and contact details" do
-    submit_bed_booking
-    follow_redirect!
-
-    booking = Booking.order(:created_at).last
-    assert_response :success
-    assert_select ".booking-details" do
-      assert_select "dt", text: "Booking reference"
-      assert_select "dd", text: booking.reference
-      assert_select "dt", text: "Amount due"
-      assert_select "dt", text: "Hold expires"
-    end
-    assert_match(/NZ\$ #{Pricing::Amounts.format(booking.total)}/, response.body)
-    assert_match(/#{Regexp.escape(booking.pending_expires_at.to_fs(:long))}/, response.body)
-    assert_select "a[href='#{stub_booking_payment_path}']", text: "Continue to test payment"
-    assert_select "input[type='hidden'][name='token']", count: 0
-    assert_select "input[type='submit'][value='Pay now (test)']", count: 0
-  end
-
-  test "the stub provider page shows the fenced test checkout" do
-    submit_bed_booking
-    follow_redirect!
-
-    get stub_booking_payment_path
+  test "the stub provider page shows the session, amount and no booking token" do
+    token, booking = create_pending_booking
+    session_id = open_stub_checkout(token)
 
     assert_response :success
     assert_select ".stub-payment-badge", text: "Stub payment provider"
     assert_select ".stub-payment" do
-      assert_match(/stands in for the hosted payment provider/, response.body)
-      assert_select "input[type='hidden'][name='token']"
+      assert_select "dt", text: "Amount due"
+      assert_match(/NZ\$ #{Pricing::Amounts.format(booking.total)}/, response.body)
+      assert_select "dt", text: "Checkout session"
+      assert_match(/#{Regexp.escape(session_id)}/, response.body)
       assert_select "input[type='submit'][value='Pay now (test)']"
     end
+    assert_select "input[name='token']", count: 0
+    refute_includes response.body, token
   end
 
-  test "the payment review hides the stub handoff when the stub is disabled" do
+  test "the payment handoff renders an unavailable page when the stub is disabled" do
     submit_bed_booking
-    follow_redirect!
 
     with_payment_processor("manual") do
-      get new_booking_payment_path
+      get start_booking_payment_path
 
       assert_response :success
-      assert_select "a[href='#{stub_booking_payment_path}']", count: 0
       assert_match(/Payment is not configured yet/, response.body)
       refute_match(/Test payment. No real money will be taken./, response.body)
     end
   end
 
   test "the stub provider page is 404 when the stub is disabled" do
-    submit_bed_booking
-    follow_redirect!
+    token, = create_pending_booking
+    session_id = start_checkout(token)
 
     with_payment_processor("manual") do
-      get stub_booking_payment_path
+      get stub_booking_payment_path(session_id: session_id)
 
       assert_response :not_found
     end
   end
 
-  test "the payment review, stub and confirmation are no-store and no-referrer" do
+  test "the payment handoff, stub and confirmation are no-store and no-referrer" do
     token, = create_pending_booking
 
     get booking_path(token)
-    get new_booking_payment_path
+    get start_booking_payment_path
 
     assert_equal "no-store", response.headers["Cache-Control"]
     assert_equal "no-referrer", response.headers["Referrer-Policy"]
 
-    get stub_booking_payment_path
+    follow_redirect!
 
     assert_equal "no-store", response.headers["Cache-Control"]
     assert_equal "no-referrer", response.headers["Referrer-Policy"]
 
-    post booking_payment_path, params: { token: token }
+    post booking_payment_path(session_id: request.query_parameters["session_id"])
+    follow_redirect!
+
+    assert_equal "no-store", response.headers["Cache-Control"]
+    assert_equal "no-referrer", response.headers["Referrer-Policy"]
+
     follow_redirect!
 
     assert_equal "no-store", response.headers["Cache-Control"]
@@ -130,12 +123,19 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
 
   test "paying confirms the booking and lands on the token-bearing confirmation page" do
     token, booking = create_pending_booking
+    session_id = open_stub_checkout(token)
 
-    post booking_payment_path, params: { token: token }
+    post booking_payment_path(session_id: session_id)
+
+    assert_response :see_other
+    assert_equal booking_payment_return_path,
+                 URI.parse(response.location).path
+    assert_equal session_id, checkout_session_id(response.location)
+
+    follow_redirect!
 
     assert_response :see_other
     assert_equal booking_path(token), URI.parse(response.location).path
-    assert_match(/Payment received. Your booking is confirmed./, flash[:notice])
 
     follow_redirect!
 
@@ -150,6 +150,29 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     assert_select ".cancellation-section"
   end
 
+  test "the checkout completes without the booking token in the browser session" do
+    token, booking = create_pending_booking
+    session_id = start_checkout(token)
+
+    # A Stripe webhook or a return in another browser has no booking cookie.
+    # The signed checkout session alone must identify the booking.
+    reset!
+
+    post booking_payment_path(session_id: session_id)
+
+    assert_response :see_other
+    assert_equal booking_payment_return_path,
+                 URI.parse(response.location).path
+    assert_equal session_id, checkout_session_id(response.location)
+
+    follow_redirect!
+
+    assert_response :see_other
+    fresh_token = URI.parse(response.location).path.split("/").last
+    assert_predicate Booking.find_by_confirmation_token(fresh_token), :confirmed?
+    assert_predicate booking.reload, :confirmed?
+  end
+
   test "the tokenless confirmation route is gone" do
     get "/bookings/confirmation"
 
@@ -158,9 +181,10 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
 
   test "the stub pay endpoint is 404 when the stub is disabled" do
     token, booking = create_pending_booking
+    session_id = start_checkout(token)
 
     with_payment_processor("manual") do
-      post booking_payment_path, params: { token: token }
+      post booking_payment_path(session_id: session_id)
 
       assert_response :not_found
     end
@@ -169,14 +193,14 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     assert_equal 0, booking.payments.count
   end
 
-  test "the payment screen redirects a confirmed booking to its access page" do
+  test "the payment handoff redirects a confirmed booking to its access page" do
     token, booking = create_pending_booking
     Payments::Capture.new(booking).call
 
     # Visiting the access page stores the token in the session, which is
-    # exactly how the payment screen finds the booking.
+    # exactly how the handoff finds the booking.
     get booking_path(token)
-    get new_booking_payment_path
+    get start_booking_payment_path
 
     assert_response :see_other
     assert_equal booking_path(token), URI.parse(response.location).path
@@ -225,6 +249,26 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     ).call
     BookingSubmitter.new(result.booking).call
     [ result.raw_token, result.booking ]
+  end
+
+  # The token is still the form's browser credential, so tests open the
+  # handoff the way the booking form does, then read the provider session id.
+  def start_checkout(token)
+    get booking_path(token)
+    get start_booking_payment_path
+
+    assert_response :see_other
+    checkout_session_id(response.location)
+  end
+
+  def open_stub_checkout(token)
+    session_id = start_checkout(token)
+    get stub_booking_payment_path(session_id: session_id)
+    session_id
+  end
+
+  def checkout_session_id(location)
+    Rack::Utils.parse_query(URI.parse(location).query)["session_id"]
   end
 
   def with_payment_processor(value)

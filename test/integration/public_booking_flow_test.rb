@@ -11,7 +11,7 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
     build_pricing_table(lodge: @lodge)
   end
 
-  test "the full flow creates a pending booking and shows the payment screen" do
+  test "the full flow creates a pending booking and lands on the stub provider" do
     get availability_lodge_path(@lodge), params: date_params
     assert_response :success
     assert_select "turbo-frame#booking-panel"
@@ -32,17 +32,16 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
     end
 
     assert_response :see_other
-    assert_equal new_booking_payment_path, URI.parse(response.location).path
+    assert_equal start_booking_payment_path, URI.parse(response.location).path
+
+    follow_redirect!
+    assert_response :see_other
+    assert_equal stub_booking_payment_path, URI.parse(response.location).path
 
     follow_redirect!
     assert_response :success
-    assert_select ".booking-details"
-    assert_select "a[href='#{stub_booking_payment_path}']", text: "Continue to test payment"
-
-    get stub_booking_payment_path
-    assert_response :success
-    token = hidden_value("token", response.body)
-    assert token.present?, "stub provider should carry the booking token"
+    assert_select ".stub-payment-badge"
+    assert_select "input[name='token']", count: 0
 
     booking = Booking.order(:created_at).last
     assert_predicate booking, :pending_payment?
@@ -50,8 +49,6 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
     assert_not_nil booking.pending_expires_at
     assert_equal 4, booking.bed_assignments.count
     assert_equal 2, booking.line_items.count
-    assert_equal booking, Booking.find_by_confirmation_token(token)
-    refute booking.attributes.values.any? { |value| value.to_s.include?(token) }
   end
 
   test "the review total equals the persisted total" do
@@ -170,11 +167,11 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
     end
 
     assert_response :see_other
-    assert_equal new_booking_payment_path, URI.parse(response.location).path
+    assert_equal start_booking_payment_path, URI.parse(response.location).path
   end
 
-  test "the payment screen without a session token redirects to the lodge list" do
-    get new_booking_payment_path
+  test "the payment handoff without a session token redirects to the lodge list" do
+    get start_booking_payment_path
 
     assert_response :see_other
     assert_equal root_path, URI.parse(response.location).path

@@ -38,7 +38,7 @@ module Public
     # price guard.
     def create
       if consumed_nonce?
-        redirect_to new_booking_payment_path, status: :see_other
+        redirect_to start_booking_payment_path, status: :see_other
         return
       end
 
@@ -53,7 +53,7 @@ module Public
           redirect_to booking_path(result.raw_token), status: :see_other,
                       notice: "Your request has been received."
         else
-          redirect_to new_booking_payment_path, status: :see_other
+          redirect_to start_booking_payment_path, status: :see_other
         end
       else
         respond_to do |format|
