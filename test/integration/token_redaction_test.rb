@@ -14,15 +14,56 @@ class TokenRedactionTest < ActiveSupport::TestCase
   end
 
   test "filtered_path leaves the static booking routes alone" do
-    assert_equal "/bookings/confirmation", request_for("/bookings/confirmation").filtered_path
-    assert_equal "/bookings/confirmation?x=1", request_for("/bookings/confirmation?x=1").filtered_path
-    assert_equal "/bookings/cancel", request_for("/bookings/cancel").filtered_path
-    assert_equal "/bookings", request_for("/bookings").filtered_path
+    %w[
+      /bookings
+      /bookings/payment
+      /bookings/payment?x=1
+      /bookings/payment/return
+      /bookings/pay
+      /bookings/cancel
+    ].each do |path|
+      assert_equal path, request_for(path).filtered_path, "expected #{path} to be left unchanged"
+    end
+  end
+
+  test "the redirect filter redacts absolute and relative token locations" do
+    controller_subscriber = ActionController::LogSubscriber.new
+    dispatch_subscriber = ActionDispatch::LogSubscriber.new
+
+    [ controller_subscriber, dispatch_subscriber ].each do |subscriber|
+      assert_equal "http://www.example.com/bookings/[FILTERED]",
+                   redact(subscriber, "http://www.example.com/bookings/abc123_-XYZ")
+      assert_equal "/bookings/[FILTERED]",
+                   redact(subscriber, "/bookings/abc123_-XYZ")
+    end
+  end
+
+  test "the redirect filter leaves static locations alone" do
+    subscriber = ActionController::LogSubscriber.new
+
+    %w[
+      http://www.example.com/bookings/payment
+      http://www.example.com/bookings/pay
+      http://www.example.com/bookings/payment/return
+      http://www.example.com/bookings/cancel
+      /bookings
+    ].each do |location|
+      assert_equal location, redact(subscriber, location)
+    end
   end
 
   private
 
   def request_for(path)
     ActionDispatch::Request.new(Rack::MockRequest.env_for("http://example.com#{path}"))
+  end
+
+  def redact(subscriber, location)
+    now = Time.current
+    event = ActiveSupport::Notifications::Event.new(
+      "redirect_to.action_controller", now, now, "transaction-id", { location: location }
+    )
+
+    subscriber.send(:redacted_event, event).payload[:location]
   end
 end

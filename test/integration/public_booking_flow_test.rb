@@ -11,7 +11,7 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
     build_pricing_table(lodge: @lodge)
   end
 
-  test "the full flow creates a pending booking and shows the access link" do
+  test "the full flow creates a pending booking and shows the payment screen" do
     get availability_lodge_path(@lodge), params: date_params
     assert_response :success
     nonce = hidden_value("booking_nonce", response.body)
@@ -26,12 +26,14 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
     end
 
     assert_response :see_other
-    assert_equal bookings_confirmation_path, URI.parse(response.location).path
+    assert_equal new_booking_payment_path, URI.parse(response.location).path
 
     follow_redirect!
     assert_response :success
+    assert_select ".booking-details"
+    assert_match(/Pay now/, response.body)
     token = response.body[%r{/bookings/([A-Za-z0-9_-]{20,})}, 1]
-    assert token.present?, "confirmation page should show the access link"
+    assert token.present?, "payment screen should show the access link"
 
     booking = Booking.order(:created_at).last
     assert_predicate booking, :pending_payment?
@@ -72,7 +74,10 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
     post bookings_path, params: params.merge(quoted_total: total.to_s)
 
     assert_response :see_other
+    assert_match %r{\A/bookings/[A-Za-z0-9_-]+\z}, URI.parse(response.location).path
+    token = URI.parse(response.location).path.split("/").last
     booking = Booking.order(:created_at).last
+    assert_equal booking, Booking.find_by_confirmation_token(token)
     assert_predicate booking, :pending_admin_approval?
     assert_nil booking.pending_expires_at
     assert_equal 2, booking.beds.distinct.count
@@ -156,11 +161,11 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
     end
 
     assert_response :see_other
-    assert_equal bookings_confirmation_path, URI.parse(response.location).path
+    assert_equal new_booking_payment_path, URI.parse(response.location).path
   end
 
-  test "confirmation without a session token redirects to the lodge list" do
-    get bookings_confirmation_path
+  test "the payment screen without a session token redirects to the lodge list" do
+    get new_booking_payment_path
 
     assert_response :see_other
     assert_equal root_path, URI.parse(response.location).path

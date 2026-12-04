@@ -24,7 +24,7 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
     end
 
     assert_response :see_other
-    assert_equal bookings_confirmation_path, URI.parse(response.location).path
+    assert_equal booking_path(token), URI.parse(response.location).path
 
     booking.reload
     assert_predicate booking, :cancelled?

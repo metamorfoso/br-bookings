@@ -258,6 +258,39 @@ class PaymentTest < ActiveSupport::TestCase
     assert_equal BigDecimal("-50.00"), refund.amount
     assert_includes charge.booking.payments, refund
   end
+
+  test "a charge must be positive and a refund negative" do
+    booking = build_booking(lodge: @lodge)
+
+    zero_charge = Payment.new(booking: booking, kind: "charge", status: "succeeded",
+                              processor: "stub", amount: BigDecimal("0.00"), currency: "NZD")
+    negative_charge = Payment.new(booking: booking, kind: "charge", status: "succeeded",
+                                  processor: "stub", amount: BigDecimal("-1.00"), currency: "NZD")
+    positive_refund = Payment.new(booking: booking, kind: "refund", status: "succeeded",
+                                  processor: "stub", amount: BigDecimal("1.00"), currency: "NZD")
+    positive_partial = Payment.new(booking: booking, kind: "partial_refund", status: "succeeded",
+                                   processor: "stub", amount: BigDecimal("1.00"), currency: "NZD")
+
+    assert_not zero_charge.valid?
+    assert_not negative_charge.valid?
+    assert_not positive_refund.valid?
+    assert_not positive_partial.valid?
+    assert_includes zero_charge.errors[:amount], "must be greater than 0"
+    assert_includes positive_refund.errors[:amount], "must be less than 0"
+  end
+
+  test "the partial unique index rejects a second succeeded charge for one booking" do
+    booking = build_booking(lodge: @lodge)
+    Payment.create!(booking: booking, kind: "charge", status: "succeeded",
+                    processor: "stub", amount: BigDecimal("100.00"), currency: "NZD")
+
+    assert_raises(ActiveRecord::RecordNotUnique) do
+      Payment.transaction(requires_new: true) do
+        Payment.create!(booking: booking, kind: "charge", status: "succeeded",
+                        processor: "stub", amount: BigDecimal("100.00"), currency: "NZD")
+      end
+    end
+  end
 end
 
 class LineItemTest < ActiveSupport::TestCase
