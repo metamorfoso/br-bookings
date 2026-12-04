@@ -1,11 +1,14 @@
 <% selected_kind = form.params[:booking_kind].presence ||
      (availability.bed_offered? ? "bed" : "lodge") %>
 
+<%# The date form lives inside the booking-panel frame. This form must
+    break out of it, or the payment redirect is followed inside the frame. %>
 <%= form_with url: review_bookings_path, method: :post,
       data: {
         controller: "booking-quote booking-kind",
         booking_quote_url_value: review_bookings_path,
-        turbo_stream: true
+        turbo_stream: true,
+        turbo_frame: "_top"
       },
       html: { id: "booking-form", class: "booking-form" } do |f| %>
 
@@ -54,7 +57,7 @@
 
   <% offered_types = form.offered_accommodation_types.to_a %>
   <% if offered_types.any? || member_verified? %>
-    <fieldset class="field-group">
+    <fieldset class="field-group" id="booking-stay" data-turbo-permanent>
       <legend>Your stay</legend>
 
       <% if offered_types.any? %>
@@ -82,7 +85,7 @@
     </fieldset>
   <% end %>
 
-  <fieldset class="field-group">
+  <fieldset class="field-group" id="booking-contact" data-turbo-permanent>
     <legend>Contact details</legend>
 
     <label>
@@ -105,6 +108,8 @@
       <%= f.text_area :special_notes, value: form.params[:special_notes], rows: 3 %>
     </label>
   </fieldset>
+
+  <%= render "public/bookings/cancellation_terms", terms: form.cancellation_terms %>
 
   <%= render "public/bookings/summary",
         form: form,

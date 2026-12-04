@@ -25,6 +25,12 @@ export default class extends Controller {
   }
 
   onInput() {
+    if (!this.pricingFieldsValid()) {
+      clearTimeout(this.timer)
+      this.showValidationError()
+      return
+    }
+
     this.setPending(true)
     clearTimeout(this.timer)
     this.timer = setTimeout(() => this.refresh(), this.delayValue)
@@ -63,6 +69,10 @@ export default class extends Controller {
     return Array.from(this.element.querySelectorAll("[data-quote-field]"))
   }
 
+  pricingFieldsValid() {
+    return this.pricingFields().every((field) => field.checkValidity())
+  }
+
   pricingFormData() {
     const data = new FormData()
 
@@ -92,6 +102,19 @@ export default class extends Controller {
     this.pendingTargets.forEach((element) => {
       if (pending) element.textContent = "Updating price…"
       element.hidden = !pending
+    })
+  }
+
+  showValidationError() {
+    this.abortController?.abort()
+    const invalid = this.pricingFields().find((field) => !field.checkValidity())
+
+    this.confirmTargets.forEach((button) => {
+      button.disabled = true
+    })
+    this.pendingTargets.forEach((element) => {
+      element.hidden = false
+      element.textContent = invalid?.validationMessage || "Check the values above."
     })
   }
 

@@ -470,6 +470,16 @@ Built per `10-payments-plan.md`.
 - [x] **Storage location for lodge photos** — **object storage**
       (Active Storage + S3-compatible), not local disk (stack doc §4.10)
 
+### Public booking UX follow-ups
+
+- [ ] **Price summary breakdown** — return to this. The current summary
+      shows only base price and total, which are identical without a
+      discount. Decide whether to show per-night lines, the night-type
+      rate, member/special discounts, and any fees before the total.
+- [ ] **Unavailable-date recovery** — future feature. When a lodge has no
+      beds for the chosen range, suggest nearby free dates or other lodges
+      instead of only "Try another date range."
+
 ### Operations decisions
 
 - [ ] **Who gets log access?** — if developer-only, the forced-command

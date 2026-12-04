@@ -1,0 +1,21 @@
+<% if terms.any? %>
+  <section class="cancellation-terms">
+    <h2>Cancellation policy</h2>
+    <ul>
+      <% terms.each do |term| %>
+        <li>
+          <% if term.refund_percentage.nil? %>
+            Cancellation terms are not available for these dates. Contact the club before booking.
+          <% elsif term.refund_percentage.zero? %>
+            No refund from <%= term.first_cancel_date.to_fs(:long) %>.
+          <% elsif term.refund_percentage == 100 %>
+            Cancel on or before <%= term.last_cancel_date.to_fs(:long) %> for a full refund.
+          <% else %>
+            Cancel on or before <%= term.last_cancel_date.to_fs(:long) %>
+            for a <%= term.refund_percentage.to_i %>% refund.
+          <% end %>
+        </li>
+      <% end %>
+    </ul>
+  </section>
+<% end %>

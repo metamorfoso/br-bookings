@@ -77,6 +77,19 @@ module Public
       requests[kind.to_s]
     end
 
+    # The cancellation windows a guest can act on for the selected stay.
+    # Returns an empty list while the dates are missing or invalid.
+    def cancellation_terms
+      return [] unless parsed_start_date && parsed_end_date
+      return [] unless parsed_end_date > parsed_start_date
+
+      Cancellation::Terms.new(
+        lodge: lodge,
+        accommodation_type: accommodation_type,
+        start_date: parsed_start_date
+      ).call
+    end
+
     def requests
       @requests ||= normalized_requests
     end

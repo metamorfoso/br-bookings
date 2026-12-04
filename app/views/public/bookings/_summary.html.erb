@@ -34,7 +34,9 @@
     <%= hidden_field_tag :quoted_total, money_value(quote.total) %>
   <% end %>
 
-  <p class="summary-message"><%= message %></p>
+  <% if message.present? %>
+    <p class="summary-message"><%= message %></p>
+  <% end %>
   <p class="summary-pending" data-booking-quote-target="pending" hidden>Updating price…</p>
 
   <button type="submit"

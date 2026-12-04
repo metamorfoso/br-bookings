@@ -14,6 +14,12 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
   test "the full flow creates a pending booking and shows the payment screen" do
     get availability_lodge_path(@lodge), params: date_params
     assert_response :success
+    assert_select "turbo-frame#booking-panel"
+    assert_select "form#booking-form[data-turbo-frame='_top']"
+    assert_select ".summary-message", count: 0
+    assert_select ".cancellation-terms" do
+      assert_select "h2", text: "Cancellation policy"
+    end
     nonce = hidden_value("booking_nonce", response.body)
 
     post review_bookings_path, params: booking_params(nonce), headers: TURBO_STREAM
