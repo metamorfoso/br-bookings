@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_04_000000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_05_000000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -136,6 +136,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_04_000000) do
     t.datetime "pending_expires_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "reference", null: false
     t.index ["accommodation_type_id"], name: "index_bookings_on_accommodation_type_id"
     t.index ["approved_by_admin_id"], name: "index_bookings_on_approved_by_admin_id"
     t.index ["confirmation_token_hash"], name: "index_bookings_on_confirmation_token_hash", unique: true
@@ -143,6 +144,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_04_000000) do
     t.index ["flat_rate_set_by_admin_id"], name: "index_bookings_on_flat_rate_set_by_admin_id"
     t.index ["lodge_id", "start_date"], name: "index_bookings_on_lodge_id_and_start_date"
     t.index ["lodge_id"], name: "index_bookings_on_lodge_id"
+    t.index ["reference"], name: "index_bookings_on_reference", unique: true
     t.index ["start_date"], name: "index_bookings_on_start_date"
     t.index ["status"], name: "index_bookings_on_status"
   end

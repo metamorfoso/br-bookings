@@ -34,6 +34,12 @@ class BookingCreator
     "lodge" => "lodge"
   }.freeze
 
+  # A reference collision is a race between two uncommitted bookings. The
+  # unique index is authoritative; this gives the losing insert a bounded
+  # number of fresh references before surfacing the error.
+  REFERENCE_ATTEMPTS = 3
+  REFERENCE_INDEX = "index_bookings_on_reference"
+
   # @param lodge [Lodge] the lodge the booking is for
   # @param booking_kind [String] "bed" or "lodge"
   # @param start_date [Date] check-in date
@@ -101,12 +107,33 @@ class BookingCreator
     raise ActiveRecord::RecordInvalid.new(booking) unless booking.valid?
 
     TargetResolver.new(booking).permitted_policy!
-    booking.save!
+    save_with_reference_retry!
 
     Result.new(booking: booking, raw_token: @raw_token)
   end
 
   private
+
+  # Saves the booking, retrying only when the inserted reference collided
+  # with another booking. The savepoint keeps a retry safe even when the
+  # creator is called inside an outer transaction.
+  def save_with_reference_retry!
+    attempts = 0
+
+    begin
+      Booking.transaction(requires_new: true) { booking.save! }
+    rescue ActiveRecord::RecordNotUnique => e
+      raise unless reference_collision?(e)
+      raise if (attempts += 1) >= REFERENCE_ATTEMPTS
+
+      booking.reference = nil
+      retry
+    end
+  end
+
+  def reference_collision?(error)
+    error.message.include?(REFERENCE_INDEX)
+  end
 
   def base_attributes
     {

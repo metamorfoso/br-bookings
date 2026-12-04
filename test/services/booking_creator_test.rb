@@ -38,6 +38,36 @@ class BookingCreatorTest < ActiveSupport::TestCase
     assert_empty booking.bed_requests.reload
   end
 
+  test "a reference collision is retried with a fresh reference" do
+    used = "BR-AAAAAA"
+    build_booking(lodge: @lodge, reference: used)
+
+    creator = BookingCreator.new(**build_creator_intake(lodge: @lodge))
+    booking = creator.booking
+    booking.reference = used
+
+    result = creator.call
+
+    assert_predicate result.booking, :persisted?
+    refute_equal used, result.booking.reference
+    assert_match BookingReference::PATTERN, result.booking.reference
+  end
+
+  test "a persistent reference collision raises after the retry limit" do
+    creator = BookingCreator.new(**build_creator_intake(lodge: @lodge))
+    booking = creator.booking
+    attempts = 0
+
+    booking.define_singleton_method(:save!) do
+      attempts += 1
+      raise ActiveRecord::RecordNotUnique,
+            'duplicate key value violates unique constraint "index_bookings_on_reference"'
+    end
+
+    assert_raises(ActiveRecord::RecordNotUnique) { creator.call }
+    assert_equal BookingCreator::REFERENCE_ATTEMPTS, attempts
+  end
+
   test "the stored token hash matches the returned raw token" do
     result = create_booking
 

@@ -76,7 +76,7 @@ module Cancellation
 
     def merge_adjacent(entries)
       entries.each_with_object([]) do |entry, merged|
-        if merged.last&.refund_percentage == entry.refund_percentage
+        if merged.any? && merged.last.refund_percentage == entry.refund_percentage
           merged.last.first_cancel_date = entry.first_cancel_date
         else
           merged << entry

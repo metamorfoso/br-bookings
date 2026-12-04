@@ -55,6 +55,8 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     booking = Booking.order(:created_at).last
     assert_response :success
     assert_select ".booking-details" do
+      assert_select "dt", text: "Booking reference"
+      assert_select "dd", text: booking.reference
       assert_select "dt", text: "Amount due"
       assert_select "dt", text: "Hold expires"
     end

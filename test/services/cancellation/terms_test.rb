@@ -51,4 +51,17 @@ class Cancellation::TermsTest < ActiveSupport::TestCase
 
     assert_empty terms
   end
+
+  test "no configured rules returns an unavailable entry" do
+    CancellationPolicyRule.delete_all
+
+    terms = Cancellation::Terms.new(
+      lodge: @lodge,
+      start_date: TODAY + 20,
+      as_of: TODAY
+    ).call
+
+    assert_equal 1, terms.size
+    assert_nil terms.first.refund_percentage
+  end
 end

@@ -181,14 +181,17 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
   end
 
   test "the access page is no-store and no-referrer" do
-    token, = create_submitted_booking
+    token, booking = create_submitted_booking
 
     get booking_path(token)
 
     assert_response :success
     assert_equal "no-store", response.headers["Cache-Control"]
     assert_equal "no-referrer", response.headers["Referrer-Policy"]
-    assert_select ".booking-details"
+    assert_select ".booking-details" do
+      assert_select "dt", text: "Booking reference"
+      assert_select "dd", text: booking.reference
+    end
   end
 
   test "an unknown token is 404" do

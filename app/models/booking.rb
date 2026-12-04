@@ -82,6 +82,9 @@ class Booking < ApplicationRecord
   validates :contact_name, presence: true
   validates :contact_email, presence: true
   validates :contact_phone, presence: true
+  # Uniqueness is enforced by the unique index and the creation retry, not a
+  # pre-save uniqueness validator, which would have the same race.
+  validates :reference, presence: true, format: { with: BookingReference::PATTERN }
   validates :start_date, presence: true
   validates :end_date, presence: true
   validates :booking_kind, inclusion: { in: BOOKING_KINDS }
@@ -89,6 +92,7 @@ class Booking < ApplicationRecord
   validate :end_date_after_start_date
 
   before_validation :normalize_contact_email
+  before_validation :assign_reference, on: :create
 
   # Every change to a *submitted* booking must produce a corresponding
   # BookingEvent (domain §4.3, §9). The transition events below cover state
@@ -407,6 +411,19 @@ class Booking < ApplicationRecord
 
   def normalize_contact_email
     self.contact_email = contact_email.to_s.strip.downcase.presence
+  end
+
+  def assign_reference
+    return if reference.present?
+
+    self.reference = unique_reference
+  end
+
+  def unique_reference
+    loop do
+      candidate = BookingReference.generate
+      return candidate unless self.class.exists?(reference: candidate)
+    end
   end
 
   def end_date_after_start_date

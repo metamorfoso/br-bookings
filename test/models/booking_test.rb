@@ -30,6 +30,36 @@ class BookingTest < ActiveSupport::TestCase
     assert second.valid?, "one person may hold multiple bookings (domain §7.0)"
   end
 
+  # --- Reference ---------------------------------------------------------
+
+  test "a booking gets a human-readable reference" do
+    booking = build_booking(lodge: @lodge)
+
+    assert_match BookingReference::PATTERN, booking.reference
+    assert booking.reference.start_with?("BR-")
+  end
+
+  test "booking references are unique" do
+    first = build_booking(lodge: @lodge)
+    second = build_booking(lodge: @lodge)
+
+    refute_equal first.reference, second.reference
+  end
+
+  test "a supplied reference must use the documented format" do
+    booking = new_booking(lodge: @lodge, reference: "not-a-reference")
+
+    assert_not booking.valid?
+    assert_includes booking.errors[:reference], "is invalid"
+  end
+
+  test "the database rejects a duplicate reference" do
+    first = build_booking(lodge: @lodge)
+    duplicate = build_booking_record(lodge: @lodge, reference: first.reference)
+
+    assert_raises(ActiveRecord::RecordNotUnique) { duplicate.save! }
+  end
+
   # --- Nights (domain §3.9) ----------------------------------------------
 
   test "nights is the difference between start and end date" do

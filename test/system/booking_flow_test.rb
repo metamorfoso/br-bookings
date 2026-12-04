@@ -60,6 +60,7 @@ class BookingFlowTest < ApplicationSystemTestCase
     assert_predicate booking, :pending_payment?
     assert_equal "E2E Guest", booking.contact_name
     assert_equal 2, booking.bed_count
+    assert_text booking.reference
 
     click_link "Continue to test payment"
 
@@ -70,6 +71,7 @@ class BookingFlowTest < ApplicationSystemTestCase
     click_button "Pay now (test)"
 
     assert_text "Your booking is confirmed."
+    assert_text booking.reference
     assert_match %r{\A/bookings/[A-Za-z0-9_-]+\z}, current_path
     assert_selector "header.site-header"
     assert_predicate booking.reload, :confirmed?
