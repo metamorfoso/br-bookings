@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_03_081200) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_04_000000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -263,6 +263,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_03_081200) do
     t.datetime "updated_at", null: false
     t.index ["booking_id", "kind"], name: "index_payments_on_booking_id_and_kind"
     t.index ["booking_id"], name: "index_payments_on_booking_id"
+    t.index ["booking_id"], name: "index_payments_on_one_succeeded_charge_per_booking", unique: true, where: "((kind = 0) AND (status = 1))"
     t.index ["external_id"], name: "index_payments_on_external_id"
   end
 

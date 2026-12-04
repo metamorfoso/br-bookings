@@ -31,8 +31,25 @@ class Payment < ApplicationRecord
 
   validates :amount, numericality: true
   validates :currency, presence: true
+  validate :amount_sign_matches_kind
 
   scope :charges, -> { where(kind: "charge") }
   scope :refunds, -> { where(kind: %w[refund partial_refund]) }
   scope :succeeded, -> { where(status: "succeeded") }
+
+  private
+
+  # Money moves in one direction per row: a charge is positive, a refund is
+  # negative (architecture/10-payments-plan.md §8). The cancellation writer
+  # already negates the refund, so this catches a wrong-signed write before
+  # it reaches the ledger.
+  def amount_sign_matches_kind
+    return if amount.nil?
+
+    if kind_charge?
+      errors.add(:amount, "must be greater than 0") unless amount.positive?
+    elsif kind_refund? || kind_partial_refund?
+      errors.add(:amount, "must be less than 0") unless amount.negative?
+    end
+  end
 end

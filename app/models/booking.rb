@@ -66,6 +66,10 @@ class Booking < ApplicationRecord
   has_many :bed_assignments, dependent: :destroy
   has_many :beds, through: :bed_assignments
   has_many :payments, dependent: :destroy
+  # The one succeeded charge for a paid booking (architecture/10-payments-plan.md
+  # §8). The partial unique index enforces the "one" at the database level.
+  has_one :succeeded_charge, -> { where(kind: "charge", status: "succeeded") },
+          class_name: "Payment"
 
   validates :contact_name, presence: true
   validates :contact_email, presence: true
