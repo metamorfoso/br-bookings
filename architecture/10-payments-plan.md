@@ -314,9 +314,11 @@ The payment review shows:
 
 - booking summary and amount due
 - hold expiry
-- contact details
 - “Continue to test payment” when the stub is enabled, or a notice that
   payment is not configured
+
+Contact details stay on the booking form, where the guest reviews them
+immediately before creating the hold. The review does not repeat them.
 
 It intentionally has no access link. The review is not a durable booking
 surface; the token-bearing page is only reached after the provider callback.

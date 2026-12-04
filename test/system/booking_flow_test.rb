@@ -55,9 +55,6 @@ class BookingFlowTest < ApplicationSystemTestCase
     assert_text "Pay for your booking"
     assert_current_path new_booking_payment_path
     assert_selector "header.site-header"
-    assert_text "Your details"
-    assert_text "E2E Guest"
-    assert_text "e2e@example.com"
 
     booking = Booking.order(:created_at).last
     assert_predicate booking, :pending_payment?

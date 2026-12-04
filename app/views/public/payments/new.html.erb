@@ -33,27 +33,6 @@
   <% end %>
 </dl>
 
-<section class="guest-details">
-  <h2>Your details</h2>
-  <p class="muted">Check these before paying.</p>
-
-  <dl class="booking-details">
-    <dt>Name</dt>
-    <dd><%= @booking.contact_name %></dd>
-
-    <dt>Email</dt>
-    <dd><%= @booking.contact_email %></dd>
-
-    <dt>Phone</dt>
-    <dd><%= @booking.contact_phone %></dd>
-
-    <% if @booking.special_notes.present? %>
-      <dt>Notes</dt>
-      <dd><%= simple_format(@booking.special_notes) %></dd>
-    <% end %>
-  </dl>
-</section>
-
 <% if @stub_enabled %>
   <%= link_to "Continue to test payment", stub_booking_payment_path,
         class: "confirm-button" %>

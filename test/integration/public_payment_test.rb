@@ -58,14 +58,6 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
       assert_select "dt", text: "Amount due"
       assert_select "dt", text: "Hold expires"
     end
-    assert_select ".guest-details" do
-      assert_select "dt", text: "Name"
-      assert_select "dd", text: booking.contact_name
-      assert_select "dt", text: "Email"
-      assert_select "dd", text: booking.contact_email
-      assert_select "dt", text: "Phone"
-      assert_select "dd", text: booking.contact_phone
-    end
     assert_match(/NZ\$ #{Pricing::Amounts.format(booking.total)}/, response.body)
     assert_match(/#{Regexp.escape(booking.pending_expires_at.to_fs(:long))}/, response.body)
     assert_select "a[href='#{stub_booking_payment_path}']", text: "Continue to test payment"
