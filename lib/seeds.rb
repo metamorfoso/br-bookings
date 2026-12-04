@@ -159,10 +159,10 @@ module Seeds
     description: "The lodge the seeded data belongs to. A worked example of a " \
                  "lodge with a flat pool of 18 bunks, so a fresh install has " \
                  "something to book against.",
-    street: "1 Example Road",
-    city: "Auckland",
-    postcode: "1010",
-    region: "Auckland",
+    street: "Broken River Ski Area Road",
+    city: "Broken River Ski Area",
+    postcode: "7580",
+    region: "Canterbury",
     country: "New Zealand"
   }.freeze
 
@@ -171,21 +171,22 @@ module Seeds
     { kind: "bunk", label: "Bunk #{number}", capacity: 1 }
   end.freeze
 
-  # The rate card for the demo lodge. Both bases are configured, so a
-  # bed-kind booking and a whole-lodge booking can both be priced
-  # (domain §3.7). A basis with no cell is *not priceable*.
+  # The rate card for the demo lodge. Only the bed basis is configured:
+  # the demo lodge sells individual beds, and a basis with no cell is *not
+  # priceable* (domain §3.7). Whole-lodge pricing stays in the model for a
+  # future lodge, but it is parked for the seeded world.
   DEMO_PRICING_TABLE = {
     name: "Demo Lodge rates",
     cells: {
-      "bed" => { "weekday" => 70.0, "saturday" => 80.0 },
-      "lodge" => { "weekday" => 600.0, "saturday" => 700.0 }
+      "bed" => { "weekday" => 70.0, "saturday" => 80.0 }
     }
   }.freeze
 
-  # The demo lodge sells both products: individual beds and the whole
-  # lodge (domain §3.6a).
+  # The demo lodge sells individual beds only (domain §3.6a). Whole-lodge
+  # bookings remain a domain capability, but the seed data does not offer
+  # them.
   DEMO_POLICY = {
-    allows_whole_target: true,
+    allows_whole_target: false,
     allows_bed_target: true
   }.freeze
 end
