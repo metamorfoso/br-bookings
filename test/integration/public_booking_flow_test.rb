@@ -121,7 +121,7 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_match(/price changed/i, response.body)
     assert_match(/name="quoted_total"/, response.body)
-    assert_match(/Confirm and hold these beds/, response.body)
+    assert_match(/Go to payment/, response.body)
   end
 
   test "beds taken after the quote stream an explanation and write no booking" do

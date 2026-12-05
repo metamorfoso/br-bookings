@@ -55,7 +55,7 @@ class BookingFlowTest < ApplicationSystemTestCase
     assert_text "2 nights, 2 beds."
     assert_selector "[data-booking-quote-target='confirm']:not([disabled])"
 
-    click_button "Confirm and hold these beds"
+    click_button "Go to payment"
 
     assert_current_path stub_booking_payment_path, ignore_query: true
     assert_selector "header.site-header"

@@ -18,7 +18,7 @@ class PublicQuoteTest < ActionDispatch::IntegrationTest
     assert_equal "text/vnd.turbo-stream.html", response.media_type
     assert_match(/<turbo-stream action="replace" target="booking-summary"/, response.body)
     assert_match(/name="quoted_total"/, response.body)
-    assert_match(/Confirm and hold these beds/, response.body)
+    assert_match(/Go to payment/, response.body)
   end
 
   test "review writes no booking state" do
@@ -36,7 +36,7 @@ class PublicQuoteTest < ActionDispatch::IntegrationTest
     post review_bookings_path, params: params, headers: TURBO_STREAM
 
     assert_response :success
-    assert_match(/Confirm and hold these beds/, response.body)
+    assert_match(/Go to payment/, response.body)
   end
 
   test "an invalid mix returns a disabled confirm button and an explanation" do

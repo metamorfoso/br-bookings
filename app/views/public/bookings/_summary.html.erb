@@ -1,3 +1,5 @@
+<% idle_label = local_assigns.fetch(:idle_label, "Choose beds to see a price") %>
+
 <div id="booking-summary" class="booking-summary" aria-live="polite">
   <% if errors.present? %>
     <ul class="errors">
@@ -45,8 +47,8 @@
           formmethod="post"
           class="confirm-button"
           data-booking-quote-target="confirm"
-          data-turbo-submits-with="Holding beds…"
+          data-turbo-submits-with="Taking you to payment…"
           <%= "disabled" unless quote %>>
-    <%= quote ? "Confirm and hold these beds" : "Choose beds to see a price" %>
+    <%= quote ? "Go to payment" : idle_label %>
   </button>
 </div>

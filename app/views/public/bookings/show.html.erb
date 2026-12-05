@@ -73,11 +73,7 @@
     <% end %>
   </section>
 <% elsif @preview.present? %>
-  <%= render "public/bookings/cancellation",
-        booking: @booking,
-        preview: @preview,
-        token: params[:token],
-        explanation: params[:explanation] %>
+  <p><%= link_to "Cancel this booking", cancel_booking_path(params[:token]) %></p>
 <% end %>
 
 <p><%= link_to "Back to lodges", root_path %></p>

@@ -173,6 +173,18 @@ class PaymentConfirmationStatesTest < ActionDispatch::IntegrationTest
     assert_equal 1, @booking.payments.applied.count
   end
 
+  test "the return page includes the booking context" do
+    get_return
+
+    assert_select ".payment-context" do
+      assert_select "dt", text: "Lodge"
+      assert_select "dd", text: @lodge.name
+      assert_select "dt", text: "Dates"
+      assert_select "dt", text: "Total"
+    end
+    assert_match(/NZ\$ 100\.00/, response.body)
+  end
+
   test "the status endpoint reads the database only" do
     pay!(outcome: :paid)
     @fake.calls.clear

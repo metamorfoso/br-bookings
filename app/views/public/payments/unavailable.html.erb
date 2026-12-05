@@ -6,4 +6,12 @@
 <section class="page-heading">
   <h1>Payment unavailable</h1>
   <p><%= @message.presence || "Payment is not configured yet. Your booking is still held." %></p>
+
+  <% if @booking.present? %>
+    <%= render "public/payments/booking_context", booking: @booking %>
+
+    <% if session[:booking_token].present? %>
+      <p><%= link_to "Back to your booking", booking_path(session[:booking_token]) %></p>
+    <% end %>
+  <% end %>
 </section>

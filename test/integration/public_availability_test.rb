@@ -33,16 +33,18 @@ class PublicAvailabilityTest < ActionDispatch::IntegrationTest
     assert_select "input[name='party_size']", count: 0
   end
 
-  test "the default range renders an initial quote when no dates are given" do
+  test "no dates renders the booking shell without a price" do
     get availability_lodge_path(@lodge)
 
     assert_response :success
-    assert_select "#booking-form input[name='start_date'][value='#{Time.zone.today.iso8601}']"
-    assert_select "#booking-form input[name='end_date'][value='#{(Time.zone.today + 1).iso8601}']"
-    assert_select "input[type='hidden'][name='start_date']", count: 0
-    assert_select "input[type='hidden'][name='end_date']", count: 0
-    assert_select "#booking-summary .price-breakdown"
-    assert_select "input[name='quoted_total']"
+    assert_select "#booking-form"
+    assert_select "input[name='start_date']"
+    assert_select "input[name='end_date']"
+    assert_select "#booking-summary .price-breakdown", count: 0
+    assert_select "input[name='quoted_total']", count: 0
+    assert_select ".bed-count", count: 0
+    assert_match(/Choose your check-in and check-out dates/, response.body)
+    assert_match(/Choose your dates to see a price/, response.body)
   end
 
   test "the date form reloads with new params" do
@@ -88,13 +90,15 @@ class PublicAvailabilityTest < ActionDispatch::IntegrationTest
     assert_equal nonce, session[:booking_nonce]
   end
 
-  test "invalid dates show errors and no booking form" do
+  test "invalid dates show errors and no price" do
     get availability_lodge_path(@lodge),
         params: { start_date: (Time.zone.today - 1).iso8601, end_date: Time.zone.today.iso8601 }
 
     assert_response :success
     assert_select ".errors"
-    assert_select "#booking-form", count: 0
+    assert_select "#booking-form input[name='start_date']"
+    assert_select "#booking-summary .price-breakdown", count: 0
+    assert_select ".bed-count", count: 0
   end
 
   test "an unknown lodge is 404" do

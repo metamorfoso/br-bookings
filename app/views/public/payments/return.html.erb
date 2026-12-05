@@ -11,6 +11,8 @@
          data-payment-status-slow-after-value="30000">
   <h1>Payment status</h1>
 
+  <%= render "public/payments/booking_context", booking: @status.booking %>
+
   <%= render "public/payments/status", status: @status %>
 
   <p class="payment-status-slow" data-payment-status-target="slow" hidden>

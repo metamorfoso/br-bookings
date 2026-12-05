@@ -8,12 +8,12 @@ module Public
     VISIBLE_STATUSES = %w[pending_payment pending_admin_approval confirmed cancelled abandoned].freeze
 
     before_action :set_no_cache_headers, only: %i[review create]
-    before_action :set_token_page_headers, only: %i[show cancel]
+    before_action :set_token_page_headers, only: %i[show cancel_form cancel]
     before_action :set_lodge, only: %i[review create]
 
     rate_limit to: 60, within: 1.minute, only: :review
     rate_limit to: 10, within: 1.minute, only: :create
-    rate_limit to: 10, within: 1.minute, only: :cancel
+    rate_limit to: 10, within: 1.minute, only: %i[cancel_form cancel]
 
     # Read-only quote. Always 200 for a Turbo Stream: an unavailable mix is
     # normal form state, not a server error (D3, §6.4).
@@ -72,7 +72,23 @@ module Public
       load_payment_status
     end
 
-    # Self-service cancellation with the token in the body, never the path.
+    # The cancellation page. It is a sub-page of the access page so the
+    # token stays on one bearer surface and the policy can be shown in full.
+    def cancel_form
+      @booking = find_booking_by_token!(params[:token])
+      session[:booking_token] = params[:token]
+      load_cancellation_preview
+
+      if @preview.nil?
+        return redirect_to booking_path(params[:token]), status: :see_other,
+                   alert: @cancellation_error.presence || "This booking cannot be cancelled."
+      end
+
+      @terms = cancellation_terms
+      render :cancel
+    end
+
+    # Self-service cancellation, scoped to the same token sub-path.
     def cancel
       @booking = find_booking_by_token!(params[:token])
 
@@ -90,8 +106,9 @@ module Public
     rescue CancellationServiceError, ActiveRecord::RecordInvalid => e
       @booking.reload
       load_cancellation_preview
+      @terms = cancellation_terms
       @cancellation_error = e.message
-      render :show, status: :unprocessable_entity
+      render :cancel, status: :unprocessable_entity
     end
 
     private
@@ -155,7 +172,7 @@ module Public
 
     def render_availability
       build_availability
-      @form_available = @form && @form.booking.present?
+      @form_available = @availability.bookable?
       render "public/lodges/availability", status: :unprocessable_entity
     end
 
@@ -188,6 +205,14 @@ module Public
     # The access page projects the same payment states as the return page.
     # The latest attempt is the one the guest is waiting on; a settled
     # booking never reaches this method.
+    def cancellation_terms
+      Cancellation::Terms.new(
+        lodge: @booking.lodge,
+        accommodation_type: @booking.accommodation_type,
+        start_date: @booking.start_date
+      ).call
+    end
+
     def load_payment_status
       return unless @booking.pending_payment?
 

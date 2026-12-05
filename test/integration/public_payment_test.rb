@@ -89,6 +89,7 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
 
       assert_response :success
       assert_match(/Payment is not configured yet/, response.body)
+      assert_select ".payment-context"
       refute_match(/Test payment. No real money will be taken./, response.body)
     end
   end
@@ -164,7 +165,7 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     assert_match(/emailed your booking details/, response.body)
     assert_match(/payment@example.com/, response.body)
     assert_select ".booking-details"
-    assert_select ".cancellation-section"
+    assert_select "a[href='#{cancel_booking_path(token)}']", text: "Cancel this booking"
   end
 
   test "a pending booking with no payment attempt invites payment" do
@@ -191,6 +192,11 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     assert_match(/Payment not completed/, response.body)
     assert_select "a[href='#{start_booking_payment_path}']", text: "Try payment again"
     assert_select ".payment-status-reference", count: 0
+    assert_select ".booking-details" do
+      assert_select "dt", text: "Lodge"
+      assert_select "dt", text: "Dates"
+      assert_select "dt", text: "Total"
+    end
   end
 
   test "a pending booking with a failed attempt projects the failure state" do

@@ -1,39 +1,39 @@
+<% bed_option = availability.bed_offered? %>
+<% lodge_option = availability.whole_lodge_offered? && availability.whole_lodge_available? %>
+<% both_options = bed_option && lodge_option %>
 <% selected_kind =
-     if form.params[:booking_kind] == "lodge" &&
-        availability.whole_lodge_offered? && availability.whole_lodge_available?
+     if both_options
+       form.params[:booking_kind] == "lodge" ? "lodge" : "bed"
+     elsif lodge_option
        "lodge"
-     elsif form.params[:booking_kind] == "bed" && availability.bed_offered?
-       "bed"
-     elsif availability.bed_offered?
-       "bed"
      else
-       "lodge"
+       "bed"
      end %>
 
 <div id="booking-choice">
-  <fieldset class="field-group">
-    <legend>What would you like to book?</legend>
+  <% if both_options %>
+    <fieldset class="field-group">
+      <legend>What would you like to book?</legend>
 
-    <% if availability.bed_offered? %>
       <label class="radio">
         <%= radio_button_tag :booking_kind, "bed",
               selected_kind == "bed",
               data: { quote_field: true } %>
         Individual beds
       </label>
-    <% end %>
 
-    <% if availability.whole_lodge_offered? && availability.whole_lodge_available? %>
       <label class="radio">
         <%= radio_button_tag :booking_kind, "lodge",
               selected_kind == "lodge",
               data: { quote_field: true } %>
         The whole lodge
       </label>
-    <% end %>
-  </fieldset>
+    </fieldset>
+  <% else %>
+    <%= hidden_field_tag :booking_kind, selected_kind %>
+  <% end %>
 
-  <% if availability.bed_offered? %>
+  <% if bed_option %>
     <fieldset class="field-group" data-booking-kind-target="beds"
               <%= "hidden" if selected_kind == "lodge" %>>
       <legend>How many beds?</legend>

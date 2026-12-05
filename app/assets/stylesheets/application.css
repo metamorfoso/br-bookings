@@ -178,6 +178,15 @@ textarea {
   padding: 1rem;
 }
 
+.cancellation-section {
+  margin-top: 1.5rem;
+}
+
+.cancel-submit {
+  justify-self: start;
+  width: auto;
+}
+
 .cancellation-terms h2 {
   margin: 0 0 0.5rem;
   font-size: 1.1rem;

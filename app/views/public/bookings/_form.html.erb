@@ -1,3 +1,4 @@
+<% bookable = local_assigns.fetch(:bookable, false) %>
 <%# The booking form owns the only date inputs. This form must break out of
     the booking-panel frame, or the payment redirect is followed inside it. %>
 <%= form_with url: review_bookings_path, method: :post,
@@ -17,7 +18,11 @@
   <%= hidden_field_tag :lodge_id, form.lodge.id, data: { quote_include: true } %>
   <%= hidden_field_tag :booking_nonce, nonce %>
 
-  <%= render "public/bookings/choice", form: form, availability: availability %>
+  <% if bookable %>
+    <%= render "public/bookings/choice", form: form, availability: availability %>
+  <% else %>
+    <%= render "public/bookings/no_choice", message: availability_notice(availability) %>
+  <% end %>
 
   <% offered_types = form.offered_accommodation_types.to_a %>
   <% if offered_types.any? || member_verified? %>
@@ -73,12 +78,13 @@
     </label>
   </fieldset>
 
-  <%= render "public/bookings/cancellation_terms", terms: form.cancellation_terms %>
+  <%= render "public/bookings/cancellation_terms",
+        terms: bookable ? form.cancellation_terms : [] %>
 
   <%= render "public/bookings/summary",
-        form: form,
         booking: form.booking,
-        quote: form.quote,
-        message: form.message,
-        errors: form.errors %>
+        quote: bookable ? form.quote : nil,
+        message: booking_summary_message(bookable, availability, form),
+        errors: form.errors + (bookable ? [] : availability.errors),
+        idle_label: availability.dates_chosen? ? "Choose beds to see a price" : "Choose dates to see a price" %>
 <% end %>

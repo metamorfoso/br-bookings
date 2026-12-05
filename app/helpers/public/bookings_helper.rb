@@ -42,6 +42,25 @@ module Public
       Payments.session_window_open?(booking)
     end
 
+    # The hint shown in place of the date-dependent choice controls.
+    def availability_notice(availability)
+      return "Check the dates above to see availability." if availability.errors.any?
+      return "Choose your check-in and check-out dates." unless availability.dates_chosen?
+      return "#{availability.lodge.name} is not taking bookings for those dates." unless availability.any_offer?
+
+      "No beds are available for those dates. Try another date range."
+    end
+
+    # The summary is a price when the range is bookable, otherwise it says
+    # why there is no price yet.
+    def booking_summary_message(bookable, availability, form)
+      return form.message if bookable
+      return nil if availability.errors.any?
+      return "Choose your dates to see a price." unless availability.dates_chosen?
+
+      availability_notice(availability)
+    end
+
     def booking_bed_mix(booking)
       if booking.booking_kind == "lodge"
         "Whole lodge"
@@ -60,7 +79,8 @@ module Public
         "No payment has been taken, so cancelling releases your beds with no refund due."
       elsif preview.refund_due?
         "Cancelling now refunds #{money(preview.actual_refund_amount)} " \
-          "(#{preview.actual_refund_pct.to_f}% of what you paid)."
+          "(#{number_to_percentage(preview.actual_refund_pct, precision: 0)} " \
+          "of what you paid)."
       else
         "Cancelling now is allowed, but no refund is due under the policy."
       end

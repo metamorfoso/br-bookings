@@ -9,13 +9,17 @@ class Public::LodgeAvailabilityTest < ActiveSupport::TestCase
     @double = build_bed(lodge: @lodge, kind: "double", capacity: 2)
   end
 
-  test "missing dates default to today and tomorrow" do
-    page = build_page
+  test "missing dates leave the range empty and do not derive availability" do
+    page = Public::LodgeAvailability.new(lodge: @lodge, today: TODAY)
 
     assert page.valid?
-    assert_equal TODAY, page.start_date
-    assert_equal TODAY + 1, page.end_date
-    assert_equal 1, page.nights.size
+    refute page.dates_chosen?
+    refute page.ready?
+    assert_nil page.start_date
+    assert_nil page.end_date
+    assert_empty page.nights
+    assert_empty page.kinds
+    refute page.any_offer?
   end
 
   test "kinds list every active kind, including zero-free ones" do
@@ -90,7 +94,7 @@ class Public::LodgeAvailabilityTest < ActiveSupport::TestCase
 
   private
 
-  def build_page(lodge: @lodge, start_date: nil, end_date: nil)
+  def build_page(lodge: @lodge, start_date: TODAY.iso8601, end_date: (TODAY + 1).iso8601)
     Public::LodgeAvailability.new(
       lodge: lodge,
       start_date: start_date,

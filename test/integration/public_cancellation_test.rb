@@ -15,12 +15,20 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
     get booking_path(token)
 
     assert_response :success
+    assert_select "a[href='#{cancel_booking_path(token)}']", text: "Cancel this booking"
+    assert_select "form.cancellation-form", count: 0
+
+    get cancel_booking_path(token)
+
+    assert_response :success
     assert_match(/No payment has been taken/, response.body)
     assert_select "form.cancellation-form"
+    assert_select ".cancellation-terms"
+    assert_select "h2", text: "Cancellation policy"
 
     assert_difference -> { BookingCancellation.count }, 1 do
-      post cancel_booking_path,
-           params: { token: token, expected_refund_amount: "0.00" }
+      post cancel_booking_path(token),
+           params: { expected_refund_amount: "0.00" }
     end
 
     assert_response :see_other
@@ -38,12 +46,13 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
     booking.confirm!
     build_charge(booking: booking, amount: booking.total)
 
-    get booking_path(token)
+    get cancel_booking_path(token)
     assert_match(/refunds/, response.body)
+    assert_select "dt", text: "Refund if you cancel now"
 
     assert_difference -> { Payment.where(kind: "refund").count }, 1 do
-      post cancel_booking_path,
-           params: { token: token, expected_refund_amount: booking.total.to_s }
+      post cancel_booking_path(token),
+           params: { expected_refund_amount: booking.total.to_s }
     end
 
     assert_response :see_other
@@ -57,15 +66,15 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
   test "the public form records an optional cancellation note" do
     token, booking = create_pending_booking
 
-    get booking_path(token)
+    get cancel_booking_path(token)
 
     assert_response :success
     assert_select "form.cancellation-form"
     assert_select "select[name='reason']", count: 0
     assert_select "textarea[name='explanation']"
 
-    post cancel_booking_path,
-         params: { token: token, explanation: "Snowed in", expected_refund_amount: "0.00" }
+    post cancel_booking_path(token),
+         params: { explanation: "Snowed in", expected_refund_amount: "0.00" }
 
     assert_response :see_other
     booking.reload
@@ -83,8 +92,8 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
     build_charge(booking: booking, amount: booking.total)
 
     assert_no_difference -> { BookingCancellation.count } do
-      post cancel_booking_path,
-           params: { token: token, expected_refund_amount: "1.00" }
+      post cancel_booking_path(token),
+           params: { expected_refund_amount: "1.00" }
     end
 
     assert_response :unprocessable_entity
@@ -94,12 +103,12 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
 
   test "an already cancelled booking cannot be cancelled again" do
     token, = create_pending_booking
-    post cancel_booking_path,
-         params: { token: token, expected_refund_amount: "0.00" }
+    post cancel_booking_path(token),
+         params: { expected_refund_amount: "0.00" }
 
     assert_no_difference -> { BookingCancellation.count } do
-      post cancel_booking_path,
-           params: { token: token, expected_refund_amount: "0.00" }
+      post cancel_booking_path(token),
+           params: { expected_refund_amount: "0.00" }
     end
 
     assert_response :unprocessable_entity
@@ -107,14 +116,15 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
 
   test "a cancelled access page shows the record and no form" do
     token, = create_pending_booking
-    post cancel_booking_path,
-         params: { token: token, expected_refund_amount: "0.00" }
+    post cancel_booking_path(token),
+         params: { expected_refund_amount: "0.00" }
 
     get booking_path(token)
 
     assert_response :success
     assert_select ".cancellation-record"
     assert_select "form.cancellation-form", count: 0
+    assert_select "a", text: "Cancel this booking", count: 0
     assert_no_match(/cannot be cancelled from cancelled/, response.body)
   end
 
@@ -139,6 +149,7 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_match(/Cancellation is closed/, response.body)
     assert_select "form.cancellation-form", count: 0
+    assert_select "a", text: "Cancel this booking", count: 0
   end
 
   private

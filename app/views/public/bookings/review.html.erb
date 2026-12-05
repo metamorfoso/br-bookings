@@ -5,10 +5,11 @@
 
 <section class="page-heading">
   <h1>Review your booking</h1>
-  <p>Check the price below, then confirm to hold the beds.</p>
+  <p>Check the price below, then go to payment.</p>
 </section>
 
 <%= render "public/bookings/form",
       form: @form,
       availability: @availability,
-      nonce: session[:booking_nonce] %>
+      nonce: session[:booking_nonce],
+      bookable: true %>

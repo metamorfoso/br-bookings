@@ -12,29 +12,9 @@
 </section>
 
 <turbo-frame id="booking-panel">
-  <% if @form_available && @form.present? %>
-    <%= render "public/bookings/form",
-          form: @form,
-          availability: @availability,
-          nonce: session[:booking_nonce] %>
-  <% else %>
-    <%= render "public/lodges/date_form", lodge: @lodge, availability: @availability %>
-
-    <% if @availability.errors.any? %>
-      <%= render "public/shared/errors", errors: @availability.errors %>
-    <% elsif @availability.valid? %>
-      <% if !@availability.any_offer? %>
-        <p class="notice">
-          <%= @lodge.name %> is not taking bookings for those dates.
-        </p>
-      <% else %>
-        <% if @form.present? && @form.errors.any? %>
-          <%= render "public/shared/errors", errors: @form.errors %>
-        <% end %>
-        <p class="notice">
-          No beds are available for those dates. Try another date range.
-        </p>
-      <% end %>
-    <% end %>
-  <% end %>
+  <%= render "public/bookings/form",
+        form: @form,
+        availability: @availability,
+        nonce: session[:booking_nonce],
+        bookable: @form_available %>
 </turbo-frame>

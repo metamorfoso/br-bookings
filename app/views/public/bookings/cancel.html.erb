@@ -1,0 +1,65 @@
+<% content_for :title, "Cancel this booking" %>
+<% content_for :head do %>
+  <meta name="turbo-cache-control" content="no-cache">
+<% end %>
+
+<section class="page-heading">
+  <p><%= link_to "← Back to your booking", booking_path(params[:token]) %></p>
+  <h1><%= @preview.present? ? "Cancel this booking" : "This booking cannot be cancelled" %></h1>
+  <p>
+    <% if @preview.present? %>
+      Check the refund below, then confirm. Cancelling cannot be undone.
+    <% else %>
+      The cancellation window has closed, or this booking is no longer cancellable.
+    <% end %>
+  </p>
+</section>
+
+<% if @cancellation_error.present? %>
+  <p class="errors"><%= @cancellation_error %></p>
+<% end %>
+
+<dl class="booking-details">
+  <dt>Booking reference</dt>
+  <dd><%= @booking.reference %></dd>
+
+  <dt>Lodge</dt>
+  <dd><%= @booking.lodge.name %></dd>
+
+  <dt>Dates</dt>
+  <dd><%= @booking.start_date.to_fs(:long) %> to <%= @booking.end_date.to_fs(:long) %></dd>
+
+  <dt>Total</dt>
+  <dd><%= money(@booking.total) %></dd>
+
+  <% if @preview.present? %>
+    <dt>Refund if you cancel now</dt>
+    <dd><%= money(@preview.actual_refund_amount) %></dd>
+  <% end %>
+</dl>
+
+<% if @preview.present? %>
+  <p><%= cancellation_copy(@preview) %></p>
+<% end %>
+
+<%= render "public/bookings/cancellation_terms", terms: @terms %>
+
+<% if @preview.present? %>
+  <section class="cancellation-section">
+    <%= form_with url: cancel_booking_path(params[:token]), method: :post, local: true,
+          html: { class: "cancellation-form" } do |f| %>
+      <%= hidden_field_tag :expected_refund_amount, money_value(@preview.actual_refund_amount) %>
+
+      <label>
+        Note (optional)
+        <%= text_area_tag :explanation, nil, rows: 3 %>
+      </label>
+
+      <%= f.submit "Cancel booking",
+            class: "cancel-submit",
+            data: { turbo_confirm: "Cancel this booking?" } %>
+    <% end %>
+
+    <p><%= link_to "Keep this booking", booking_path(params[:token]) %></p>
+  </section>
+<% end %>

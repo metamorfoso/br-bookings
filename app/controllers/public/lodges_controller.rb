@@ -15,14 +15,12 @@ module Public
         end_date: params[:end_date]
       )
 
-      if @availability.valid?
-        # Reuse the nonce across date and bed changes so the hidden value in
-        # the browser never goes stale. A successful submit deletes it.
-        session[:booking_nonce] ||= SecureRandom.urlsafe_base64(16)
+      # Reuse the nonce across date and bed changes so the hidden value in
+      # the browser never goes stale. A successful submit deletes it.
+      session[:booking_nonce] ||= SecureRandom.urlsafe_base64(16)
 
-        @form_available = form_available?
-        build_booking_form if @form_available
-      end
+      @form_available = @availability.bookable?
+      build_booking_form
 
       respond_to do |format|
         format.html
@@ -34,17 +32,18 @@ module Public
 
     def build_booking_form
       form_params = defaults_for(booking_params.to_h).merge(booking_params.to_h)
-      # The page defaulted a missing date range to today -> tomorrow; the
-      # booking form must submit the same range, or its first quote sees
-      # blank dates and refuses.
-      form_params[:start_date] = @availability.start_date.iso8601 if form_params[:start_date].blank?
-      form_params[:end_date] = @availability.end_date.iso8601 if form_params[:end_date].blank?
+
+      if @availability.dates_chosen?
+        form_params[:start_date] = @availability.start_date.iso8601 if form_params[:start_date].blank?
+        form_params[:end_date] = @availability.end_date.iso8601 if form_params[:end_date].blank?
+      end
+
       @form = BookingForm.new(
         lodge: @lodge,
         member_verified: member_verified?,
         params: form_params
       )
-      @form.review
+      @form.review if @form_available
     end
 
     # Replace only the parts that depend on the dates or their availability.
@@ -103,6 +102,7 @@ module Public
 
     def dates_refresh_message
       return @availability.errors.first if @availability.errors.any?
+      return "Choose your check-in and check-out dates." unless @availability.dates_chosen?
       return "#{@lodge.name} is not taking bookings for those dates." unless @availability.any_offer?
 
       "No beds are available for those dates. Try another date range."
@@ -115,12 +115,6 @@ module Public
         :member_work_party_credits, :special_notes, :quoted_total,
         :booking_nonce, bed_counts: {}
       )
-    end
-
-    def form_available?
-      return false unless @availability.any_offer?
-
-      @availability.free_beds.any? || @availability.whole_lodge_available?
     end
 
     def defaults_for(form_params)

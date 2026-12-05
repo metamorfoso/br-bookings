@@ -1,0 +1,10 @@
+<dl class="booking-details payment-context">
+  <dt>Lodge</dt>
+  <dd><%= booking.lodge.name %></dd>
+
+  <dt>Dates</dt>
+  <dd><%= booking.start_date.to_fs(:long) %> to <%= booking.end_date.to_fs(:long) %></dd>
+
+  <dt>Total</dt>
+  <dd><%= money(booking.total) %></dd>
+</dl>

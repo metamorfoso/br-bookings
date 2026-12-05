@@ -20,6 +20,13 @@ Rails.application.routes.draw do
 
     post "bookings/review", to: "bookings#review", as: :review_bookings
 
+    # Cancel is a sub-page of the access page, so the token stays on one
+    # bearer surface. Both routes use the path token.
+    get  "bookings/:token/cancel", to: "bookings#cancel_form", as: :cancel_booking,
+         constraints: { token: /[A-Za-z0-9_-]+/ }
+    post "bookings/:token/cancel", to: "bookings#cancel",
+         constraints: { token: /[A-Za-z0-9_-]+/ }
+
     # Static routes must come before GET /bookings/:token, or the token
     # constraint swallows them.
     get  "bookings/payment", to: "payments#start", as: :start_booking_payment
@@ -29,7 +36,6 @@ Rails.application.routes.draw do
     get  "bookings/payment/return", to: "payments#return", as: :booking_payment_return
     get  "bookings/:token", to: "bookings#show", as: :booking,
          constraints: { token: /[A-Za-z0-9_-]+/ }
-    post "bookings/cancel", to: "bookings#cancel", as: :cancel_booking
 
     post   "member/verify", to: "member_sessions#create", as: :member_verify
     delete "member",        to: "member_sessions#destroy", as: :member_logout

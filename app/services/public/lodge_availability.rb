@@ -7,8 +7,6 @@ module Public
   # truth. It merges the free counts with the lodge's active bed counts only
   # to show kinds that currently have zero free beds.
   class LodgeAvailability
-    DEFAULT_STAY = 1 # night: today -> tomorrow
-
     attr_reader :lodge, :errors, :start_date, :end_date
 
     # @param lodge [Lodge]
@@ -28,14 +26,25 @@ module Public
       errors.empty?
     end
 
+    # A blank range is not an error; it is the page asking for dates.
+    def dates_chosen?
+      start_date.present? && end_date.present?
+    end
+
+    # True when the range is present and well formed, which is the only
+    # state in which availability or a quote can be derived.
+    def ready?
+      dates_chosen? && valid?
+    end
+
     def nights
-      return [] unless valid?
+      return [] unless ready?
 
       (start_date...end_date).to_a
     end
 
     def policy
-      return nil unless valid?
+      return nil unless ready?
 
       @policy ||= lodge.effective_policy(start_date)
     end
@@ -52,11 +61,16 @@ module Public
       bed_offered? || whole_lodge_offered?
     end
 
+    # A date range that can actually show the booking form.
+    def bookable?
+      ready? && any_offer? && (free_beds.any? || whole_lodge_available?)
+    end
+
     # Free beds by kind, including kinds with zero free beds.
     #
     # @return [Array<Hash>] `[{ kind:, total:, free: }, ...]`
     def kinds
-      return [] unless valid?
+      return [] unless ready?
 
       @kinds ||= active_counts_by_kind.map do |kind, total|
         { kind: kind, total: total, free: free_counts_by_kind.fetch(kind, 0) }
@@ -64,25 +78,25 @@ module Public
     end
 
     def free_beds
-      return [] unless valid?
+      return [] unless ready?
 
       availability.free_beds
     end
 
     def active_beds
-      return [] unless valid?
+      return [] unless ready?
 
       @active_beds ||= availability.active_beds.to_a
     end
 
     def free_counts_by_kind
-      return {} unless valid?
+      return {} unless ready?
 
       availability.free_counts_by_kind
     end
 
     def whole_lodge_available?
-      return false unless valid?
+      return false unless ready?
 
       active_beds.any? && free_beds.size == active_beds.size
     end
@@ -98,8 +112,8 @@ module Public
 
     def parse_dates(start_date, end_date)
       if blank?(start_date) && blank?(end_date)
-        @start_date = @today
-        @end_date = @today + DEFAULT_STAY
+        @start_date = nil
+        @end_date = nil
         return
       end
 

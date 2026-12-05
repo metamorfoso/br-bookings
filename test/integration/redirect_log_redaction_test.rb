@@ -68,8 +68,8 @@ class RedirectLogRedactionTest < ActionDispatch::IntegrationTest
   test "cancellation success redirects to the token but logs it filtered" do
     fixed_token_booking
 
-    post cancel_booking_path,
-         params: { token: RAW, reason: "guest_requested", expected_refund_amount: "0.00" }
+    post cancel_booking_path(RAW),
+         params: { reason: "guest_requested", expected_refund_amount: "0.00" }
 
     assert_includes response.location, RAW
     refute_includes @io.string, RAW

@@ -31,6 +31,7 @@ export default class extends Controller {
 
   onInput(event) {
     if (!event.target.matches("[data-quote-field]")) return
+    if (!this.datesChosen()) return
 
     if (!this.pricingFieldsValid()) {
       clearTimeout(this.timer)
@@ -70,6 +71,13 @@ export default class extends Controller {
 
       this.showError()
     }
+  }
+
+  datesChosen() {
+    const start = this.element.querySelector("input[name='start_date']")
+    const end = this.element.querySelector("input[name='end_date']")
+
+    return Boolean(start?.value && end?.value)
   }
 
   pricingFields() {
