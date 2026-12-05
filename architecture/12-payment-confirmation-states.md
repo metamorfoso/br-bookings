@@ -28,6 +28,7 @@ In scope:
 - how application to the booking is recorded,
 - how the page projects a state from the attempt and the booking,
 - reconciliation from the return page, the webhook, and a periodic job,
+- the provider seam and the test fake,
 - the token handoff after confirmation.
 
 Out of scope:
@@ -59,7 +60,9 @@ The current flow is Stripe-shaped but uses a local stub.
 
 The stub captures before the browser reaches `success_url`, so it never
 exercises the real race. `PaymentsController#return` assumes confirmation has
-already happened. Under Stripe, that is not guaranteed.
+already happened. Under Stripe, that is not guaranteed. Section 5.7 replaces
+the synchronous stub with a provider that behaves like Stripe: it records the
+payment, delivers a signed event, and redirects without confirming.
 
 The bearer token stays in the browser session until the booking is confirmed.
 The return action rotates the token when the browser session has none, so a
@@ -82,7 +85,8 @@ not guaranteed.
 
 The return page therefore reconciles the session once, renders a temporary
 state if capture has not happened, and polls a local status endpoint. The
-status endpoint never calls Stripe.
+status endpoint never calls Stripe. The development stub reproduces both
+delivery orders, so development exercises the same race as production.
 
 ## 4. Inputs from Stripe
 
@@ -298,6 +302,65 @@ paid     --refund issued----------------> reversed
 `failed` and `expired` are terminal when nothing was paid. `paid` is terminal
 provider truth. Application is separate.
 
+### 5.7 Provider seam
+
+Every provider call goes through one object, `Payments.provider`. The
+application never references the Stripe SDK outside
+`app/services/payments/providers/stripe.rb`.
+
+```ruby
+class Payments::Provider
+  def create_session(booking:)          # -> Payments::CheckoutSession
+  def retrieve_session(session_id:)     # -> CheckoutSession or nil
+  def expire_session(session_id:)       # -> void
+  def parse_event(payload:, signature:) # -> Payments::Event
+end
+```
+
+`retrieve_session` returns `nil` only when the provider says the session does
+not exist. It raises `Payments::ProviderError` on a timeout or an HTTP error.
+`parse_event` verifies the signature and returns the fields the inbox stores.
+
+Three implementations:
+
+| Implementation | Environment | Behaviour |
+|---|---|---|
+| `Providers::Stripe` | production | The Stripe SDK, 5 second timeouts, real signatures. |
+| `Providers::Stub` | development | A local checkout page that talks to our webhook like Stripe. |
+| `Providers::Fake` | test | In memory, scriptable order and failure, records every call. |
+
+`Payments.provider` is set from `config.x.payments.provider` at boot. Tests
+replace it with `Payments.with_provider(fake) { ... }`, which restores the
+previous value. Controllers and jobs read the same reader, so tests need one
+seam and nothing else. The test environment serves the app in the same process
+and runs jobs inline or inside the block, so the override reaches both the
+request and the job. These tests never use a separate worker process.
+
+Services take the provider as an explicit keyword argument:
+
+```ruby
+Payments::ReconcileAttempt.new(attempt, provider: Payments.provider).call
+```
+
+The default is `Payments.provider`, so production wiring stays in one place.
+A unit test passes the fake directly. A browser test swaps the reader because
+it cannot pass an argument into the app server.
+
+The stub and the fake expose `complete_session(session_id, outcome:)` for
+their local checkout page. That method is not part of the provider interface.
+The Stripe adapter does not implement it, and the local checkout route is
+mounted only when the provider is the stub or the fake.
+
+The stub does not confirm the booking. `POST /bookings/pay` records the
+payment in a development-only store and redirects the browser. It signs events
+with a development secret, so the webhook runs the same signature check as
+production. With `PAYMENTS_STUB_ORDER=webhook_first` it signs and delivers
+`checkout.session.completed` to its own `POST /webhooks/stripe` before the
+redirect. With `redirect_first` it enqueues the delivery and redirects
+immediately. The booking stays `pending_payment` until the webhook path
+reconciles it. The stub page also has buttons for a delayed success, a delayed
+failure, and an amount mismatch.
+
 ## 6. Page states
 
 Resolve `session_id` against `checkout_attempts` first. The stub's signed
@@ -384,7 +447,7 @@ module Payments
     def call
       return if attempt.nil?
 
-      snapshot ||= retrieve_snapshot
+      snapshot ||= Payments.provider.retrieve_session(attempt.session_id)
       return attempt.record_not_found! if snapshot.nil?
 
       attempt.with_lock do
@@ -399,12 +462,12 @@ end
 ```
 
 The webhook passes a snapshot built from the event payload. The return page
-and the job pass no snapshot, so the reconciler calls the adapter for
-`attempt.provider` with a 5 second timeout. The Stripe adapter's `find` returns
-`nil` only when Stripe says the session does not exist. It raises
-`Payments::ProviderError` on a timeout or an HTTP error. The controller maps
-that error to `provider_unavailable`. It never becomes `invalid` and never
-returns a 500 page.
+and the job pass no snapshot, so the reconciler calls
+`Payments.provider.retrieve_session` with a 5 second timeout. The Stripe
+adapter's `find` returns `nil` only when Stripe says the session does not
+exist. It raises `Payments::ProviderError` on a timeout or an HTTP error. The
+controller maps that error to `provider_unavailable`. It never becomes
+`invalid` and never returns a 500 page.
 
 The stub has no provider state to retrieve, so a stub attempt reconciles from
 its stored snapshot alone. The reconciler does not call `find` when
@@ -584,48 +647,148 @@ outlives a live booking hold.
 
 ## 12. Implementation plan
 
-1. Raise `PENDING_HOLD_WINDOW` to 32 minutes. Set the Checkout Session's
+Each step ends with the tests named in §13 for that layer. Do not start the
+next step until they pass.
+
+1. Add `Payments::Provider`, `Providers::Stripe`, `Payments.provider` from
+   `config.x.payments.provider`, `Payments.with_provider`, the `provider:`
+   keyword default on services, `Providers::Fake`, and the shared
+   `Payments::ProviderContract` examples. The fake passes the contract on every
+   CI run. Run the same contract against Stripe test mode only in an opt-in job
+   with sandbox keys.
+2. Raise `PENDING_HOLD_WINDOW` to 32 minutes. Set the Checkout Session's
    `expires_at` per §11, and do not create a session when less than 30 minutes
    of the hold remain.
-2. Add `checkout_attempts` with the columns and indexes in §5.2.
-3. Add `stripe_events` with `event_id` unique.
-4. Add `payments.checkout_attempt_id` and `payments.applied_at`. Backfill
+3. Add `checkout_attempts` with the columns and indexes in §5.2.
+4. Add `stripe_events` with `event_id` unique.
+5. Add `payments.checkout_attempt_id` and `payments.applied_at`. Backfill
    `applied_at` from `processed_at` for existing succeeded charges on confirmed
    bookings. Replace the per-booking partial unique index with the two indexes
    in §5.5.
-5. Split `Payments::Capture` into `Payments::RecordCharge` and
-   `Payments::ApplyPaidAttempt`. `RecordCharge` writes a charge for every paid
-   attempt, applied or not. `ApplyPaidAttempt` runs the amount and currency
-   guard first. Business rejection returns a result, not an exception. Rename
+6. Replace `Payments::Capture` with `Payments::RecordCharge` and
+   `Payments::ApplyPaidAttempt`, keeping the guards and the audit events.
+   `RecordCharge` writes a charge for every paid attempt, applied or not.
+   `ApplyPaidAttempt` runs the amount and currency guard first. Business
+   rejection returns a result, not an exception. Point the stub's create action
+   at the new services for now; step 9 removes the synchronous call. Rename
    `Booking#succeeded_charge` to `applied_charge` and migrate
    `Cancellation::RefundCalculator`.
-6. Add the `CheckoutAttempt` model with its enums, `outcome` rank, and
+7. Add the `CheckoutAttempt` model with its enums, `outcome` rank, and
    `record_snapshot!`. Create the attempt in the start path before redirecting,
    reusing the live attempt while its provider session is open and unexpired.
    Add `status`, `payment_intent_id`, and `currency` to
-   `Payments::CheckoutSession`. Make the stub return `status`.
-7. Add `Payments::ReconcileAttempt` with a provider adapter selected by
-   `attempt.provider`. Use it from the return page, the stub create action, the
-   webhook, and the job.
-8. Add `Payments::ReturnStatus` as the projection in §6, with the retrieve
-   error as an explicit input.
-9. Change `Public::PaymentsController#return` to reconcile once and render the
-   projection. Add `#status` as a database-only endpoint that re-renders the
-   status partial. Add the Stimulus poller.
-10. Add `POST /webhooks/stripe` and `ProcessPaymentJob` per
+   `Payments::CheckoutSession`.
+8. Add `Payments::ReconcileAttempt`. It resolves the snapshot through
+   `Payments.provider` and is used by the return page, the webhook, and the job.
+9. Rewrite `Providers::Stub` to the interface. `POST /bookings/pay` records the
+   payment, signs and delivers the webhook, and redirects. Remove the
+   synchronous capture call. Add the order and failure controls from §5.7.
+10. Add `Payments::ReturnStatus` as the projection in §6, with the retrieve
+    error as an explicit input.
+11. Change `Public::PaymentsController#return` to reconcile once and render the
+    projection. Add `#status` as a database-only endpoint that re-renders the
+    status partial. Add the Stimulus poller. Delete the old synchronous
+    `create` capture path.
+12. Add `POST /webhooks/stripe` and `ProcessPaymentJob` per
     `11-stripe-integration-notes.md`, calling `ReconcileAttempt`. Enqueue before
     returning `200`.
-11. Add `ReconcileCheckoutsJob` to `config/recurring.yml` with the four sweeps
+13. Add `ReconcileCheckoutsJob` to `config/recurring.yml` with the four sweeps
     in §7.4. Add `ExpireCheckoutSessionJob` and call it when a booking is
     abandoned, cancelled, or superseded, after commit.
-12. Add the admin alert or list for `application = unapplied`. At minimum, log
+14. Add the admin alert or list for `application = unapplied`. At minimum, log
     at error level and emit a metric on every new unapplied charge.
-13. Add a test-only latch around `Payments::ApplyPaidAttempt` so the stub can
-    exercise `capture_pending`.
+15. Add the system suite in §13.3. Each row of the matrix is one named test
+    that drives the fake through the real controllers and jobs. CI runs it with
+    the fake and fails on any external request.
 
 ## 13. Test plan
 
-Projection:
+The suite proves the integration without network access. The fake provider
+stands in for Stripe at the one seam in §5.7. The real controllers, jobs,
+locks, indexes, and projection run unchanged. Do not stub `ReconcileAttempt`,
+`ApplyPaidAttempt`, or a model in these tests. Those are the code under test.
+
+Run `bin/rails test` for the unit, integration, and job tests. Run
+`bin/rails test:system` for the browser journeys. CI runs both with
+`Payments.provider` set to the fake and fails on any external request.
+
+The files are `test/support/payments/fake.rb`,
+`test/services/payments/provider_contract_test.rb`, and
+`test/system/payment_confirmation_test.rb`.
+
+### 13.1 Provider contract
+
+One shared example group, `Payments::ProviderContract`, covers the interface:
+
+- `create_session` returns an id, a url, `success_url`, `client_reference_id`,
+  amount, currency, and an expiry at least 30 minutes and at most 24 hours
+  after creation.
+- `retrieve_session` returns the same fields for a live id, `nil` for an
+  unknown or expired id, and raises `Payments::ProviderError` on a timeout and
+  on an HTTP error.
+- `expire_session` makes the session unpayable and is idempotent.
+- `parse_event` accepts a signed body and rejects a tampered body.
+
+`Providers::Fake` runs the group on every CI run. `Providers::Stripe` runs it
+only when `PAYMENTS_STRIPE_SANDBOX=1` and sandbox keys are present, as a
+nightly job. The fake stays honest because both implementations pass the same
+assertions.
+
+### 13.2 The fake
+
+Each test scripts the fake before acting.
+
+| Call | Effect |
+|---|---|
+| `fake.order = :webhook_first` | Posts the event before the redirect. |
+| `fake.order = :redirect_first` | Sends the redirect first and holds the event until `fake.flush`. |
+| `fake.drop_next_event` | Loses one delivery. |
+| `fake.fail_next_retrieve` | Raises `ProviderError` once. |
+| `fake.pay!(session_id, outcome: :paid)` | Marks the session paid. `outcome` also takes `:async_succeeded`, `:async_failed`, and `:amount_mismatch`. |
+| `fake.expire!(session_id)` | Marks the session expired and emits `expired`. |
+| `fake.flush` | Posts held events, signed, to `/webhooks/stripe`. |
+| `fake.calls` | Records `create_session`, `retrieve_session`, and `expire_session`. |
+
+`fake.flush` posts to the app's test host, not to the internet, so the
+signature check, the inbox, and `ProcessPaymentJob` run as in production. A
+job test may perform the job directly but still calls the real
+`ReconcileAttempt`.
+
+The webhook enqueues `ProcessPaymentJob`. With the test queue adapter the test
+decides when to run it. That is how the race is reproduced deterministically:
+the webhook can record paid while the application job is still pending, and
+the page shows `capture_pending` until the job runs.
+
+### 13.3 Permutation matrix
+
+Each row is one system test. It asserts the page text, the booking status, the
+attempt row, the payment rows, and any alert. A row without a test is an
+unfinished step.
+
+| # | Script | What the guest sees | What the database shows |
+|---|---|---|---|
+| 1 | Webhook first, job pending, then return | `capture_pending`, then `confirmed` after the job | one applied charge |
+| 2 | Webhook first, job run, then return | `confirmed` | one applied charge, attempt `applied` |
+| 3 | Redirect first, event held, return retrieves | `confirmed` | one applied charge |
+| 4 | Event dropped, return retrieves | `confirmed` | one applied charge |
+| 5 | Event unprocessed, sweep retries | `confirmed` | one charge, `processed_at` set |
+| 6 | Duplicate webhook | `confirmed` | one charge, `last_event_id` updated |
+| 7 | `expired`, then `paid` | `confirmed` | attempt `paid`, alert recorded |
+| 8 | Async success after the hold sweep | `paid_unapplied` | charge with `applied_at` null, alert |
+| 9 | Async failure, then the sweep | `payment_failed` | no charge, attempt `failed` |
+| 10 | Amount mismatch | `paid_unapplied` | reason `amount_mismatch`, no confirm |
+| 11 | Second attempt paid after the first | `confirmed` | two charges, one applied, one duplicate unapplied |
+| 12 | Sweep and payment race | `confirmed` or `paid_unapplied`, never both | one booking end state, no double apply |
+| 13 | Fresh-browser return | read-only `confirmed` | no token rotation |
+| 14 | Status polls | the panel does not change | `fake.calls` has no `retrieve_session` |
+| 15 | Refresh `GET /bookings/payment` | the same session | one live attempt, one `create_session` |
+| 16 | Stub journey, webhook first, job held | `capture_pending`, then `confirmed` | booking `pending_payment`, then `confirmed` |
+
+Rows 1, 3, 6, and 7 use the HTTP webhook path, so signature verification and
+the CSRF exemption are exercised. Row 12 runs both services in two threads and
+asserts exactly one end state.
+
+### 13.4 Projection
 
 - Table-driven test over `provider_status`, `payment_status`, booking status,
   `outcome`, `application`, and `superseded_at`. Assert first-match order.
@@ -641,7 +804,7 @@ Projection:
 - Provider timeout returns `provider_unavailable`, not `invalid` or 500.
 - Unknown session id returns `invalid`.
 
-Attempt transitions:
+### 13.5 Attempt transitions
 
 - `pending` to `paid`, `failed`, and `expired`.
 - Duplicate and out-of-order events. `paid` beats a stale `failed` or
@@ -649,7 +812,7 @@ Attempt transitions:
 - A superseded attempt that later becomes paid ends in `unapplied`.
 - `last_event_id` updates without changing a terminal outcome.
 
-Application:
+### 13.6 Application
 
 - Confirmable paid attempt creates one charge and confirms the booking.
 - Duplicate paid attempt records a second charge with `applied_at = nil` and
@@ -662,7 +825,7 @@ Application:
   charge is unapplied.
 - A superseded unpaid attempt never produces a charge.
 
-Integration:
+### 13.7 Integration
 
 - Return before capture renders `capture_pending`.
 - Capture then return renders `confirmed`.
@@ -671,22 +834,30 @@ Integration:
   not create a second provider session.
 - A hold with less than 30 minutes left does not create a session.
 - A stub attempt reconciles without calling the Stripe adapter.
+- The status endpoint makes no provider call. Assert on `fake.calls`.
+- The stub POST leaves the booking `pending_payment` while the application job
+  is held.
 - Status response contains no token and no contact details.
 - Return and status send `no-store`, `noindex`, and `no-referrer`.
 - A confirmed return in a fresh browser renders read-only and does not rotate
   the token.
+- No test reaches an external network.
 
-System:
+### 13.8 System
 
-- The test latch holds application open, so the page shows `capture_pending`
-  and then `confirmed` without a full reload.
+- The test queue holds the application job, so the page shows
+  `capture_pending` and then `confirmed` without a full reload.
 - After the slow threshold, the page shows "Still confirming" and keeps the
   reference.
 - A delayed failure shows `payment_failed`, not a confirmation.
 - A delayed success after the browser returns shows `confirmed` on refresh.
+- The stub journey follows the same path, so development cannot confirm
+  synchronously.
+- The stub POST creates no charge and no confirmation.
 
-Webhook:
+### 13.9 Webhook
 
+- A signed fake body is accepted and a tampered body is rejected.
 - Signature verification and CSRF exemption.
 - Event id dedupe.
 - `completed` with `unpaid`, then `async_payment_succeeded`.
@@ -736,6 +907,10 @@ Webhook:
 - [ ] A second visit to the payment page reuses the live attempt.
 - [ ] An amount or currency mismatch creates an unapplied charge and an alert.
 - [ ] An event whose job enqueue failed is processed by the reconciliation job.
+- [ ] The provider contract passes against the fake in CI.
+- [ ] Every row of the §13.3 matrix is a passing system test.
+- [ ] The stub journey never confirms the booking inside `POST /bookings/pay`.
+- [ ] No test calls Stripe or doubles `ReconcileAttempt`.
 - [ ] The status endpoint serves from the database and never calls Stripe.
 
 ## 16. References

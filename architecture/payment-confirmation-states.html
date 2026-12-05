@@ -122,6 +122,7 @@
   .card p + p { margin-top: 6px; }
   .card.accent { border-color: var(--primary); }
   .card.note { border-style: dashed; }
+  .card.spaced { margin-top: 12px; }
 
   .race {
     padding: 14px 16px;
@@ -401,6 +402,8 @@
       <div class="req"><span class="rn">6</span><strong>Polling cannot ask Stripe</strong><p>The status endpoint reads local rows. Only the return request and the job call Stripe, with a timeout.</p></div>
       <div class="req"><span class="rn">7</span><strong>A session id is not a token</strong><p>The return route must not use the session id to issue a durable bearer link during a GET.</p></div>
       <div class="req"><span class="rn">8</span><strong>A session can outlive the hold</strong><p>Stripe's 30 minute minimum is longer than the current 15 minute hold. Raise the hold to 32 minutes, or accept late charges and handle them as unapplied.</p></div>
+      <div class="req"><span class="rn">9</span><strong>The provider is replaceable</strong><p>One interface, three implementations. Production uses Stripe. Development and tests never need the network.</p></div>
+      <div class="req"><span class="rn">10</span><strong>The stub must not confirm</strong><p>The development stub records a payment and delivers an event. It must not confirm the booking inside the request.</p></div>
     </div>
   </section>
 
@@ -426,6 +429,7 @@
               <p><code>completed</code>, <code>async_payment_succeeded</code>, <code>async_payment_failed</code>, <code>expired</code>.</p>
             </div>
           </div>
+          <p class="note-line">Every provider call goes through <code>Payments.provider</code>.</p>
         </div>
       </div>
 
@@ -540,6 +544,74 @@
         </div>
       </div>
     </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><span class="num">4</span><h2>How we prove it</h2></div>
+    <p class="lede">
+      One interface, three implementations. Services take the provider as an
+      argument, and the application defaults to the configured one. Every
+      automated test uses the fake, so the real controllers, jobs, locks, and
+      projection run against a scripted provider. No test calls Stripe.
+    </p>
+
+    <div class="row">
+      <div class="card">
+        <div class="label">Production</div>
+        <h3>Providers::Stripe</h3>
+        <p>The Stripe SDK behind <code>Payments.provider</code>. Five second timeouts and real signatures.</p>
+      </div>
+      <div class="card">
+        <div class="label">Development</div>
+        <h3>Providers::Stub</h3>
+        <p>Records the payment, signs an event, posts it to our webhook, then redirects. It never confirms the booking itself.</p>
+      </div>
+      <div class="card accent">
+        <div class="label">Test</div>
+        <h3>Providers::Fake</h3>
+        <p>In memory. Sets event order, drops a delivery, fails a retrieve, and records every call.</p>
+      </div>
+    </div>
+
+    <div class="card spaced">
+      <h3>The loop every system test runs</h3>
+      <div class="pill-row">
+        <span class="pill">guest pays on the fake</span>
+        <span class="pill arrow">→</span>
+        <span class="pill">pick the event order</span>
+        <span class="pill arrow">→</span>
+        <span class="pill">real webhook, job, locks</span>
+        <span class="pill arrow">→</span>
+        <span class="pill">assert the page and the rows</span>
+      </div>
+    </div>
+
+    <div class="facts">
+      <div class="card">
+        <h3>High-consequence permutations</h3>
+        <table>
+          <tr><td><code>webhook first</code></td><td><code>capture_pending</code>, then <code>confirmed</code> when the job runs.</td></tr>
+          <tr><td><code>redirect first</code></td><td><code>confirmed</code> from the return retrieve.</td></tr>
+          <tr><td><code>webhook lost</code></td><td>The return retrieve confirms.</td></tr>
+          <tr><td><code>duplicate</code></td><td>One charge. The event is deduped.</td></tr>
+          <tr><td><code>expired then paid</code></td><td><code>confirmed</code> plus an alert.</td></tr>
+          <tr><td><code>async after hold</code></td><td><code>paid_unapplied</code> plus an alert.</td></tr>
+          <tr><td><code>amount mismatch</code></td><td><code>paid_unapplied</code>, no confirm.</td></tr>
+          <tr><td><code>double pay</code></td><td>One applied, one duplicate unapplied.</td></tr>
+        </table>
+      </div>
+      <div class="card">
+        <h3>What makes it trustworthy</h3>
+        <p>The provider contract runs against the fake on every CI run and against Stripe test mode in an opt-in nightly job. The fake stays honest because both pass the same assertions.</p>
+        <p>The fake posts signed events through the real webhook, so the signature check, the inbox, and the job run.</p>
+        <p>No test doubles the reconciler, the locks, or the projection. CI fails on any external request.</p>
+      </div>
+    </div>
+
+    <p class="note-line">
+      Each row is a named system test. A row without a test is unfinished work.
+      The development stub follows the same path with its event held.
+    </p>
   </section>
 </div>
 </body>
