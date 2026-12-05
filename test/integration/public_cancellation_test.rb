@@ -118,6 +118,29 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
     assert_no_match(/cannot be cancelled from cancelled/, response.body)
   end
 
+  test "an abandoned access page shows no form and no state error" do
+    token, booking = create_pending_booking
+    booking.update!(status: "abandoned")
+
+    get booking_path(token)
+
+    assert_response :success
+    assert_match(/This hold has expired/, response.body)
+    assert_select "form.cancellation-form", count: 0
+    assert_no_match(/cannot be cancelled from abandoned/, response.body)
+  end
+
+  test "a started stay explains that cancellation is closed" do
+    token, booking = create_pending_booking
+    booking.update_columns(start_date: Time.zone.today - 1, end_date: Time.zone.today + 1)
+
+    get booking_path(token)
+
+    assert_response :success
+    assert_match(/Cancellation is closed/, response.body)
+    assert_select "form.cancellation-form", count: 0
+  end
+
   private
 
   def create_pending_booking

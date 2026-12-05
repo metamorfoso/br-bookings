@@ -162,8 +162,15 @@ module Public
       booking if booking && VISIBLE_STATUSES.include?(booking.status)
     end
 
+    # A booking in a state that cannot be cancelled has no cancellation form
+    # and no preview to show. The status copy already says why, so a state
+    # error here is not news to the booker. A deadline failure is: the
+    # booking is still cancellable in principle but too late to cancel.
     def load_cancellation_preview
       @preview = Cancellation::Preview.new(@booking).call
+      @cancellation_error = nil
+    rescue CancellationNotAllowed
+      @preview = nil
       @cancellation_error = nil
     rescue CancellationServiceError => e
       @preview = nil
