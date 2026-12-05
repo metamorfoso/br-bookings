@@ -20,6 +20,16 @@ module Public
 
     private
 
+    # Availability and token pages send `Referrer-Policy: no-referrer`, so
+    # the browser submits the layout's member forms with `Origin: null`.
+    # Origin comparison is impossible in that case, but the CSRF token is
+    # still checked by `verified_request?`; only the origin check is skipped.
+    def valid_request_origin?
+      return true if request.origin == "null"
+
+      super
+    end
+
     # The token pages send no referrer, so `redirect_back` cannot rely on
     # `Referer`. The form carries the local path instead; anything else
     # falls back to the lodge list.

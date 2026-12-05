@@ -76,6 +76,63 @@ class BookingFlowTest < ApplicationSystemTestCase
     assert_predicate booking.reload, :confirmed?
   end
 
+  test "a member enters the shared credential and books with a work-party code" do
+    previous = ENV["MEMBER_BOOKING_CREDENTIAL"]
+    ENV["MEMBER_BOOKING_CREDENTIAL"] = "s3cret"
+
+    visit availability_lodge_path(
+      @lodge,
+      start_date: START.iso8601,
+      end_date: (START + 1).iso8601
+    )
+
+    assert_no_field "Work-party credit code"
+
+    fill_in "Member credential", with: "s3cret"
+    click_button "Enter member mode"
+
+    assert_text "Member mode"
+    assert_field "Work-party credit code"
+
+    member_path = current_path
+    click_button "Leave member mode"
+
+    assert_field "Member credential"
+    assert_current_path member_path, ignore_query: true
+
+    fill_in "Member credential", with: "s3cret"
+    click_button "Enter member mode"
+    assert_text "Member mode"
+
+    fill_in "Name", with: "E2E Member"
+    fill_in "Email", with: "member@example.com"
+    fill_in "Phone", with: "021 555 0101"
+    find("input[name='bed_counts[bunk]']").set("1")
+
+    select "RM60 — 6 days work party", from: "Work-party credit code"
+
+    assert_selector "[data-booking-quote-target='confirm']:not([disabled])"
+
+    click_button "Go to payment"
+
+    assert_current_path stub_booking_payment_path, ignore_query: true
+
+    booking = Booking.order(:created_at).last
+    assert_predicate booking, :pending_payment?
+    assert booking.is_member_booking?
+    assert_equal 6, booking.member_work_party_credits
+    assert_equal "RM60", booking.discount_snapshot["tier_code"]
+    assert_operator booking.discount_amount, :>, 0
+
+    click_button "Pay now (test)"
+
+    assert_text "Your booking is confirmed."
+    assert_text booking.reference
+    assert_predicate booking.reload, :confirmed?
+  ensure
+    ENV["MEMBER_BOOKING_CREDENTIAL"] = previous
+  end
+
   test "a start date past the current end does not wipe the form" do
     visit availability_lodge_path(
       @lodge,

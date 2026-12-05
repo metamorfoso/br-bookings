@@ -196,6 +196,43 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "member verification accepts the null origin a no-referrer page sends" do
+    previous = ActionController::Base.allow_forgery_protection
+    ActionController::Base.allow_forgery_protection = true
+
+    with_member_credential do
+      get root_path
+      token = css_select("input[name='authenticity_token']").first["value"]
+
+      post member_verify_path,
+           params: { credential: "s3cret", authenticity_token: token },
+           headers: { "Origin" => "null" }
+
+      assert_redirected_to root_path
+      assert_not_nil session[:member_verified_at]
+    end
+  ensure
+    ActionController::Base.allow_forgery_protection = previous
+  end
+
+  test "leaving member mode returns to the page it was left from" do
+    with_member_credential do
+      post member_verify_path, params: { credential: "s3cret", return_to: "/lodges" }
+      assert_redirected_to "/lodges"
+
+      delete member_logout_path, params: { return_to: "/lodges?start_date=2027-01-05" }
+
+      assert_redirected_to "/lodges?start_date=2027-01-05"
+      assert_nil session[:member_verified_at]
+    end
+  end
+
+  test "leaving member mode ignores a non-local return path" do
+    delete member_logout_path, params: { return_to: "https://evil.example/steal" }
+
+    assert_redirected_to root_path
+  end
+
   test "an unknown token renders the reusable error page" do
     get booking_path("does-not-exist")
 
