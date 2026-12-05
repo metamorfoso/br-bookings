@@ -81,9 +81,11 @@
   <%= render "public/bookings/cancellation_terms",
         terms: bookable ? form.cancellation_terms : [] %>
 
-  <%= render "public/bookings/summary",
-        booking: form.booking,
-        quote: bookable ? form.quote : nil,
-        message: booking_summary_message(bookable, availability, form),
-        errors: form.errors + (bookable ? [] : availability.errors) %>
+  <div id="booking-summary-live" aria-live="polite" aria-atomic="false">
+    <%= render "public/bookings/summary",
+          booking: form.booking,
+          quote: bookable ? form.quote : nil,
+          message: booking_summary_message(bookable, availability, form),
+          errors: form.errors + (bookable ? [] : availability.errors) %>
+  </div>
 <% end %>

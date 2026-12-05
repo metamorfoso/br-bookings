@@ -1,7 +1,6 @@
 <div id="payment-status"
      class="payment-status"
-     data-payment-state="<%= status.state %>"
-     aria-live="polite">
+     data-payment-state="<%= status.state %>">
   <p class="payment-status-copy"><%= status.copy %></p>
 
   <% if status.reference.present? && local_assigns.fetch(:show_reference, true) %>

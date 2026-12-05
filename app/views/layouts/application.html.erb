@@ -1,6 +1,7 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
   <head>
+    <meta charset="utf-8">
     <title><%= content_for(:title) || "Br Bookings" %></title>
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -35,7 +36,8 @@
           <% else %>
             <%= form_with url: member_verify_path, method: :post, class: "member-form" do |f| %>
               <%= hidden_field_tag :return_to, request.fullpath %>
-              <%= f.password_field :credential, placeholder: "Member credential",
+              <%= f.label :credential, "Member credential", class: "visually-hidden" %>
+              <%= f.password_field :credential,
                     autocomplete: "current-password", required: true %>
               <%= f.submit "Enter member mode" %>
             <% end %>

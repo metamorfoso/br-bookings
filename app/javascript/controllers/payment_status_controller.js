@@ -50,10 +50,20 @@ export default class extends Controller {
 
       if (!response.ok) throw new Error(`status ${response.status}`)
 
-      const panel = document.getElementById("payment-status")
-      panel.outerHTML = await response.text()
+      const body = await response.text()
+      const next = new DOMParser()
+        .parseFromString(body, "text/html")
+        .getElementById("payment-status")
 
-      this.stateValue = document.getElementById("payment-status").dataset.paymentState
+      if (!next) throw new Error("missing status panel")
+
+      // Replace only the panel inside the stable live region, and only when
+      // the state actually changed, so assistive tech is not re-read the same
+      // status on every poll.
+      if (next.dataset.paymentState !== this.stateValue) {
+        document.getElementById("payment-status").outerHTML = body
+        this.stateValue = next.dataset.paymentState
+      }
 
       if (this.stateValue === "confirmed") {
         window.location.href = this.returnUrlValue

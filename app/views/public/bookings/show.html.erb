@@ -32,7 +32,9 @@
            data-payment-status-state-value="<%= @payment_status.state %>"
            data-payment-status-return-url-value="<%= booking_payment_return_path(session_id: @payment_attempt.session_id) %>"
            data-payment-status-slow-after-value="30000">
-    <%= render "public/payments/status", status: @payment_status, show_reference: false %>
+    <div id="payment-status-live" aria-live="polite" aria-atomic="true">
+      <%= render "public/payments/status", status: @payment_status, show_reference: false %>
+    </div>
 
     <p class="payment-status-slow" data-payment-status-target="slow" hidden>
       Still confirming. Keep this page open and we will update it automatically.

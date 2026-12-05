@@ -13,7 +13,9 @@
 
   <%= render "public/payments/booking_context", booking: @status.booking %>
 
-  <%= render "public/payments/status", status: @status %>
+  <div id="payment-status-live" aria-live="polite" aria-atomic="true">
+    <%= render "public/payments/status", status: @status %>
+  </div>
 
   <p class="payment-status-slow" data-payment-status-target="slow" hidden>
     Still confirming. Keep this page open and we will update it automatically.
