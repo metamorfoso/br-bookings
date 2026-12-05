@@ -43,6 +43,7 @@ class PublicAvailabilityTest < ActionDispatch::IntegrationTest
     assert_select "#booking-summary .price-breakdown", count: 0
     assert_select "input[name='quoted_total']", count: 0
     assert_select ".bed-count", count: 0
+    assert_select "[data-booking-quote-target='confirm'][disabled]", text: "Go to payment"
     assert_match(/Choose your check-in and check-out dates/, response.body)
     assert_match(/Choose your dates to see a price/, response.body)
   end

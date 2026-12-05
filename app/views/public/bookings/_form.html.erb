@@ -85,6 +85,5 @@
         booking: form.booking,
         quote: bookable ? form.quote : nil,
         message: booking_summary_message(bookable, availability, form),
-        errors: form.errors + (bookable ? [] : availability.errors),
-        idle_label: availability.dates_chosen? ? "Choose beds to see a price" : "Choose dates to see a price" %>
+        errors: form.errors + (bookable ? [] : availability.errors) %>
 <% end %>
