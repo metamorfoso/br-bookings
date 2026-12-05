@@ -122,6 +122,7 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
     get booking_path(token)
 
     assert_response :success
+    assert_select "h1", text: "Booking cancelled"
     assert_select ".cancellation-record"
     assert_select "form.cancellation-form", count: 0
     assert_select "a", text: "Cancel this booking", count: 0
@@ -135,6 +136,7 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
     get booking_path(token)
 
     assert_response :success
+    assert_select "h1", text: "Hold expired"
     assert_match(/This hold has expired/, response.body)
     assert_select "form.cancellation-form", count: 0
     assert_no_match(/cannot be cancelled from abandoned/, response.body)

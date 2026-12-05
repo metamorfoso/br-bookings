@@ -38,6 +38,22 @@ module Public
       end
     end
 
+    # The page heading states what the page is showing. When a payment is
+    # being projected, the payment state wins over the booking row: the
+    # booking is still pending while the panel says "Payment received".
+    def booking_page_heading(booking, payment_status)
+      return payment_state_heading(payment_status.state) if payment_status.present?
+
+      case booking.status
+      when "pending_payment" then "Booking not confirmed"
+      when "pending_admin_approval" then "Awaiting approval"
+      when "confirmed" then "Booking confirmed"
+      when "cancelled" then "Booking cancelled"
+      when "abandoned" then "Hold expired"
+      else "Your booking"
+      end
+    end
+
     def payment_resumable?(booking)
       Payments.session_window_open?(booking)
     end
@@ -87,6 +103,24 @@ module Public
     end
 
     private
+
+    def payment_state_heading(state)
+      case state
+      when :confirmed then "Booking confirmed"
+      when :finished then "Booking complete"
+      when :capture_pending then "Payment received"
+      when :refunded then "Payment refunded"
+      when :paid_unapplied then "Payment received, booking not confirmed"
+      when :cancelled then "Booking cancelled"
+      when :payment_failed then "Payment failed"
+      when :expired then "Hold expired"
+      when :provider_unavailable then "Payment status unavailable"
+      when :processing then "Payment processing"
+      when :not_completed then "Payment not completed"
+      when :unknown then "Payment status unknown"
+      else "Your booking"
+      end
+    end
 
     def pending_payment_copy(booking)
       expires = booking.pending_expires_at&.to_fs(:long)

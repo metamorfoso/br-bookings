@@ -161,6 +161,7 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     assert_equal "/bookings/#{token}", request.path
     assert_predicate booking.reload, :confirmed?
     assert_equal 1, booking.payments.charges.succeeded.count
+    assert_select "h1", text: "Booking confirmed"
     assert_match(/Your booking is confirmed./, response.body)
     assert_match(/emailed your booking details/, response.body)
     assert_match(/payment@example.com/, response.body)
@@ -175,6 +176,7 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_match(/Your booking is not confirmed yet/, response.body)
+    assert_select "h1", text: "Booking not confirmed"
     assert_match(/Payment has not been started yet/, response.body)
     assert_select "a[href='#{start_booking_payment_path}']", text: "Pay now"
   end
@@ -189,6 +191,7 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     assert_select ".payment-wait[data-controller='payment-status']"
     assert_select "[data-payment-status-url-value*='#{session_id}']"
     assert_select "#payment-status[data-payment-state='not_completed']"
+    assert_select "h1", text: "Payment not completed"
     assert_match(/Payment not completed/, response.body)
     assert_select "a[href='#{start_booking_payment_path}']", text: "Try payment again"
     assert_select ".payment-status-reference", count: 0
@@ -210,6 +213,7 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "#payment-status[data-payment-state='payment_failed']"
+    assert_select "h1", text: "Payment failed"
     assert_match(/Payment did not complete/, response.body)
     assert_select "a[href='#{start_booking_payment_path}']", text: "Try payment again"
   end

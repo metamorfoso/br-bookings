@@ -45,7 +45,7 @@ class Public::BookingFormTest < ActiveSupport::TestCase
   end
 
   test "a guest's credits are dropped" do
-    form = build_form(member_verified: false, member_work_party_credits: "6")
+    form = build_form(member_verified: false, member_work_party_code: "RM60")
 
     review = form.review
 
@@ -55,12 +55,45 @@ class Public::BookingFormTest < ActiveSupport::TestCase
 
   test "member status comes from the session, never a form param" do
     form = build_form(member_verified: true, is_member_booking: "false",
-                      member_work_party_credits: "6")
+                      member_work_party_code: "RM60")
 
     review = form.review
 
     assert review.booking.is_member_booking?
     assert_equal 6, review.booking.member_work_party_credits
+  end
+
+  test "a tier code is stored as that tier's minimum credits" do
+    form = build_form(member_verified: true, member_work_party_code: "RM50")
+
+    review = form.review
+
+    assert_equal 4, review.booking.member_work_party_credits
+  end
+
+  test "a blank code claims no credits" do
+    form = build_form(member_verified: true, member_work_party_code: "")
+
+    review = form.review
+
+    assert review.booking.is_member_booking?
+    assert_nil review.booking.member_work_party_credits
+  end
+
+  test "an unknown work party code is refused" do
+    form = build_form(member_verified: true, member_work_party_code: "NOPE")
+
+    assert_nil form.review
+
+    assert_equal :invalid, form.outcome
+    assert_includes form.errors, "That work party code is not recognised."
+  end
+
+  test "the offered codes are the active member tiers, without non_member" do
+    codes = build_form(member_verified: true).member_tier_options.map(&:last)
+
+    assert_includes codes, "RM60"
+    refute_includes codes, "non_member"
   end
 
   test "an active offered accommodation type is accepted" do

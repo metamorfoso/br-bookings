@@ -121,7 +121,7 @@ module Public
       @booking_params ||= params.permit(
         :lodge_id, :start_date, :end_date, :booking_kind,
         :contact_name, :contact_email, :contact_phone, :accommodation_type_id,
-        :member_work_party_credits, :special_notes, :quoted_total,
+        :member_work_party_code, :special_notes, :quoted_total,
         :booking_nonce, bed_counts: {}
       )
     end

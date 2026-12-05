@@ -407,6 +407,7 @@ DEPENDENCIES
   capybara
   cuprite
   debug
+  dotenv
   fx (~> 0.12)
   image_processing (~> 1.2)
   importmap-rails

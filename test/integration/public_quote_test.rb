@@ -54,7 +54,7 @@ class PublicQuoteTest < ActionDispatch::IntegrationTest
     with_member_credential do
       post member_verify_path, params: { credential: "s3cret" }
       post review_bookings_path,
-           params: booking_params(member_work_party_credits: "6", quoted_total: nil),
+           params: booking_params(member_work_party_code: "RM60", quoted_total: nil),
            headers: TURBO_STREAM
 
       assert_response :success

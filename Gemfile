@@ -58,6 +58,10 @@ group :development, :test do
 
   # Omakase Ruby styling [https://github.com/rails/rubocop-rails-omakase/]
   gem "rubocop-rails-omakase", require: false
+
+  # Local env vars from .env (e.g. MEMBER_BOOKING_CREDENTIAL).
+  # .env is gitignored; see .gitignore "Ignore all environment files".
+  gem "dotenv", require: "dotenv/load"
 end
 
 group :development do

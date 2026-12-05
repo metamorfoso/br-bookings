@@ -20,8 +20,9 @@ module Public
 
     # Failures the member can fix by changing the form.
     FORM_ERRORS = [
-      EmptyBedRequest, InvalidBedRequest, AccommodationTypeNotOffered,
-      NoActiveBeds, LodgeNotBookable, LodgeBookingTakesNoRequest
+      EmptyBedRequest, InvalidBedRequest, InvalidMemberTierCode,
+      AccommodationTypeNotOffered, NoActiveBeds, LodgeNotBookable,
+      LodgeBookingTakesNoRequest
     ].freeze
 
     # Availability raced away between the quote and the final submit.
@@ -51,10 +52,11 @@ module Public
       value.presence
     end
 
-    def member_credits
-      return nil unless member_verified?
-
-      params[:member_work_party_credits].presence
+    # The work-party tiers a member can claim, as [label, code] pairs.
+    # `non_member` is excluded: it is what a guest, or a member who claims
+    # no work-party credits, receives automatically.
+    def member_tier_options
+      member_tiers.map { |tier| [ "#{tier.code} — #{tier.display_name}", tier.code ] }
     end
 
     def accommodation_type
@@ -229,20 +231,27 @@ module Public
       }
     end
 
-    # A guest's credits are ignored entirely; a member's must be a
-    # non-negative integer or the form refuses it.
+    # A guest's code is ignored entirely. A member selects one of the
+    # active work-party tier codes; the tier's lower credit bound is what
+    # the booking stores, so the existing credit-range pricing applies.
     def normalized_credits
       return nil unless member_verified?
 
-      value = params[:member_work_party_credits]
-      return nil if value.blank?
+      code = params[:member_work_party_code].to_s.strip
+      return nil if code.blank?
 
-      string = value.to_s.strip
-      unless string.match?(/\A\d+\z/)
-        raise InvalidBedRequest.new(bed_kind: "member work party credits", count: value)
-      end
+      tier = member_tiers.find { |candidate| candidate.code == code }
+      raise InvalidMemberTierCode.new(code: code) if tier.nil?
 
-      string.to_i
+      tier.min_credits
+    end
+
+    def member_tiers
+      @member_tiers ||= MemberDiscount
+                        .active_on(parsed_start_date || Time.zone.today)
+                        .where.not(code: "non_member")
+                        .order(:priority, :min_credits)
+                        .to_a
     end
 
     # --- Validation --------------------------------------------------------

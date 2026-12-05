@@ -488,10 +488,10 @@ There are no accounts. The member path is a shared credential:
 - `DELETE /member` clears the flag and redirects back.
 
 The booking form sets `is_member_booking` from the **session**, never from a
-form param. `member_work_party_credits` is shown only in member mode and is
-validated as a non-negative integer. A guest's credits are dropped before
-`BookingCreator` is called, matching domain §3.14 ("a guest's credits are
-ignored entirely").
+form param. The member selects one of the active `MemberDiscount` tier
+`code`s, shown only in member mode; the form maps that code to the tier's
+`min_credits` before `BookingCreator` is called. A guest's code is dropped
+entirely, matching domain §3.14 ("a guest's credits are ignored entirely").
 
 Rate-limit verification (D13): 5 attempts/minute/IP.
 

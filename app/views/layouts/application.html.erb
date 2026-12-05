@@ -37,7 +37,7 @@
             <%= form_with url: member_verify_path, method: :post, class: "member-form" do |f| %>
               <%= hidden_field_tag :return_to, request.fullpath %>
               <%= f.label :credential, "Member credential", class: "visually-hidden" %>
-              <%= f.password_field :credential,
+              <%= f.password_field :credential, placeholder: "Member credential",
                     autocomplete: "current-password", required: true %>
               <%= f.submit "Enter member mode" %>
             <% end %>

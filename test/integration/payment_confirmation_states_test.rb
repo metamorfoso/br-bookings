@@ -27,12 +27,14 @@ class PaymentConfirmationStatesTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "#payment-status[data-payment-state='capture_pending']"
+    assert_select "h1", text: "Payment received"
     assert_match(/Payment received\. Confirming your booking/, response.body)
 
     perform_payment_jobs
     get_return
 
     assert_select "#payment-status[data-payment-state='confirmed']"
+    assert_select "h1", text: "Booking confirmed"
     assert_predicate @booking.reload, :confirmed?
     assert_equal 1, @booking.payments.applied.count
   end
@@ -44,6 +46,7 @@ class PaymentConfirmationStatesTest < ActionDispatch::IntegrationTest
     get_return
 
     assert_select "#payment-status[data-payment-state='confirmed']"
+    assert_select "h1", text: "Booking confirmed"
     assert_equal 1, @booking.payments.applied.count
     assert_predicate @attempt.reload, :application_applied?
   end
@@ -115,6 +118,7 @@ class PaymentConfirmationStatesTest < ActionDispatch::IntegrationTest
     get_return
 
     assert_select "#payment-status[data-payment-state='paid_unapplied']"
+    assert_select "h1", text: "Payment received, booking not confirmed"
     charge = @booking.payments.charges.succeeded.sole
     assert_nil charge.applied_at
     assert_predicate @attempt.reload, :application_reason_hold_expired?
@@ -133,6 +137,7 @@ class PaymentConfirmationStatesTest < ActionDispatch::IntegrationTest
     get_return
 
     assert_select "#payment-status[data-payment-state='payment_failed']"
+    assert_select "h1", text: "Payment failed"
     assert_equal 0, @booking.payments.charges.count
   end
 
@@ -205,6 +210,7 @@ class PaymentConfirmationStatesTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "#payment-status[data-payment-state='provider_unavailable']"
+    assert_select "h1", text: "Payment status unavailable"
   end
 
   test "an unknown session id is a 404 with no booking details" do

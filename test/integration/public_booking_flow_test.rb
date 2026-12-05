@@ -87,6 +87,10 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
     assert_predicate booking, :pending_admin_approval?
     assert_nil booking.pending_expires_at
     assert_equal 2, booking.beds.distinct.count
+
+    get booking_path(token)
+    assert_response :success
+    assert_select "h1", text: "Awaiting approval"
   end
 
   test "member mode applies the member discount on review and submit" do
@@ -96,7 +100,7 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
       get availability_lodge_path(@lodge), params: date_params
       nonce = hidden_value("booking_nonce", response.body)
 
-      params = booking_params(nonce, member_work_party_credits: "6")
+      params = booking_params(nonce, member_work_party_code: "RM60")
       post review_bookings_path, params: params, headers: TURBO_STREAM
       total = extract_total(response.body)
 
@@ -185,6 +189,7 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_equal "no-store", response.headers["Cache-Control"]
     assert_equal "no-referrer", response.headers["Referrer-Policy"]
+    assert_select "h1", text: "Booking not confirmed"
     assert_select ".booking-details" do
       assert_select "dt", text: "Booking reference"
       assert_select "dd", text: booking.reference

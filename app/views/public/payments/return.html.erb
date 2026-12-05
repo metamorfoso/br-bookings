@@ -1,4 +1,5 @@
-<% content_for :title, "Payment status" %>
+<% heading = payment_state_heading(@status.state) %>
+<% content_for :title, heading %>
 <% content_for :head do %>
   <meta name="turbo-cache-control" content="no-cache">
 <% end %>
@@ -9,7 +10,7 @@
          data-payment-status-state-value="<%= @status.state %>"
          data-payment-status-return-url-value="<%= booking_payment_return_path(session_id: params[:session_id]) %>"
          data-payment-status-slow-after-value="30000">
-  <h1>Payment status</h1>
+  <h1><%= heading %></h1>
 
   <%= render "public/payments/booking_context", booking: @status.booking %>
 

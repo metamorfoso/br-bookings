@@ -44,10 +44,11 @@
 
       <% if member_verified? %>
         <label>
-          Member work-party credits
-          <%= number_field_tag :member_work_party_credits,
-                form.params[:member_work_party_credits],
-                min: 0,
+          Work-party credit code
+          <%= select_tag :member_work_party_code,
+                options_for_select(form.member_tier_options,
+                                   form.params[:member_work_party_code]),
+                include_blank: "No work party credits",
                 data: { quote_field: true } %>
         </label>
       <% end %>

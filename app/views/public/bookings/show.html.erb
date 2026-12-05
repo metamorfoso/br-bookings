@@ -1,10 +1,11 @@
-<% content_for :title, "Your booking" %>
+<% heading = booking_page_heading(@booking, @payment_status) %>
+<% content_for :title, heading %>
 <% content_for :head do %>
   <meta name="turbo-cache-control" content="no-cache">
 <% end %>
 
 <section class="page-heading">
-  <h1>Your booking</h1>
+  <h1><%= heading %></h1>
   <p class="status-copy"><%= status_copy(@booking) %></p>
 </section>
 
