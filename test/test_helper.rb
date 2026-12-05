@@ -222,6 +222,14 @@ module ActiveSupport
     def build_payment(booking:, amount: nil, kind: "charge", status: "succeeded",
                       processor: "stub", currency: nil, raw_response: { "stub" => true },
                       **attributes)
+      sentinel = Object.new
+      applied_at = attributes.delete(:applied_at) { sentinel }
+      if applied_at.equal?(sentinel)
+        applied_at = if kind.to_s == "charge" && status.to_s == "succeeded"
+                       Time.current
+        end
+      end
+
       Payment.create!(
         booking: booking,
         kind: kind,
@@ -230,10 +238,34 @@ module ActiveSupport
         amount: amount.nil? ? booking.total : amount,
         currency: currency || booking.currency,
         raw_response: raw_response,
+        applied_at: applied_at,
         **attributes
       )
     end
     alias_method :build_charge, :build_payment
+
+    # A provider attempt (architecture/12-payment-confirmation-states.md
+    # §5.2). Defaults describe the moment a session is created.
+    def build_checkout_attempt(booking:, session_id: nil, provider: "stub",
+                               provider_status: "open", payment_status: "unpaid",
+                               outcome: "pending", application: "pending",
+                               **attributes)
+      CheckoutAttempt.create!(
+        booking: booking,
+        provider: provider,
+        session_id: session_id || "cs_#{SecureRandom.hex(12)}",
+        provider_status: provider_status,
+        payment_status: payment_status,
+        outcome: outcome,
+        application: application,
+        provider_amount: attributes.delete(:provider_amount) {
+          (BigDecimal(booking.total.to_s) * 100).round
+        },
+        provider_currency: attributes.delete(:provider_currency) { booking.currency.downcase },
+        provider_expires_at: attributes.delete(:provider_expires_at) { booking.pending_expires_at },
+        **attributes
+      )
+    end
 
     # A booking in a submitted state, with a future check-in date so the
     # cancellation deadline does not interfere with the test.
@@ -314,6 +346,21 @@ module ActiveSupport
         contact_email: "creator@example.com",
         contact_phone: "021 555 0100"
       }.merge(overrides)
+    end
+
+    # Payment seam helpers (architecture/12-payment-confirmation-states.md
+    # §13). The fake is per test; `with_provider` installs it for the block.
+    def build_fake_provider
+      Payments::Providers::Fake.new
+    end
+
+    # Performs every unprocessed inbox event directly. This still runs the
+    # real ProcessPaymentJob and ReconcileAttempt; it only skips the queue,
+    # which the test adapter would otherwise hold.
+    def perform_payment_jobs
+      StripeEvent.where(processed_at: nil).find_each do |event|
+        Payments::ProcessPaymentJob.new.perform(event.id)
+      end
     end
 
     # A complete, valid version-1 `pricing_snapshot` payload (domain §6.2).

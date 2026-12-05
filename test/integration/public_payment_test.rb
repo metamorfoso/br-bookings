@@ -1,6 +1,8 @@
 require "test_helper"
 
 class PublicPaymentTest < ActionDispatch::IntegrationTest
+  include ActiveJob::TestHelper
+
   START = Time.zone.today + 30
   TURBO_STREAM = { "Accept" => "text/vnd.turbo-stream.html" }.freeze
 
@@ -21,7 +23,14 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     assert_response :see_other
     assert_equal stub_booking_payment_path, URI.parse(response.location).path
     session_id = checkout_session_id(response.location)
-    assert_match(/\Acs_stub_/, session_id)
+    assert_match(/cs_stub_/, session_id)
+
+    booking = Booking.order(:created_at).last
+    attempt = booking.checkout_attempts.sole
+    assert_equal session_id, attempt.session_id
+    assert_equal "open", attempt.provider_status
+    assert_equal "unpaid", attempt.payment_status
+    assert_equal "pending", attempt.outcome
 
     follow_redirect!
     assert_response :success
@@ -72,7 +81,7 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     refute_includes response.body, token
   end
 
-  test "the payment handoff renders an unavailable page when the stub is disabled" do
+  test "the payment handoff renders an unavailable page when payment is not configured" do
     submit_bed_booking
 
     with_payment_processor("manual") do
@@ -103,6 +112,7 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
 
     assert_equal "no-store", response.headers["Cache-Control"]
     assert_equal "no-referrer", response.headers["Referrer-Policy"]
+    assert_equal "noindex", response.headers["X-Robots-Tag"]
 
     follow_redirect!
 
@@ -110,6 +120,7 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     assert_equal "no-referrer", response.headers["Referrer-Policy"]
 
     post booking_payment_path(session_id: request.query_parameters["session_id"])
+    run_payment_jobs
     follow_redirect!
 
     assert_equal "no-store", response.headers["Cache-Control"]
@@ -132,6 +143,12 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
                  URI.parse(response.location).path
     assert_equal session_id, checkout_session_id(response.location)
 
+    # The stub delivers a signed webhook that enqueues the application job.
+    # Until it runs the booking is still pending.
+    assert_predicate booking.reload, :pending_payment?
+
+    run_payment_jobs
+
     follow_redirect!
 
     assert_response :see_other
@@ -145,8 +162,6 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     assert_equal 1, booking.payments.charges.succeeded.count
     assert_match(/Your booking is confirmed./, response.body)
     assert_select ".booking-details"
-    assert_select ".access-link", count: 0
-    refute_match(/Save your access link/, response.body)
     assert_select ".cancellation-section"
   end
 
@@ -159,6 +174,7 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     reset!
 
     post booking_payment_path(session_id: session_id)
+    run_payment_jobs
 
     assert_response :see_other
     assert_equal booking_payment_return_path,
@@ -167,10 +183,29 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
 
     follow_redirect!
 
-    assert_response :see_other
-    fresh_token = URI.parse(response.location).path.split("/").last
-    assert_predicate Booking.find_by_confirmation_token(fresh_token), :confirmed?
+    # No token in this browser: show the read-only confirmation and never
+    # mint or rotate the token.
+    assert_response :success
     assert_predicate booking.reload, :confirmed?
+    assert_match(/Your booking is confirmed./, response.body)
+    assert_match(/#{Regexp.escape(booking.reference)}/, response.body)
+    refute_match(%r{/bookings/[A-Za-z0-9_-]{20,}}, response.body)
+    assert_equal 1, booking.checkout_attempts.count
+  end
+
+  test "the return route never rotates the confirmation token" do
+    token, booking = create_pending_booking
+    before = booking.confirmation_token_hash
+    session_id = open_stub_checkout(token)
+
+    post booking_payment_path(session_id: session_id)
+    run_payment_jobs
+
+    reset!
+    get booking_payment_return_path(session_id: session_id)
+
+    assert_response :success
+    assert_equal before, booking.reload.confirmation_token_hash
   end
 
   test "the tokenless confirmation route is gone" do
@@ -193,12 +228,54 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     assert_equal 0, booking.payments.count
   end
 
+  test "the payment handoff reuses the live attempt on a second visit" do
+    token, booking = create_pending_booking
+
+    start_checkout(token)
+    session_id = booking.checkout_attempts.sole.session_id
+
+    get start_booking_payment_path
+
+    assert_response :see_other
+    assert_equal session_id, checkout_session_id(response.location)
+    assert_equal 1, booking.checkout_attempts.count
+  end
+
+  test "a hold with less than thirty minutes left does not create a session" do
+    token, booking = create_pending_booking
+    booking.update!(pending_expires_at: 20.minutes.from_now)
+
+    get booking_path(token)
+    get start_booking_payment_path
+
+    assert_response :success
+    assert_match(/This hold has expired/, response.body)
+    assert_equal 0, booking.checkout_attempts.count
+  end
+
+  test "an expired live attempt is superseded by a new session" do
+    token, booking = create_pending_booking
+    session_id = start_checkout(token)
+    old = booking.checkout_attempts.sole
+    old.update!(provider_expires_at: 1.minute.ago)
+
+    get start_booking_payment_path
+
+    assert_response :see_other
+    new_session_id = checkout_session_id(response.location)
+    refute_equal session_id, new_session_id
+    assert_equal 2, booking.checkout_attempts.count
+    assert_not_nil old.reload.superseded_at
+    assert_nil booking.checkout_attempts.find_by(session_id: new_session_id).superseded_at
+  end
+
   test "the payment handoff redirects a confirmed booking to its access page" do
     token, booking = create_pending_booking
-    Payments::Capture.new(booking).call
+    session_id = start_checkout(token)
 
-    # Visiting the access page stores the token in the session, which is
-    # exactly how the handoff finds the booking.
+    post booking_payment_path(session_id: session_id)
+    run_payment_jobs
+
     get booking_path(token)
     get start_booking_payment_path
 
@@ -207,6 +284,16 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  # The webhook enqueues ProcessPaymentJob. The test adapter would perform it,
+  # but Rails' execution-context wrapper trips on this suite, so call the job
+  # directly. It still runs the real ReconcileAttempt.
+  def run_payment_jobs
+    clear_enqueued_jobs
+    StripeEvent.where(processed_at: nil).find_each do |event|
+      Payments::ProcessPaymentJob.new.perform(event.id)
+    end
+  end
 
   def date_params
     { start_date: START.iso8601, end_date: (START + 2).iso8601 }

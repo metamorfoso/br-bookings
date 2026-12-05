@@ -56,6 +56,7 @@ class RedirectLogRedactionTest < ActionDispatch::IntegrationTest
     refute_includes response.body, RAW
 
     post booking_payment_path(session_id: request.query_parameters["session_id"])
+    perform_payment_jobs
     follow_redirect!
 
     assert_includes response.location, RAW

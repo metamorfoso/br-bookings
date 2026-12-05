@@ -71,3 +71,5 @@ group :test do
   gem "cuprite"
   gem "selenium-webdriver"
 end
+
+gem "stripe", "~> 21.1"

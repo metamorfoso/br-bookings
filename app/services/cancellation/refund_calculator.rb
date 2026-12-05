@@ -76,7 +76,7 @@ module Cancellation
     end
 
     def ensure_charge!
-      return if booking.payments.charges.succeeded.exists?
+      return if booking.applied_charge.present?
 
       raise NoChargeToRefund.new(booking: booking)
     end

@@ -1,0 +1,12 @@
+<div id="payment-status"
+     class="payment-status"
+     data-payment-state="<%= status.state %>"
+     aria-live="polite">
+  <p class="payment-status-copy"><%= status.copy %></p>
+
+  <% if status.reference.present? %>
+    <p class="payment-status-reference">
+      Booking reference: <strong><%= status.reference %></strong>
+    </p>
+  <% end %>
+</div>

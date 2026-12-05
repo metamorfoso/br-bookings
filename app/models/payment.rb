@@ -23,6 +23,7 @@ class Payment < ApplicationRecord
   }, prefix: true
 
   belongs_to :booking
+  belongs_to :checkout_attempt, optional: true
   # The cancellation row that points at this payment. The foreign key lives
   # on `booking_cancellations`, so this is a `has_one`, not a `belongs_to`.
   has_one :refunded_by_cancellation, class_name: "BookingCancellation",
@@ -36,6 +37,11 @@ class Payment < ApplicationRecord
   scope :charges, -> { where(kind: "charge") }
   scope :refunds, -> { where(kind: %w[refund partial_refund]) }
   scope :succeeded, -> { where(status: "succeeded") }
+  # A charge is applied when it actually confirmed a booking. A duplicate or
+  # late charge is still `succeeded` (the provider took the money) but has
+  # `applied_at` nil (architecture/12-payment-confirmation-states.md §5.5).
+  scope :applied, -> { succeeded.charges.where.not(applied_at: nil) }
+  scope :unapplied, -> { succeeded.charges.where(applied_at: nil) }
 
   private
 

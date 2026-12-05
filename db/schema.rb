@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_05_000000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_05_000003) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -170,6 +170,34 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_000000) do
     t.index ["lodge_id"], name: "index_cancellation_policy_rules_on_lodge_id"
   end
 
+  create_table "checkout_attempts", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "booking_id", null: false
+    t.integer "provider", default: 0, null: false
+    t.string "session_id", null: false
+    t.string "provider_url"
+    t.string "payment_intent_id"
+    t.integer "provider_status", default: 0, null: false
+    t.integer "payment_status", default: 0, null: false
+    t.integer "outcome", default: 0, null: false
+    t.integer "application", default: 0, null: false
+    t.integer "application_reason"
+    t.datetime "applied_at"
+    t.datetime "superseded_at"
+    t.string "last_event_id"
+    t.uuid "payment_id"
+    t.integer "provider_amount"
+    t.string "provider_currency"
+    t.datetime "provider_expires_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["booking_id", "created_at"], name: "index_checkout_attempts_on_booking_id_and_created_at"
+    t.index ["booking_id"], name: "index_checkout_attempts_on_booking_id"
+    t.index ["booking_id"], name: "index_checkout_attempts_on_one_live_attempt_per_booking", unique: true, where: "(superseded_at IS NULL)"
+    t.index ["outcome", "application"], name: "index_checkout_attempts_on_outcome_and_application"
+    t.index ["payment_id"], name: "index_checkout_attempts_on_payment_id", unique: true, where: "(payment_id IS NOT NULL)"
+    t.index ["provider", "session_id"], name: "index_checkout_attempts_on_provider_and_session_id", unique: true
+  end
+
   create_table "line_items", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.uuid "booking_id", null: false
     t.integer "kind", null: false
@@ -263,9 +291,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_000000) do
     t.datetime "processed_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.uuid "checkout_attempt_id"
+    t.datetime "applied_at"
     t.index ["booking_id", "kind"], name: "index_payments_on_booking_id_and_kind"
     t.index ["booking_id"], name: "index_payments_on_booking_id"
-    t.index ["booking_id"], name: "index_payments_on_one_succeeded_charge_per_booking", unique: true, where: "((kind = 0) AND (status = 1))"
+    t.index ["booking_id"], name: "index_payments_on_one_applied_charge_per_booking", unique: true, where: "((kind = 0) AND (status = 1) AND (applied_at IS NOT NULL))"
+    t.index ["checkout_attempt_id"], name: "index_payments_on_one_charge_per_attempt", unique: true, where: "((kind = 0) AND (status = 1))"
     t.index ["external_id"], name: "index_payments_on_external_id"
   end
 
@@ -323,6 +354,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_000000) do
     t.index ["valid_from", "valid_to"], name: "index_pricing_tables_on_valid_from_and_valid_to"
   end
 
+  create_table "stripe_events", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.string "event_id", null: false
+    t.string "type", null: false
+    t.string "checkout_session_id"
+    t.jsonb "payload", default: {}, null: false
+    t.datetime "processed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["checkout_session_id"], name: "index_stripe_events_on_checkout_session_id"
+    t.index ["event_id"], name: "index_stripe_events_on_event_id", unique: true
+    t.index ["processed_at"], name: "index_stripe_events_on_processed_at"
+  end
+
   add_foreign_key "bed_assignments", "beds"
   add_foreign_key "bed_assignments", "bookings"
   add_foreign_key "beds", "lodges"
@@ -337,6 +381,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_000000) do
   add_foreign_key "bookings", "lodges"
   add_foreign_key "cancellation_policy_rules", "accommodation_types"
   add_foreign_key "cancellation_policy_rules", "lodges"
+  add_foreign_key "checkout_attempts", "bookings"
+  add_foreign_key "checkout_attempts", "payments"
   add_foreign_key "line_items", "bookings"
   add_foreign_key "lodge_accommodation_types", "accommodation_types"
   add_foreign_key "lodge_accommodation_types", "lodges"
@@ -345,6 +391,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_000000) do
   add_foreign_key "member_discounts", "accommodation_types"
   add_foreign_key "member_discounts", "lodges"
   add_foreign_key "payments", "bookings"
+  add_foreign_key "payments", "checkout_attempts"
   add_foreign_key "policies", "pricing_tables"
   add_foreign_key "pricing_overrides", "admin_users", column: "created_by_admin_id"
 

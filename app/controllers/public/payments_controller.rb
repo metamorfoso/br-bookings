@@ -1,81 +1,197 @@
 module Public
-  # The tokenless payment handoff, the fenced stub provider, and the payment
-  # callback (architecture/10-payments-plan.md §9).
+  # The tokenless payment handoff and the confirmation page
+  # (architecture/12-payment-confirmation-states.md §5.7, §6, §10).
   #
-  # The shape follows Stripe Checkout: `start` creates a session and redirects
-  # to its `url`; the provider page is reachable from that URL alone; the
-  # provider sends the browser to `success_url`; and fulfillment is keyed by
-  # `client_reference_id`, never by the browser session. The raw booking token
-  # stays in the session and is only used for the final confirmation redirect.
+  # The browser return and the provider webhook are independent asynchronous
+  # paths. The return page reconciles the session once, renders a temporary
+  # state if capture has not happened, and polls a local status endpoint. The
+  # status endpoint never calls the provider.
   class PaymentsController < BaseController
+    LOCAL_OUTCOMES = %w[paid async_succeeded async_failed amount_mismatch].freeze
+
     before_action :set_token_page_headers
+    before_action :set_noindex
     before_action :set_pending_booking, only: :start
-    before_action :set_checkout, only: %i[stub create return]
+    before_action :set_attempt, only: %i[stub create return status]
+    before_action :require_local_checkout, only: %i[stub create]
 
     rate_limit to: 10, within: 1.minute, only: :create
+    rate_limit to: 60, within: 1.minute, only: :status
 
-    # The tokenless handoff. Creates a checkout session and redirects to the
-    # provider's hosted page. With Stripe this action calls
-    # `Stripe::Checkout::Session.create` and redirects to `session.url`.
+    # The tokenless handoff. Creates a Checkout Session and redirects to the
+    # provider's hosted page. A second visit reuses the live attempt while its
+    # session is still open and unexpired.
     def start
-      if Payments.stub_enabled?
-        redirect_to Payments::StubCheckout.create(@booking).url, status: :see_other
-      else
-        render :unavailable
+      return render :unavailable unless Payments.configured?
+
+      attempt = reusable_attempt
+
+      if attempt.nil?
+        return render_not_startable unless bookable_window?
+
+        attempt = create_attempt!
       end
+
+      return redirect_to(booking_payment_return_path(session_id: attempt.session_id), status: :see_other) if attempt.paid?
+
+      redirect_to provider_url(attempt), status: :see_other, allow_other_host: true
     end
 
-    # The stub provider page. This is deliberately a separate endpoint and
-    # view, never a production surface. It is reached by its session id, like
-    # a hosted Checkout page, and never reads the booking token.
+    # The local checkout page. Development and test only. It is reached by its
+    # session id, like a hosted Checkout page, and never reads the booking
+    # token.
     def stub
-      redirect_to @checkout.success_url, status: :see_other if @checkout.paid?
+      @booking = @attempt.booking
+      @checkout = Payments.provider.retrieve_session(session_id: @attempt.session_id)
+
+      if @checkout.nil?
+        return head :not_found
+      end
+
+      redirect_to booking_payment_return_path(session_id: @attempt.session_id), status: :see_other if @checkout.paid?
     end
 
-    # The provider-side payment action. The stub captures synchronously; a
-    # real integration would leave this to Stripe and fulfil from the
-    # `checkout.session.completed` webhook. Either way the browser then goes
-    # to `success_url`, not straight to the confirmation page.
+    # The provider-side payment action. It records the payment and delivers a
+    # signed event through the real webhook path; it never confirms the
+    # booking synchronously.
     def create
-      Payments::Capture.new(@checkout.booking, processor: Payments::StubProcessor.new).call
+      outcome = LOCAL_OUTCOMES.include?(params[:outcome]) ? params[:outcome].to_sym : :paid
 
-      redirect_to @checkout.success_url, status: :see_other
-    rescue Payments::ServiceError => e
-      @booking = @checkout.booking.reload
+      Payments.provider.complete_session(@attempt.session_id, outcome: outcome)
+
+      redirect_to booking_payment_return_path(session_id: @attempt.session_id), status: :see_other
+    rescue Payments::ProviderError => e
+      @booking = @attempt.booking
+      @checkout = Payments.provider.retrieve_session(session_id: @attempt.session_id)
       @error = e.message
       render :stub, status: :unprocessable_entity
     end
 
-    # The Stripe-style return route. The session id is looked up server-side;
-    # the query string is never trusted for the booking or the amount. The
-    # webhook is the authoritative fulfilment path, so this route only reads
-    # the result and hands the browser the bearer link.
+    # The provider return route. It reconciles once, unless local state already
+    # settles the outcome, then projects the page from the database. It never
+    # rotates or mints the confirmation token.
     def return
-      unless @checkout.booking.confirmed?
-        redirect_to stub_booking_payment_path(session_id: @checkout.id),
-                    status: :see_other
-        return
+      retrieve_error = false
+
+      begin
+        reconcile_once!
+      rescue Payments::ProviderError
+        retrieve_error = true
       end
 
-      redirect_to booking_path(access_token_for(@checkout.booking)),
-                  status: :see_other
+      @status = Payments::ReturnStatus.new(@attempt.reload, retrieve_error: retrieve_error)
+
+      return head :not_found if @status.state == :invalid
+
+      if @status.state == :confirmed && token_belongs_to_booking?
+        return redirect_to booking_path(session[:booking_token]), status: :see_other
+      end
+
+      render :return
+    end
+
+    # The poll endpoint. It reads the database only and returns the same
+    # partial the return page renders.
+    def status
+      @status = Payments::ReturnStatus.new(@attempt)
+      render partial: "public/payments/status", locals: { status: @status }
     end
 
     private
 
-    def set_checkout
-      @checkout = Payments::StubCheckout.find(params[:session_id])
-      head :not_found if @checkout.nil? || !Payments.stub_enabled?
+    def set_noindex
+      response.set_header("X-Robots-Tag", "noindex")
     end
 
-    # The browser normally still holds the token from the booking form. A
-    # return in another browser has no session token, so issue a fresh one
-    # rather than send the guest to a dead link.
-    def access_token_for(booking)
-      token = session[:booking_token]
-      return token if token.present? && Booking.find_by_confirmation_token(token) == booking
+    def set_attempt
+      @attempt = CheckoutAttempt.find_by(session_id: params[:session_id])
+      head :not_found if @attempt.nil?
+    end
 
-      booking.rotate_confirmation_token!.tap { |raw| session[:booking_token] = raw }
+    def require_local_checkout
+      head :not_found unless Payments.local_checkout?
+    end
+
+    def reusable_attempt
+      attempt = CheckoutAttempt.live_for(@booking)
+      return nil if attempt.nil?
+
+      return attempt if attempt.paid?
+      return attempt if attempt.provider_session_open? && !attempt.provider_expired?
+
+      nil
+    end
+
+    def bookable_window?
+      @booking.pending_payment? &&
+        @booking.pending_expires_at.present? &&
+        @booking.pending_expires_at >= 30.minutes.from_now
+    end
+
+    def render_not_startable
+      @message = "This hold has expired. Start again to book these dates."
+      render :unavailable
+    end
+
+    def create_attempt!
+      snapshot = Payments.provider.create_session(booking: @booking)
+      previous = CheckoutAttempt.live_for(@booking)
+      attempt = nil
+
+      CheckoutAttempt.transaction do
+        previous&.update!(superseded_at: Time.current)
+        attempt = @booking.checkout_attempts.create!(
+          provider: provider_enum,
+          session_id: snapshot.id,
+          provider_url: snapshot.url,
+          provider_status: snapshot.status.presence || "open",
+          payment_status: snapshot.payment_status.presence || "unpaid",
+          payment_intent_id: snapshot.payment_intent_id,
+          provider_amount: snapshot.amount_total,
+          provider_currency: snapshot.currency,
+          provider_expires_at: snapshot.expires_at,
+          outcome: :pending,
+          application: :pending
+        )
+      end
+
+      Payments::ExpireCheckoutSessionJob.perform_later(previous.id) if previous
+      attempt
+    end
+
+    def provider_enum
+      case Payments.provider
+      when Payments::Providers::Stripe then :stripe
+      when Payments::Providers::Fake then :fake
+      else :stub
+      end
+    end
+
+    def provider_url(attempt)
+      attempt.provider_url.presence ||
+        Payments.provider.retrieve_session(session_id: attempt.session_id)&.url
+    end
+
+    def reconcile_once!
+      # A terminal attempt or a settled booking needs no provider call. A paid
+      # attempt with `application = pending` is left for the queued
+      # application job, so the page can show `capture_pending` until it runs
+      # (architecture/12-payment-confirmation-states.md §13.3 row 1).
+      return if skip_retrieve?
+
+      Payments::ReconcileAttempt.new(@attempt).call
+    end
+
+    def skip_retrieve?
+      @attempt.terminal? ||
+        @attempt.booking.confirmed? ||
+        @attempt.booking.completed? ||
+        @attempt.booking.cancelled?
+    end
+
+    def token_belongs_to_booking?
+      token = session[:booking_token]
+      token.present? && Booking.find_by_confirmation_token(token)&.id == @attempt.booking_id
     end
 
     def set_pending_booking

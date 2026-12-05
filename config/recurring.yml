@@ -16,3 +16,6 @@ production:
   abandon_pending_payment:
     class: AbandonPendingPaymentJob
     schedule: every minute
+  reconcile_checkouts:
+    class: Payments::ReconcileCheckoutsJob
+    schedule: every minute

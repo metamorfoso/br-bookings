@@ -250,7 +250,7 @@ class BookingCreatorTest < ActiveSupport::TestCase
     assert booking.priced?
     assert_not_nil booking.pending_expires_at
     assert_operator booking.pending_expires_at, :>, Time.current
-    assert_operator booking.pending_expires_at, :<=, Time.current + 16.minutes
+    assert_operator booking.pending_expires_at, :<=, Time.current + 33.minutes
     assert booking.booking_events.exists?(event_type: :requested)
   end
 

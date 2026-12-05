@@ -5,5 +5,5 @@
 
 <section class="page-heading">
   <h1>Payment unavailable</h1>
-  <p>Payment is not configured yet. Your booking is still held.</p>
+  <p><%= @message.presence || "Payment is not configured yet. Your booking is still held." %></p>
 </section>

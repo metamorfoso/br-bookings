@@ -42,6 +42,11 @@ class AbandonStaleHolds
       end
     end
 
+    abandoned.each do |booking_id|
+      booking = Booking.find_by(id: booking_id)
+      Payments::ExpireOpenAttempts.call(booking) if booking
+    end
+
     abandoned
   end
 end

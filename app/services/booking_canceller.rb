@@ -80,6 +80,8 @@ class BookingCanceller
       booking.update!(pending_expires_at: nil) if booking.pending_expires_at.present?
     end
 
+    Payments::ExpireOpenAttempts.call(booking)
+
     cancellation
   end
 

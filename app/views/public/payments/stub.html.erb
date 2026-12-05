@@ -9,8 +9,8 @@
   <h1>Test checkout</h1>
   <p>
     This page stands in for Stripe-hosted Checkout. It exists only in
-    development and test, captures the payment synchronously, and returns
-    through the same success URL and server-side lookup a real session uses.
+    development and test. It records the payment and delivers a signed
+    webhook; the booking is confirmed by the webhook path, never here.
   </p>
 
   <% if @error.present? %>
@@ -21,30 +21,37 @@
 
   <dl class="booking-details">
     <dt>Lodge</dt>
-    <dd><%= @checkout.booking.lodge.name %></dd>
+    <dd><%= @booking.lodge.name %></dd>
 
     <dt>Stay</dt>
-    <dd><%= @checkout.booking.start_date.to_fs(:long) %> to <%= @checkout.booking.end_date.to_fs(:long) %></dd>
+    <dd><%= @booking.start_date.to_fs(:long) %> to <%= @booking.end_date.to_fs(:long) %></dd>
 
     <dt>Amount due</dt>
-    <dd><%= money(@checkout.booking.total) %></dd>
+    <dd><%= money(@booking.total) %></dd>
 
-    <% if @checkout.expires_at.present? %>
+    <% if @checkout&.expires_at.present? %>
       <dt>Checkout expires</dt>
       <dd><%= @checkout.expires_at.to_fs(:long) %></dd>
     <% end %>
 
     <dt>Checkout session</dt>
-    <dd><code><%= @checkout.id %></code></dd>
+    <dd><code><%= @attempt.session_id %></code></dd>
   </dl>
 
   <p class="notice">Test payment. No real money will be taken.</p>
 
-  <%= form_with url: booking_payment_path(session_id: @checkout.id), method: :post, local: true do |f| %>
-    <%= f.submit "Pay now (test)", class: "confirm-button" %>
+  <%= form_with url: booking_payment_path(session_id: @attempt.session_id, outcome: "paid"), method: :post, local: true do %>
+    <%= submit_tag "Pay now (test)", class: "confirm-button" %>
   <% end %>
 
+  <div class="stub-payment-late">
+    <p>Delayed payment controls:</p>
+    <%= button_to "Delayed success", booking_payment_path(session_id: @attempt.session_id, outcome: "async_succeeded"), method: :post %>
+    <%= button_to "Delayed failure", booking_payment_path(session_id: @attempt.session_id, outcome: "async_failed"), method: :post %>
+    <%= button_to "Amount mismatch", booking_payment_path(session_id: @attempt.session_id, outcome: "amount_mismatch"), method: :post %>
+  </div>
+
   <p class="stub-payment-cancel">
-    <%= link_to "Cancel and return to availability", @checkout.cancel_url %>
+    <%= link_to "Cancel and return to availability", @checkout&.cancel_url || root_path %>
   </p>
 </section>

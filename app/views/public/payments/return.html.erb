@@ -1,0 +1,25 @@
+<% content_for :title, "Payment status" %>
+<% content_for :head do %>
+  <meta name="turbo-cache-control" content="no-cache">
+<% end %>
+
+<section class="page-heading payment-return"
+         data-controller="payment-status"
+         data-payment-status-url-value="<%= booking_payment_status_path(session_id: params[:session_id]) %>"
+         data-payment-status-state-value="<%= @status.state %>"
+         data-payment-status-return-url-value="<%= booking_payment_return_path(session_id: params[:session_id]) %>"
+         data-payment-status-slow-after-value="30000">
+  <h1>Payment status</h1>
+
+  <%= render "public/payments/status", status: @status %>
+
+  <p class="payment-status-slow" data-payment-status-target="slow" hidden>
+    Still confirming. Keep this page open and we will update it automatically.
+  </p>
+
+  <% if @status.state == :not_completed || @status.state == :payment_failed %>
+    <p><%= link_to "Try payment again", start_booking_payment_path %></p>
+  <% elsif @status.state == :expired %>
+    <p><%= link_to "Start again", root_path %></p>
+  <% end %>
+</section>

@@ -279,15 +279,21 @@ class PaymentTest < ActiveSupport::TestCase
     assert_includes positive_refund.errors[:amount], "must be less than 0"
   end
 
-  test "the partial unique index rejects a second succeeded charge for one booking" do
+  test "the partial unique index allows an unapplied duplicate but not a second applied charge" do
     booking = build_booking(lodge: @lodge)
+    Payment.create!(booking: booking, kind: "charge", status: "succeeded",
+                    processor: "stub", amount: BigDecimal("100.00"), currency: "NZD",
+                    applied_at: Time.current)
+
+    # A late or duplicate charge is a real row, but it may not apply.
     Payment.create!(booking: booking, kind: "charge", status: "succeeded",
                     processor: "stub", amount: BigDecimal("100.00"), currency: "NZD")
 
     assert_raises(ActiveRecord::RecordNotUnique) do
       Payment.transaction(requires_new: true) do
         Payment.create!(booking: booking, kind: "charge", status: "succeeded",
-                        processor: "stub", amount: BigDecimal("100.00"), currency: "NZD")
+                        processor: "stub", amount: BigDecimal("100.00"), currency: "NZD",
+                        applied_at: Time.current)
       end
     end
   end

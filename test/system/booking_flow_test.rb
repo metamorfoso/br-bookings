@@ -9,6 +9,11 @@ class BookingFlowTest < ApplicationSystemTestCase
   NEW_END = START + 4
 
   setup do
+    # The stub webhook confirms through the real job. Run jobs inline so the
+    # browser journey reaches a confirmed booking without a worker process.
+    @original_queue_adapter = ActiveJob::Base.queue_adapter
+    ActiveJob::Base.queue_adapter = :inline
+
     @lodge = build_bookable_lodge(name: "E2E Lodge")
     build_bed(lodge: @lodge, kind: "bunk")
     build_bed(lodge: @lodge, kind: "bunk")
@@ -115,5 +120,9 @@ class BookingFlowTest < ApplicationSystemTestCase
     assert_text "Value must be less than or equal to 2."
     assert_selector "[data-booking-quote-target='confirm'][disabled]"
     refute_match(/2 beds/, page.text)
+  end
+
+  teardown do
+    ActiveJob::Base.queue_adapter = @original_queue_adapter
   end
 end

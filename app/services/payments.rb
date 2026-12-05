@@ -1,17 +1,67 @@
-# Payment seam (architecture/10-payments-plan.md §7, §11).
+# Payment seam (architecture/12-payment-confirmation-states.md §5.7).
 #
-# `Payments::Capture` is the only writer of succeeded charge Payments and the
-# only caller of `Booking#confirm!` for a paid booking. The processor is
-# pluggable; v1 ships a synchronous stub, and a real provider can return the
-# same `Payments::Result` from a hosted checkout callback.
+# Every provider call goes through one object, `Payments.provider`. The
+# application never references the Stripe SDK outside
+# `app/services/payments/providers/stripe.rb`.
 module Payments
-  # The stub is a development/test convenience. It is never available in
-  # production, even when `PAYMENT_PROCESSOR=stub` is set by mistake.
-  def self.stub_enabled?
-    ENV.fetch("PAYMENT_PROCESSOR", "manual") == "stub" && !Rails.env.production?
-  end
+  PROVIDER_NAMES = %w[stub stripe fake].freeze
 
-  def self.stub_processor
-    StubProcessor.new
+  mattr_accessor :provider_override, default: nil
+
+  class << self
+    # The configured provider. `PAYMENT_PROCESSOR` names the adapter; the
+    # default "manual" means payment is not configured.
+    #
+    # @return [Payments::Providers::*]
+    def provider
+      provider_override || providers[provider_name] ||= build_provider(provider_name)
+    end
+
+    def provider_name
+      ENV.fetch("PAYMENT_PROCESSOR", "manual")
+    end
+
+    # Replaces the provider for the duration of the block and restores the
+    # previous value. Tests use this one seam; controllers and jobs read the
+    # same reader.
+    def with_provider(value)
+      previous = provider_override
+      self.provider_override = value
+      yield
+    ensure
+      self.provider_override = previous
+    end
+
+    def reset_provider!
+      self.provider_override = nil
+      @providers = nil
+    end
+
+    def configured?
+      !provider.is_a?(Providers::Unavailable)
+    end
+
+    # The local checkout page exists only for the stub and the fake. The
+    # Stripe adapter does not implement `complete_session`.
+    def local_checkout?
+      provider.is_a?(Providers::Stub) || provider.is_a?(Providers::Fake)
+    end
+
+    private
+
+    def providers
+      @providers ||= {}
+    end
+
+    def build_provider(name)
+      case name
+      when "stub"
+        Providers::Stub.new unless Rails.env.production?
+      when "fake"
+        Providers::Fake.new unless Rails.env.production?
+      when "stripe"
+        Providers::Stripe.new
+      end || Providers::Unavailable.new
+    end
   end
 end

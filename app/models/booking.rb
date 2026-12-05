@@ -26,10 +26,12 @@ class Booking < ApplicationRecord
   SHARED_MEMBER_CREDENTIAL = BookingEvent::SHARED_MEMBER_CREDENTIAL
 
   # How long a self-service bed hold lasts once the booking leaves draft
-  # (domain §4.4). Short enough that an abandoned payment screen stops
-  # blocking the beds; the member is already on the payment screen when it
-  # starts.
-  PENDING_HOLD_WINDOW = 15.minutes
+  # (domain §4.4, architecture/12-payment-confirmation-states.md §11).
+  # Stripe Checkout sessions cannot expire sooner than 30 minutes after
+  # creation, so a shorter hold would let an open session outlive it. The two
+  # minute margin covers the gap between booking creation and session
+  # creation.
+  PENDING_HOLD_WINDOW = 32.minutes
 
   # How long an approved whole-lodge request has to be paid. Approval is an
   # admin action and the member may not be online when it happens, so this
@@ -74,9 +76,12 @@ class Booking < ApplicationRecord
   has_many :bed_assignments, dependent: :destroy
   has_many :beds, through: :bed_assignments
   has_many :payments, dependent: :destroy
-  # The one succeeded charge for a paid booking (architecture/10-payments-plan.md
-  # §8). The partial unique index enforces the "one" at the database level.
-  has_one :succeeded_charge, -> { where(kind: "charge", status: "succeeded") },
+  has_many :checkout_attempts, dependent: :destroy
+  # The one charge that actually confirmed the booking
+  # (architecture/12-payment-confirmation-states.md §5.5). A duplicate or
+  # late charge is a real row with `applied_at` nil, so this scope is what
+  # callers mean when they ask for "the" charge.
+  has_one :applied_charge, -> { where(kind: "charge", status: "succeeded").where.not(applied_at: nil) },
           class_name: "Payment"
 
   validates :contact_name, presence: true

@@ -24,6 +24,7 @@ Rails.application.routes.draw do
     # constraint swallows them.
     get  "bookings/payment", to: "payments#start", as: :start_booking_payment
     get  "bookings/payment/stub", to: "payments#stub", as: :stub_booking_payment
+    get  "bookings/payment/status", to: "payments#status", as: :booking_payment_status
     post "bookings/pay", to: "payments#create", as: :booking_payment
     get  "bookings/payment/return", to: "payments#return", as: :booking_payment_return
     get  "bookings/:token", to: "bookings#show", as: :booking,
@@ -33,4 +34,8 @@ Rails.application.routes.draw do
     post   "member/verify", to: "member_sessions#create", as: :member_verify
     delete "member",        to: "member_sessions#destroy", as: :member_logout
   end
+
+  # Stripe's authoritative fulfillment path. CSRF is exempted because the
+  # signature is the authentication.
+  post "webhooks/stripe", to: "webhooks/stripe#create", as: :stripe_webhook
 end
