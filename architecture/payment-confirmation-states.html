@@ -263,6 +263,7 @@
     grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
     gap: 10px;
   }
+  .row.tight { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .converge {
     margin-top: 9px;
     text-align: center;
@@ -297,44 +298,13 @@
   .pill.bad { border-color: var(--destructive); color: var(--destructive); }
   .pill.arrow { border: 0; padding: 0 1px; color: var(--muted-foreground); }
 
-  .states {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 20px;
-    margin-top: 6px;
-  }
-  .state {
-    display: grid;
-    grid-template-columns: 16px minmax(0, 1fr);
-    gap: 5px;
-    padding: 5px 0;
-    border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  }
-  .state .n {
-    font-family: var(--font-mono);
-    font-size: 9px;
-    color: var(--muted-foreground);
-    padding-top: 2px;
-  }
-  .state-name {
-    display: block;
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-  }
-  .state-why {
-    display: block;
-    color: var(--muted-foreground);
-    font-size: 9.8px;
-    line-height: 1.3;
-  }
-  .state.money .state-name { color: var(--destructive); }
-  .state.good .state-name { color: var(--success); }
-
   .note-line {
     margin: 10px 0 0;
     color: var(--muted-foreground);
     font-size: 10.5px;
   }
+
+  a { color: var(--primary); }
 
   @media (max-width: 760px) {
     h1 { font-size: 23px; }
@@ -344,7 +314,7 @@
     .layer { grid-template-columns: 1fr; gap: 2px; }
     .layer-label { padding-top: 0; }
     .layer-body { padding-left: 14px; }
-    .states { grid-template-columns: 1fr; }
+    .row.tight { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -357,6 +327,11 @@
     redirect, in either order. Our system records one attempt per Checkout
     Session, applies the payment to the booking as a separate step, and projects
     one page state from the local rows.
+  </p>
+  <p class="note-line">
+    Updated 2026-12-05. Companion to
+    <a href="12-payment-confirmation-states.md">12-payment-confirmation-states.md</a>,
+    which owns the exact state order and the schema.
   </p>
 
   <section class="section">
@@ -425,6 +400,7 @@
       <div class="req"><span class="rn">5</span><strong>Async failure must be recorded</strong><p>An async failure needs a persisted outcome. The guest may never open the page again.</p></div>
       <div class="req"><span class="rn">6</span><strong>Polling cannot ask Stripe</strong><p>The status endpoint reads local rows. Only the return request and the job call Stripe, with a timeout.</p></div>
       <div class="req"><span class="rn">7</span><strong>A session id is not a token</strong><p>The return route must not use the session id to issue a durable bearer link during a GET.</p></div>
+      <div class="req"><span class="rn">8</span><strong>A session can outlive the hold</strong><p>Stripe's 30 minute minimum is longer than the current 15 minute hold. Raise the hold to 32 minutes, or accept late charges and handle them as unapplied.</p></div>
     </div>
   </section>
 
@@ -496,11 +472,11 @@
                 <span class="pill bad">unapplied</span>
                 <span class="pill warn">reversed</span>
               </div>
-              <p><code>superseded_at</code> is a flag, not an outcome. A paid event overrides a contradictory failure or expiry.</p>
+              <p><code>superseded_at</code> is a flag, not an outcome, and never decides the page. A paid event overrides a contradictory failure or expiry.</p>
             </div>
             <div class="card">
               <h3>payments</h3>
-              <p>One applied charge per booking. For a duplicate or late charge, we write a row with <code>applied_at = nil</code> and open an admin case.</p>
+              <p>A charge keeps <code>status = succeeded</code> because the provider took the money. <code>applied_at</code> records whether the booking accepted it. One applied charge per booking. A duplicate or late charge gets <code>applied_at = nil</code> and an admin case.</p>
             </div>
             <div class="card">
               <h3>bookings</h3>
@@ -515,23 +491,51 @@
         <div class="layer-body">
           <div class="card">
             <h3>Payments::ReturnStatus</h3>
-            <p>First match wins. ReturnStatus checks paid outcomes before every booking state except <code>confirmed</code> and <code>completed</code>.</p>
-            <div class="states">
-              <div class="state"><span class="n">1</span><span><span class="state-name">invalid</span><span class="state-why">no attempt, 404</span></span></div>
-              <div class="state good"><span class="n">2</span><span><span class="state-name">confirmed</span><span class="state-why">booking confirmed</span></span></div>
-              <div class="state good"><span class="n">3</span><span><span class="state-name">finished</span><span class="state-why">booking completed</span></span></div>
-              <div class="state"><span class="n">4</span><span><span class="state-name">capture_pending</span><span class="state-why">paid, our write is missing</span></span></div>
-              <div class="state money"><span class="n">5</span><span><span class="state-name">paid_unapplied</span><span class="state-why">money received, booking cannot accept it</span></span></div>
-              <div class="state"><span class="n">6</span><span><span class="state-name">refunded</span><span class="state-why">application reversed</span></span></div>
-              <div class="state"><span class="n">7</span><span><span class="state-name">cancelled</span><span class="state-why">booking cancelled</span></span></div>
-              <div class="state"><span class="n">8</span><span><span class="state-name">payment_failed</span><span class="state-why">async failure</span></span></div>
-              <div class="state"><span class="n">9</span><span><span class="state-name">expired</span><span class="state-why">session or hold lapsed, unpaid</span></span></div>
-              <div class="state"><span class="n">10</span><span><span class="state-name">provider_unavailable</span><span class="state-why">retrieve failed, retry</span></span></div>
-              <div class="state"><span class="n">11</span><span><span class="state-name">processing</span><span class="state-why">complete, unpaid, settling</span></span></div>
-              <div class="state"><span class="n">12</span><span><span class="state-name">not_completed</span><span class="state-why">open, unpaid</span></span></div>
-              <div class="state"><span class="n">13</span><span><span class="state-name">unknown</span><span class="state-why">alert, never booking details</span></span></div>
+            <p>First match wins. The exact order lives in
+            <a href="12-payment-confirmation-states.md">12-payment-confirmation-states.md</a>.
+            Paid outcomes come before every booking off-ramp except
+            <code>confirmed</code> and <code>completed</code>.</p>
+            <div class="row tight">
+              <div class="card">
+                <div class="label">Money landed</div>
+                <div class="pill-row">
+                  <span class="pill warn">capture_pending</span>
+                  <span class="pill bad">paid_unapplied</span>
+                </div>
+                <p>The provider has the money. Either our write is missing, or the booking cannot accept the charge.</p>
+              </div>
+              <div class="card">
+                <div class="label">Booking settled</div>
+                <div class="pill-row">
+                  <span class="pill ok">confirmed</span>
+                  <span class="pill ok">finished</span>
+                  <span class="pill">refunded</span>
+                </div>
+                <p>The booking is confirmed, complete, or the charge was reversed.</p>
+              </div>
+              <div class="card">
+                <div class="label">No money arrived</div>
+                <div class="pill-row">
+                  <span class="pill">cancelled</span>
+                  <span class="pill bad">payment_failed</span>
+                  <span class="pill warn">expired</span>
+                  <span class="pill">not_completed</span>
+                </div>
+                <p>Nothing was paid. The copy says whether to retry or start again.</p>
+              </div>
+              <div class="card">
+                <div class="label">Not settled yet</div>
+                <div class="pill-row">
+                  <span class="pill">processing</span>
+                  <span class="pill">provider_unavailable</span>
+                </div>
+                <p>The funds are still settling, or the retrieve failed. The page stays put and keeps checking.</p>
+              </div>
             </div>
-            <p class="note-line">The status endpoint reads these rows. It does not call Stripe on each poll.</p>
+            <p class="note-line">The failure tail, <code>invalid</code> and
+            <code>unknown</code>, never shows booking details. The status
+            endpoint re-renders this panel from local rows and never calls
+            Stripe.</p>
           </div>
         </div>
       </div>
