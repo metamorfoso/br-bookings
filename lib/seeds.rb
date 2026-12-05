@@ -156,9 +156,7 @@ module Seeds
   #   silently upgraded (domain §11.16).
   DEMO_LODGE = {
     name: "Demo Lodge",
-    description: "The lodge the seeded data belongs to. A worked example of a " \
-                 "lodge with a flat pool of 18 bunks, so a fresh install has " \
-                 "something to book against.",
+    description: "A demo lodge with bunks, so we have something to book against in testing.",
     street: "Broken River Ski Area Road",
     city: "Broken River Ski Area",
     postcode: "7580",
