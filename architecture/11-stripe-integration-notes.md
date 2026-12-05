@@ -129,13 +129,14 @@ Options:
 The stub currently expires with the hold, which is the stricter behaviour and
 matches the sweep. The real slice must choose one of the options above.
 
-### 5.2 Webhook is the fulfillment path
+### 5.2 Webhook is the authoritative fulfillment path
 
 `checkout.session.completed` and
-`checkout.session.async_payment_succeeded` must call the same
-`Payments::Capture`. The return route must not capture on its own. Both paths
-are idempotent, so a duplicate webhook and a return page hit converge on one
-charge.
+`checkout.session.async_payment_succeeded` must call the same reconciler. The
+return route calls it too, with one bounded retrieve. Both paths are
+idempotent, so a duplicate webhook and a return page hit converge on one
+attempt and one applied charge. See
+`12-payment-confirmation-states.md` §7.
 
 Required webhook handling:
 
@@ -163,18 +164,16 @@ A late charge still needs a refund or an admin flag.
 Stripe never sees the booking token. `client_reference_id` and `metadata`
 carry the booking id, which is not a bearer credential.
 
-After payment, the return route needs to hand the browser a token-bearing
-confirmation URL. The current stub keeps the raw token in the session and
-rotates it when the session is gone. The Stripe slice must decide whether to:
-
-- rely on the browser session and rotate on a miss (current behaviour), or
-- email the access link after the webhook confirms the booking, which also
-  covers a guest who closes the browser.
+The return route must not rotate the token on a GET. It redirects to the token
+page only when the browser session already holds the token. Otherwise it
+renders the confirmation read-only, and the durable link comes from email. See
+`12-payment-confirmation-states.md` §10.
 
 ### 5.5 Idempotency and ordering
 
-- One succeeded charge per booking is already enforced by the partial unique
-  index and `Payments::Capture`.
+- One applied charge per booking is enforced by the partial unique index and
+  `Payments::ApplyPaidAttempt`. A duplicate provider charge is a real ledger
+  row with `applied_at = nil`, not a silent no-op.
 - Pass an idempotency key to Stripe when creating the session, so a retried
   form submit does not create two sessions.
 - Stripe retries webhooks for up to three days. Deduplicate on event id and
@@ -198,12 +197,17 @@ second payment implementation; its job is to exercise our flow, not Stripe’s.
 
 ## 6. Recommendation
 
-1. Keep `Payments::CheckoutSession` as the adapter contract.
+1. Keep `Payments::CheckoutSession` as the adapter contract. Add `status` and
+   `payment_intent` to it.
 2. Add `Payments::StripeCheckout` that returns that object from the Stripe
    API.
-3. Add `POST /webhooks/stripe` and `Payments::StripeWebhook` that verifies the
+3. Add `checkout_attempts` and `stripe_events` per
+   `12-payment-confirmation-states.md` §5.
+4. Add `POST /webhooks/stripe` and `Payments::StripeWebhook` that verifies the
    signature and enqueues `ProcessPaymentJob`.
-4. Make `ProcessPaymentJob` call `Payments::Capture(booking, processor:
-   Payments::StripeProcessor.new(charge_id))`.
-5. Resolve the 15-minute hold versus 30-minute Stripe session expiry before
-   writing the adapter.
+5. Make `ProcessPaymentJob` call `Payments::ReconcileAttempt` with the
+   Checkout Session id. The reconciler records the attempt and applies a paid
+   attempt through `Payments::ApplyPaidAttempt`.
+6. Resolve the 15-minute hold versus 30-minute Stripe session expiry before
+   writing the adapter. The invariant is that no open session outlives a live
+   hold.

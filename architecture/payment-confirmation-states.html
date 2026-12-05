@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payment confirmation state model</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --background: #ffffff;
+    --foreground: #18181b;
+    --muted-foreground: #5f6470;
+    --card: #f8f9fb;
+    --border: #e3e5ea;
+    --primary: #2563eb;
+    --success: #15803d;
+    --warning: #b45309;
+    --destructive: #b91c1c;
+    --code-background: #eef0f4;
+    --radius: 12px;
+    --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --background: #111214;
+      --foreground: #eceef2;
+      --muted-foreground: #9ba1ad;
+      --card: #181a1e;
+      --border: #2a2d34;
+      --primary: #6ea0ff;
+      --success: #5bd18b;
+      --warning: #f0b35a;
+      --destructive: #ff7a7a;
+      --code-background: #22252b;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--background); }
+  body {
+    padding: 28px 18px 52px;
+    font-family: var(--font-sans);
+    color: var(--foreground);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  .wrap { width: 100%; max-width: 900px; margin: 0 auto; }
+
+  .kicker {
+    font-size: 11px;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    font-weight: 700;
+  }
+  h1 {
+    margin: 4px 0 6px;
+    font-size: 27px;
+    line-height: 1.15;
+    letter-spacing: -.02em;
+  }
+  .sub {
+    margin: 0 0 6px;
+    max-width: 760px;
+    color: var(--muted-foreground);
+    font-size: 13px;
+  }
+
+  .section { margin-top: 34px; }
+  .section:first-of-type { margin-top: 26px; }
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin-bottom: 6px;
+  }
+  .section-head .num {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted-foreground);
+  }
+  h2 {
+    margin: 0;
+    font-size: 18px;
+    line-height: 1.25;
+    letter-spacing: -.01em;
+  }
+  .lede {
+    margin: 0 0 12px;
+    max-width: 780px;
+    color: var(--muted-foreground);
+    font-size: 12.5px;
+  }
+
+  code {
+    font-family: var(--font-mono);
+    font-size: .9em;
+    background: var(--code-background);
+    border-radius: 4px;
+    padding: 1px 4px;
+  }
+
+  .card {
+    border: 1px solid var(--border);
+    background: var(--card);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .card h3 {
+    margin: 0 0 5px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .card p {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 11.5px;
+  }
+  .card p + p { margin-top: 6px; }
+  .card.accent { border-color: var(--primary); }
+  .card.note { border-style: dashed; }
+
+  .race {
+    padding: 14px 16px;
+    margin-top: 4px;
+  }
+  .race-start,
+  .race-end {
+    max-width: 360px;
+    margin: 0 auto;
+    border: 1px solid var(--border);
+    background: var(--background);
+    border-radius: 8px;
+    padding: 7px 10px;
+    text-align: center;
+    font-size: 12px;
+  }
+  .race-end { color: var(--muted-foreground); font-size: 11.5px; }
+  .race-arrow {
+    text-align: center;
+    color: var(--muted-foreground);
+    font-size: 16px;
+    line-height: 1.2;
+    padding: 3px 0;
+  }
+  .race-lanes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    max-width: 720px;
+    margin: 0 auto;
+  }
+  .lane {
+    border: 1px solid var(--border);
+    background: var(--background);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .lane-head {
+    font-size: 9.5px;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+  .lane code { display: block; margin-bottom: 3px; font-size: 10.5px; }
+  .lane span { display: block; color: var(--muted-foreground); font-size: 10.5px; line-height: 1.35; }
+
+  .facts {
+    display: grid;
+    grid-template-columns: 1.12fr 1fr;
+    gap: 12px;
+    margin-top: 12px;
+  }
+  table { width: 100%; border-collapse: collapse; }
+  td {
+    padding: 5px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+    vertical-align: top;
+    font-size: 10.5px;
+    line-height: 1.35;
+  }
+  tr:last-child td { border-bottom: 0; }
+  td:first-child { width: 34%; }
+  td:first-child code { font-size: 9.5px; }
+  td:last-child { color: var(--muted-foreground); }
+
+  .reqs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .req {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    gap: 2px 7px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    border-radius: 9px;
+    padding: 10px 12px;
+  }
+  .req .rn {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    color: var(--muted-foreground);
+    padding-top: 1px;
+  }
+  .req strong { font-size: 11.5px; }
+  .req p {
+    grid-column: 2;
+    margin: 2px 0 0;
+    color: var(--muted-foreground);
+    font-size: 10.8px;
+    line-height: 1.4;
+  }
+
+  .pipeline {
+    display: flex;
+    flex-direction: column;
+    margin-top: 8px;
+  }
+  .layer {
+    display: grid;
+    grid-template-columns: 88px minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+  .layer-label {
+    padding-top: 12px;
+    font-size: 9.5px;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    font-weight: 700;
+  }
+  .layer-body {
+    position: relative;
+    border-left: 2px solid var(--border);
+    padding: 0 0 20px 16px;
+  }
+  .layer-body::before {
+    content: "";
+    position: absolute;
+    left: -7px;
+    top: 12px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--background);
+    border: 2px solid var(--primary);
+  }
+  .layer:last-child .layer-body {
+    border-left-color: transparent;
+    padding-bottom: 0;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 10px;
+  }
+  .converge {
+    margin-top: 9px;
+    text-align: center;
+    color: var(--muted-foreground);
+    font-size: 10.5px;
+  }
+
+  .label {
+    margin: 8px 0 3px;
+    font-size: 9px;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    font-weight: 700;
+  }
+  .pill-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .pill {
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 1px 6px;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    white-space: nowrap;
+  }
+  .pill.ok { border-color: var(--success); color: var(--success); }
+  .pill.warn { border-color: var(--warning); color: var(--warning); }
+  .pill.bad { border-color: var(--destructive); color: var(--destructive); }
+  .pill.arrow { border: 0; padding: 0 1px; color: var(--muted-foreground); }
+
+  .states {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 20px;
+    margin-top: 6px;
+  }
+  .state {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: 5px;
+    padding: 5px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  }
+  .state .n {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    color: var(--muted-foreground);
+    padding-top: 2px;
+  }
+  .state-name {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+  }
+  .state-why {
+    display: block;
+    color: var(--muted-foreground);
+    font-size: 9.8px;
+    line-height: 1.3;
+  }
+  .state.money .state-name { color: var(--destructive); }
+  .state.good .state-name { color: var(--success); }
+
+  .note-line {
+    margin: 10px 0 0;
+    color: var(--muted-foreground);
+    font-size: 10.5px;
+  }
+
+  @media (max-width: 760px) {
+    h1 { font-size: 23px; }
+    .facts { grid-template-columns: 1fr; }
+    .reqs { grid-template-columns: 1fr; }
+    .race-lanes { grid-template-columns: 1fr; }
+    .layer { grid-template-columns: 1fr; gap: 2px; }
+    .layer-label { padding-top: 0; }
+    .layer-body { padding-left: 14px; }
+    .states { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="kicker">Payment confirmation</div>
+  <h1>How Stripe works, and how we handle it</h1>
+  <p class="sub">
+    Stripe reports a completed checkout through a webhook and a browser
+    redirect, in either order. Our system records one attempt per Checkout
+    Session, applies the payment to the booking as a separate step, and projects
+    one page state from the local rows.
+  </p>
+
+  <section class="section">
+    <div class="section-head"><span class="num">1</span><h2>How Stripe works</h2></div>
+    <p class="lede">
+      Checkout finishes in two independent ways. The webhook is the
+      authoritative fulfillment signal. The browser redirect is not required
+      for fulfillment. Either can arrive first.
+    </p>
+
+    <div class="card race">
+      <div class="race-start">Guest pays on Stripe</div>
+      <div class="race-arrow">↓</div>
+      <div class="race-lanes">
+        <div class="lane">
+          <div class="lane-head">Webhook</div>
+          <code>checkout.session.completed</code>
+          <span>Can arrive late. Stripe retries failed deliveries for up to three days. Delivery order is not guaranteed.</span>
+        </div>
+        <div class="lane">
+          <div class="lane-head">Browser redirect</div>
+          <code>success_url?session_id=...</code>
+          <span>Carries the session id, not the payment state.</span>
+        </div>
+      </div>
+      <div class="race-arrow">↓</div>
+      <div class="race-end">Both can reach our server. Their order is not guaranteed.</div>
+    </div>
+
+    <div class="facts">
+      <div class="card">
+        <h3>The two session fields</h3>
+        <table>
+          <tr><td><code>status</code></td><td><code>open</code>. Checkout has not finished.</td></tr>
+          <tr><td></td><td><code>complete</code>. Checkout finished. Payment may still be processing.</td></tr>
+          <tr><td></td><td><code>expired</code>. No further processing. Only from <code>open</code>.</td></tr>
+          <tr><td><code>payment_status</code></td><td><code>unpaid</code>. Funds are not available.</td></tr>
+          <tr><td></td><td><code>paid</code>. Funds are available. This is the fulfillment fact.</td></tr>
+          <tr><td></td><td><code>no_payment_required</code>. Not expected for this flow.</td></tr>
+        </table>
+      </div>
+      <div class="card">
+        <h3>Four events</h3>
+        <table>
+          <tr><td><code>completed</code></td><td>Paid for immediate methods. Still <code>unpaid</code> for delayed methods.</td></tr>
+          <tr><td><code>async_payment_succeeded</code></td><td>A delayed method settled.</td></tr>
+          <tr><td><code>async_payment_failed</code></td><td>A delayed method failed. The session stays <code>complete</code> and <code>unpaid</code>.</td></tr>
+          <tr><td><code>expired</code></td><td>An open session timed out. A complete session does not expire.</td></tr>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><span class="num">2</span><h2>What Stripe requires from our system</h2></div>
+    <p class="lede">
+      These requirements shape the records and the page. They follow from
+      Stripe's two paths and its two session fields.
+    </p>
+
+    <div class="reqs">
+      <div class="req"><span class="rn">1</span><strong>One record per session</strong><p>The session id is the reconciliation key. We create the record before the guest reaches Stripe.</p></div>
+      <div class="req"><span class="rn">2</span><strong>Complete is not paid</strong><p>The page reads <code>payment_status</code>, not <code>status</code>, to decide whether money arrived.</p></div>
+      <div class="req"><span class="rn">3</span><strong>Paid is not applied</strong><p>Provider outcome and booking application are separate. A paid session can still fail to confirm the booking.</p></div>
+      <div class="req"><span class="rn">4</span><strong>Money can arrive late or twice</strong><p>The ledger must record a late, duplicate, or superseded charge. A missing row means the ledger and Stripe disagree.</p></div>
+      <div class="req"><span class="rn">5</span><strong>Async failure must be recorded</strong><p>An async failure needs a persisted outcome. The guest may never open the page again.</p></div>
+      <div class="req"><span class="rn">6</span><strong>Polling cannot ask Stripe</strong><p>The status endpoint reads local rows. Only the return request and the job call Stripe, with a timeout.</p></div>
+      <div class="req"><span class="rn">7</span><strong>A session id is not a token</strong><p>The return route must not use the session id to issue a durable bearer link during a GET.</p></div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><span class="num">3</span><h2>How our system handles it</h2></div>
+    <p class="lede">
+      Three callers send Stripe facts to one idempotent reconciler. The
+      reconciler writes the attempt, the payment, and the booking. ReturnStatus
+      turns those rows into one page state.
+    </p>
+
+    <div class="pipeline">
+      <div class="layer">
+        <div class="layer-label">Stripe</div>
+        <div class="layer-body">
+          <div class="row">
+            <div class="card">
+              <h3>Session fields</h3>
+              <p><code>status</code> says whether checkout finished. <code>payment_status</code> says whether funds are available. <code>expires_at</code> sets the deadline for an open session.</p>
+            </div>
+            <div class="card">
+              <h3>Events</h3>
+              <p><code>completed</code>, <code>async_payment_succeeded</code>, <code>async_payment_failed</code>, <code>expired</code>.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="layer">
+        <div class="layer-label">Ingest</div>
+        <div class="layer-body">
+          <div class="row">
+            <div class="card">
+              <h3>Webhook</h3>
+              <p>Verify the signature. Insert the event into <code>stripe_events</code>, keyed by <code>event_id</code>. Enqueue one job.</p>
+            </div>
+            <div class="card">
+              <h3>Browser return</h3>
+              <p>The return request retrieves the session once, with a timeout. The page does not wait for the webhook.</p>
+            </div>
+            <div class="card">
+              <h3>Job</h3>
+              <p>The job retrieves unfinished attempts and retries a failed application.</p>
+            </div>
+          </div>
+          <div class="converge">All three call <code>ReconcileAttempt</code>.</div>
+        </div>
+      </div>
+
+      <div class="layer">
+        <div class="layer-label">Records</div>
+        <div class="layer-body">
+          <div class="row">
+            <div class="card accent">
+              <h3>checkout_attempts</h3>
+              <div class="label">outcome</div>
+              <div class="pill-row">
+                <span class="pill">pending</span>
+                <span class="pill arrow">→</span>
+                <span class="pill ok">paid</span>
+                <span class="pill bad">failed</span>
+                <span class="pill warn">expired</span>
+              </div>
+              <div class="label">application</div>
+              <div class="pill-row">
+                <span class="pill">pending</span>
+                <span class="pill arrow">→</span>
+                <span class="pill ok">applied</span>
+                <span class="pill bad">unapplied</span>
+                <span class="pill warn">reversed</span>
+              </div>
+              <p><code>superseded_at</code> is a flag, not an outcome. A paid event overrides a contradictory failure or expiry.</p>
+            </div>
+            <div class="card">
+              <h3>payments</h3>
+              <p>One applied charge per booking. For a duplicate or late charge, we write a row with <code>applied_at = nil</code> and open an admin case.</p>
+            </div>
+            <div class="card">
+              <h3>bookings</h3>
+              <p>Booking status records the lifecycle: <code>pending_payment</code>, <code>confirmed</code>, <code>cancelled</code>, <code>abandoned</code>, <code>completed</code>.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="layer">
+        <div class="layer-label">Projection</div>
+        <div class="layer-body">
+          <div class="card">
+            <h3>Payments::ReturnStatus</h3>
+            <p>First match wins. ReturnStatus checks paid outcomes before every booking state except <code>confirmed</code> and <code>completed</code>.</p>
+            <div class="states">
+              <div class="state"><span class="n">1</span><span><span class="state-name">invalid</span><span class="state-why">no attempt, 404</span></span></div>
+              <div class="state good"><span class="n">2</span><span><span class="state-name">confirmed</span><span class="state-why">booking confirmed</span></span></div>
+              <div class="state good"><span class="n">3</span><span><span class="state-name">finished</span><span class="state-why">booking completed</span></span></div>
+              <div class="state"><span class="n">4</span><span><span class="state-name">capture_pending</span><span class="state-why">paid, our write is missing</span></span></div>
+              <div class="state money"><span class="n">5</span><span><span class="state-name">paid_unapplied</span><span class="state-why">money received, booking cannot accept it</span></span></div>
+              <div class="state"><span class="n">6</span><span><span class="state-name">refunded</span><span class="state-why">application reversed</span></span></div>
+              <div class="state"><span class="n">7</span><span><span class="state-name">cancelled</span><span class="state-why">booking cancelled</span></span></div>
+              <div class="state"><span class="n">8</span><span><span class="state-name">payment_failed</span><span class="state-why">async failure</span></span></div>
+              <div class="state"><span class="n">9</span><span><span class="state-name">expired</span><span class="state-why">session or hold lapsed, unpaid</span></span></div>
+              <div class="state"><span class="n">10</span><span><span class="state-name">provider_unavailable</span><span class="state-why">retrieve failed, retry</span></span></div>
+              <div class="state"><span class="n">11</span><span><span class="state-name">processing</span><span class="state-why">complete, unpaid, settling</span></span></div>
+              <div class="state"><span class="n">12</span><span><span class="state-name">not_completed</span><span class="state-why">open, unpaid</span></span></div>
+              <div class="state"><span class="n">13</span><span><span class="state-name">unknown</span><span class="state-why">alert, never booking details</span></span></div>
+            </div>
+            <p class="note-line">The status endpoint reads these rows. It does not call Stripe on each poll.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

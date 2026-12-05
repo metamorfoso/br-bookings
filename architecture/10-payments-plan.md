@@ -16,6 +16,11 @@
 > payment window. The confirmation page no longer shows a "save your access
 > link" section, and the public cancellation form records `guest_requested`
 > without asking for a reason, with an optional note.
+>
+> **Update 2026-12-05:** the return page also drives the same idempotent
+> reconciler as the webhook. The confirmation state model, the attempt record,
+> and the token rules now live in `12-payment-confirmation-states.md`. That
+> note amends D5.
 
 ---
 

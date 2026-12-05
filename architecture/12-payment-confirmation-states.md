@@ -1,0 +1,641 @@
+# Payment confirmation state model
+
+**Status:** proposed, not implemented
+**Last updated:** 2026-12-05
+**Related:** `10-payments-plan.md`, `11-stripe-integration-notes.md`,
+`08-booking-creation-plan.md`, `01-domain-model.md`
+**Amends:** the return-page and token rules in `10-payments-plan.md` D5 and
+`11-stripe-integration-notes.md` §5.2 and §5.4.
+
+This note models the page a guest sees at the Stripe `success_url` and the
+records behind it. The browser return and the Stripe webhook are independent
+asynchronous paths. The page reads a local attempt record, not live provider
+state. One Checkout Session is one attempt. Provider outcome and booking
+application are separate dimensions.
+
+> **Diagram:** `payment-confirmation-states.html`. It explains how Stripe
+> works, what that requires from our system, and the records and page states
+> that follow.
+
+## 1. Scope
+
+In scope:
+
+- the `GET /bookings/payment/return?session_id=...` page,
+- the `GET /bookings/payment/status?session_id=...` polling endpoint,
+- the `checkout_attempts` record and its state machine,
+- how application to the booking is recorded,
+- how the page projects a state from the attempt and the booking,
+- reconciliation from the return page, the webhook, and a periodic job,
+- the token handoff after confirmation.
+
+Out of scope:
+
+- Stripe webhook transport details, covered in
+  `11-stripe-integration-notes.md`,
+- the `cancel_url` page,
+- cancellation after confirmation,
+- transactional email,
+- refund processing.
+
+## 2. Current implementation
+
+The current flow is Stripe-shaped but uses a local stub.
+
+| Piece | Current state |
+|---|---|
+| `Public::PaymentsController#start` | Creates a `Payments::StubCheckout` session and redirects to its `url` |
+| `Public::PaymentsController#stub` | Renders the fenced test provider page |
+| `Public::PaymentsController#create` | Captures synchronously, then redirects to `success_url` |
+| `Public::PaymentsController#return` | Redirects to the token page if `booking.confirmed?`, otherwise back to the stub page |
+| `Payments::CheckoutSession` | Has `id`, `booking`, `url`, `success_url`, `cancel_url`, `client_reference_id`, `expires_at`, `payment_status`. It has no `status` or `payment_intent`. |
+| `Payments::StubCheckout.find` | Returns `nil` for an unknown, tampered, or expired session id. It cannot tell the three apart. |
+| `Payments::Capture` | Returns the first succeeded charge, raises a domain error on a booking it cannot confirm, and writes nothing for a failed or late charge. |
+| `Payment` | Has no `checkout_attempt_id` or `applied_at`. The partial unique index allows one succeeded charge per booking, so a second real charge cannot be recorded. |
+| `checkout_attempts` | Does not exist. |
+| Real webhook | Not implemented. |
+| `ProcessPaymentJob` | Not implemented. |
+
+The stub captures before the browser reaches `success_url`, so it never
+exercises the real race. `PaymentsController#return` assumes confirmation has
+already happened. Under Stripe, that is not guaranteed.
+
+The bearer token stays in the browser session until the booking is confirmed.
+The return action rotates the token when the browser session has none, so a
+return in another browser can still produce a live link. That rotation is a
+side effect on a safe GET and it invalidates any earlier link. Section 10
+removes it.
+
+## 3. The race
+
+After payment, Stripe does two independent things:
+
+1. Sends `POST /webhooks/stripe` to our server.
+2. Redirects the browser to `success_url`.
+
+Either can arrive first. Stripe waits up to 10 seconds for a normal webhook
+endpoint to respond to `checkout.session.completed` before redirecting the
+browser. Organization endpoints and the Stripe CLI do not wait. Stripe retries
+failed webhook deliveries for up to three days in live mode. Delivery order is
+not guaranteed.
+
+The return page therefore reconciles the session once, renders a temporary
+state if capture has not happened, and polls a local status endpoint. The
+status endpoint never calls Stripe.
+
+## 4. Inputs from Stripe
+
+### Browser
+
+The browser receives a redirect to `success_url` or `cancel_url` with the
+Checkout Session id. It receives no payment state. The success page must look
+the session up server-side.
+
+### Checkout Session fields
+
+| Field | Values | Meaning |
+|---|---|---|
+| `id` | `cs_...` | Opaque session id. The reconciliation key. |
+| `status` | `open`, `complete`, `expired` | `complete` does not mean paid. `expired` means no further processing. |
+| `payment_status` | `unpaid`, `paid`, `no_payment_required` | Whether funds are available. This is the fulfillment field. |
+| `payment_intent` | PaymentIntent id | Reconciliation and support reference. |
+| `client_reference_id` | our booking id | Links the attempt to the booking. Never the confirmation token. |
+| `expires_at` | timestamp | When an open session stops accepting payment. Minimum 30 minutes after creation, maximum 24 hours. |
+| `amount_total`, `currency` | integer, string | Provider-side amount. Store it for reconciliation. |
+
+`payment_status = no_payment_required` is defined for `setup` mode and billing
+cycle anchors. This application creates `payment` mode sessions with a positive
+total, so treat the value as unexpected if it appears.
+
+### Webhook events
+
+- `checkout.session.completed`
+- `checkout.session.async_payment_succeeded`
+- `checkout.session.async_payment_failed`
+- `checkout.session.expired`
+
+For delayed payment methods, `checkout.session.completed` can arrive with
+`payment_status = unpaid`. The session is `complete`, and the funds settle later
+through `async_payment_succeeded` or `async_payment_failed`. A session that is
+already `complete` does not later expire. Settlement ends in one of the async
+events, not in `checkout.session.expired`.
+
+## 5. The model
+
+### 5.1 Three layers
+
+| Layer | Owner | Stored | Answers |
+|---|---|---|---|
+| Provider truth | `checkout_attempts` | `provider_status`, `payment_status`, `outcome` | What did Stripe say, and what did we conclude? |
+| Booking application | `checkout_attempts.application`, `payments` | `applied_at`, `payment_id` | Did the payment change the booking? |
+| Page projection | `Payments::ReturnStatus` | nothing | What does the guest see? |
+
+Provider truth is monotonic. Booking application is a second dimension. The
+page is a pure function of the two plus the booking row.
+
+### 5.2 Attempt record
+
+Add `checkout_attempts`.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `booking_id` | bigint, not null | The booking the session belongs to. |
+| `provider` | enum | `stub` or `stripe`. |
+| `session_id` | string, not null | The provider session id. |
+| `payment_intent_id` | string | Provider payment id, when present. |
+| `provider_status` | enum | `open`, `complete`, `expired`. |
+| `payment_status` | enum | `unpaid`, `paid`, `no_payment_required`. |
+| `outcome` | enum | `pending`, `paid`, `failed`, `expired`. Local conclusion. |
+| `application` | enum | `pending`, `applied`, `unapplied`, `reversed`. |
+| `application_reason` | enum | `duplicate`, `hold_expired`, `not_payable`, `cancelled`, `abandoned`. Null unless `unapplied`. |
+| `applied_at` | datetime | When the charge confirmed the booking. |
+| `superseded_at` | datetime | When a newer attempt replaced this one. |
+| `last_event_id` | string | Last Stripe event applied to this row. |
+| `payment_id` | bigint | The `Payment` row this attempt produced. |
+| `provider_amount` | integer | `amount_total` in minor units, for reconciliation. |
+| `provider_expires_at` | datetime | The session's `expires_at`. Used by the reconciliation job and the hold invariant. |
+| timestamps | | |
+
+Indexes:
+
+```ruby
+add_index :checkout_attempts, %i[provider session_id], unique: true
+add_index :checkout_attempts, :booking_id,
+  unique: true,
+  where: "superseded_at IS NULL",
+  name: "index_checkout_attempts_on_one_live_attempt_per_booking"
+add_index :checkout_attempts, %i[booking_id created_at]
+add_index :checkout_attempts, %i[outcome application]
+add_index :checkout_attempts, :payment_id,
+  unique: true,
+  where: "payment_id IS NOT NULL"
+```
+
+One live attempt per booking. A retry creates a new attempt, sets
+`superseded_at` on the old one, and expires the old provider session.
+
+### 5.3 Attempt outcome
+
+The outcome is monotonic. Rank the values `pending < failed = expired < paid`
+and only move up. A paid event always wins, because money outranks a stale
+failure or expiry delivery. A contradiction triggers an alert.
+
+| Event | Current state | New outcome | Side effects |
+|---|---|---|---|
+| attempt created | none | `pending` | Provider snapshot `open/unpaid`. |
+| `checkout.session.completed`, `payment_status = paid` | `pending` | `paid` | None. Application runs separately. |
+| `checkout.session.completed`, `payment_status = unpaid` | `pending` | `pending` | Snapshot `complete/unpaid`. |
+| `checkout.session.async_payment_succeeded` | `pending` | `paid` | None. |
+| `checkout.session.async_payment_failed` | `pending` | `failed` | None. |
+| `checkout.session.expired` | `pending` | `expired` | Ignore unless the snapshot was `open`. |
+| booking cancelled or abandoned | application not `applied` | unchanged | Set `superseded_at`. Expire the open provider session. |
+| new attempt for the same booking | outcome not `paid` | unchanged | Set `superseded_at` on the old attempt. Expire the old session. |
+
+`superseded_at` is a flag, not an outcome. A superseded attempt that later
+receives a paid event still becomes `paid` and then lands in `unapplied`.
+
+`paid` is terminal provider truth. `failed` and `expired` are terminal unless a
+paid event contradicts them. A duplicate event for the current outcome records
+`last_event_id` and changes nothing else.
+
+### 5.4 Booking application
+
+Only a paid attempt applies. Lock the attempt, then the booking row, and
+re-check `application` inside both locks.
+
+| Booking state when the paid attempt applies | Result |
+|---|---|
+| application already `applied` or `reversed` | No-op. |
+| `pending_payment`, hold valid, no applied charge | Create the charge, set `applied_at`, link `payment_id`, call `Booking#confirm!`, set `application = applied`. |
+| `confirmed` by this attempt | No-op. |
+| `confirmed` by another attempt | Record the charge with `applied_at = nil`, set `application = unapplied`, reason `duplicate`, alert. |
+| `cancelled` or `abandoned` | Record the charge with `applied_at = nil`, reason `cancelled` or `abandoned`, alert. |
+| `pending_payment`, hold lapsed | Record the charge with `applied_at = nil`, reason `hold_expired`, alert. |
+| any other state | Record the charge with `applied_at = nil`, reason `not_payable`, alert. |
+
+A business rejection is data, not an exception. The webhook returns `200`. The
+charge row exists. The admin case exists even if the guest never opens the
+page.
+
+Refund processing is out of scope. When it lands, it sets
+`application = reversed`. The projection already has the `refunded` row.
+
+The booking lock makes the hold sweep and the payment converge. If the sweep
+wins, the attempt sees `abandoned` and records `unapplied`. If the payment wins,
+the sweep finds a confirmed booking and does nothing.
+
+### 5.5 Ledger
+
+`Payment` gains `checkout_attempt_id` and `applied_at`. Replace the current
+partial unique index with two invariants:
+
+- one charge per attempt,
+- one applied charge per booking.
+
+```ruby
+add_column :payments, :checkout_attempt_id, :bigint
+add_column :payments, :applied_at, :datetime
+
+add_index :payments, :checkout_attempt_id,
+  unique: true,
+  where: "kind = 0 AND status = 1",
+  name: "index_payments_on_one_charge_per_attempt"
+
+add_index :payments, :booking_id,
+  unique: true,
+  where: "kind = 0 AND status = 1 AND applied_at IS NOT NULL",
+  name: "index_payments_on_one_applied_charge_per_booking"
+```
+
+A duplicate or late charge is now a real row with `applied_at = nil`. The old
+`Payments::Capture` behavior of returning the first succeeded charge and
+ignoring the second is removed.
+
+### 5.6 Attempt lifecycle
+
+```text
+pending  --completed (paid)-------------> paid
+pending  --async_payment_succeeded------> paid
+pending  --async_payment_failed---------> failed
+pending  --expired----------------------> expired
+pending  --completed (unpaid)-----------> pending  (snapshot complete/unpaid)
+
+paid     --booking confirmable----------> applied
+paid     --booking not confirmable------> unapplied
+paid     --refund issued----------------> reversed
+```
+
+`failed` and `expired` are terminal when nothing was paid. `paid` is terminal
+provider truth. Application is separate.
+
+## 6. Page states
+
+Resolve `session_id` against `checkout_attempts` first. The stub's signed
+message may have expired while the attempt row still holds the local state. A
+tampered id matches no attempt and is `invalid`. If the attempt exists but the
+provider lookup returns not found, mark the attempt `expired` and render
+`expired`. Do not render `invalid`.
+
+`Payments::ReturnStatus` returns exactly one state. First match wins.
+
+| Order | Condition | Page state | Copy |
+|---|---|---|---|
+| 1 | No attempt, unknown session id, or tampered id | `invalid` | 404. No booking details. |
+| 2 | Booking `confirmed` | `confirmed` | Normal confirmation page. |
+| 3 | Booking `completed` | `finished` | "This booking is complete." |
+| 4 | Outcome `paid`, application `pending`, booking still confirmable | `capture_pending` | "Payment received. Confirming your booking..." |
+| 5 | Outcome `paid`, application `unapplied`, or attempt superseded | `paid_unapplied` | "We received your payment but could not apply it. Contact the club with reference BR-..." |
+| 6 | Outcome `paid`, application `reversed` | `refunded` | "Your payment was refunded." |
+| 7 | Booking `cancelled` | `cancelled` | "This booking was cancelled." |
+| 8 | Outcome `failed` | `payment_failed` | "Payment did not complete." Retry or contact. |
+| 9 | Outcome `expired`, or hold lapsed and nothing was paid | `expired` | "This hold has expired." Start again. |
+| 10 | The current retrieve failed and the outcome is still `pending` | `provider_unavailable` | "We cannot check your payment right now. Retry." |
+| 11 | Provider `complete`, `unpaid`, outcome `pending` | `processing` | "Payment processing. This can take longer." |
+| 12 | Provider `open`, `unpaid` | `not_completed` | "Payment not completed." Retry. |
+| 13 | Anything else | `unknown` | Generic error and alert. Never booking details. |
+
+A booking is confirmable when it is `pending_payment` and its hold has not
+lapsed. Check both in the projection.
+
+The return controller skips the retrieve when the attempt is terminal or the
+booking is confirmed, completed, or cancelled. That is why
+`provider_unavailable` sits after every locally known state.
+
+Paid outcomes come before every booking off-ramp except `confirmed` and
+`completed`. That order fixes four wrong pages:
+
+- A failed asynchronous payment followed by the hold sweep would show
+  `expired`. It now shows `payment_failed` because the outcome is checked first.
+- A late charge on an abandoned or cancelled booking would show `expired` or
+  another off-ramp by accident. It now shows `paid_unapplied` deterministically.
+- A completed booking revisit would show "we could not apply your payment". It
+  now shows `finished`.
+- An unpaid cancellation would show "we received a payment". It now shows
+  `cancelled`.
+
+`capture_pending` and `processing` are different. `capture_pending` means the
+money is available and only our write is missing. `processing` means the funds
+are not available yet because the payment method is delayed. Keep the copy and
+the polling cadence distinct.
+
+`paid_unapplied` is not just a page. It is an admin case. The attempt row keeps
+the reason, the charge row keeps the money, and an alert fires even if nobody
+opens the page.
+
+## 7. Reconciliation
+
+### 7.1 Contract
+
+One service reconciles an attempt. The return page, the webhook, and a periodic
+job all call it. It is idempotent.
+
+```ruby
+module Payments
+  class ReconcileAttempt
+    def initialize(attempt, snapshot: nil)
+      @attempt = attempt
+      @snapshot = snapshot
+    end
+
+    def call
+      return if attempt.nil?
+
+      snapshot ||= retrieve_snapshot
+      return attempt.record_not_found! if snapshot.nil?
+
+      attempt.with_lock do
+        attempt.record_snapshot!(snapshot)   # monotonic outcome
+      end
+
+      Payments::ApplyPaidAttempt.new(attempt).call if attempt.reload.paid?
+      attempt
+    end
+  end
+end
+```
+
+The webhook passes a snapshot built from the event payload. The return page
+and the job pass no snapshot, so the reconciler calls
+`Payments::StripeCheckout.find` with a 5 second timeout. `find` returns `nil`
+only when Stripe says the session does not exist. It raises
+`Payments::ProviderError` on a timeout or an HTTP error. The controller maps
+that error to `provider_unavailable`. It never becomes `invalid` and never
+returns a 500 page.
+
+`record_snapshot!` updates `provider_status`, `payment_status`,
+`payment_intent_id`, `provider_amount`, `provider_expires_at`, and
+`last_event_id`. It only moves `outcome` upward. A contradiction logs and
+alerts. It does not raise.
+
+Lock order is attempt first, then booking. No path locks booking and then
+attempts. This prevents a deadlock between the webhook and the return page.
+
+### 7.2 Callers
+
+| Caller | Snapshot source | When |
+|---|---|---|
+| `Public::PaymentsController#return` | One Stripe retrieve, bounded | Every return request whose projection is not already locally terminal. |
+| `POST /webhooks/stripe` | The event payload | Every relevant event, after dedupe. |
+| `ReconcileCheckoutsJob` | Stripe retrieve | Every minute for stuck attempts. |
+| `Public::PaymentsController#status` | None | Every poll. Reads the database only. |
+
+The webhook is authoritative. The return page is the fast path that removes the
+webhook latency from the guest's experience. The job is the backstop for a
+delivered event that failed processing or a webhook endpoint that was down
+longer than Stripe's retry window.
+
+### 7.3 Event inbox
+
+Add `stripe_events` with `event_id` as a unique key, plus `type`,
+`checkout_session_id`, `processed_at`, and timestamps.
+
+On receipt:
+
+1. Verify the signature against the raw body.
+2. Insert the event with `create_or_find_by!(event_id: event.id)`.
+3. If the row was just created, enqueue `ProcessPaymentJob` with the event row.
+4. Return `200` immediately.
+
+`ProcessPaymentJob` loads the attempt by `checkout_session_id`, calls
+`ReconcileAttempt` with the event payload, and marks `processed_at`. A retry of
+the same event is a no-op. A duplicate delivery does not enqueue a second job.
+
+### 7.4 Periodic reconciliation
+
+`ReconcileCheckoutsJob` runs every minute and handles three queries:
+
+- attempts with `outcome = pending`, `provider_status = complete`, and
+  `updated_at < 2.minutes.ago`. Retrieve and reconcile.
+- attempts with `outcome = paid`, `application = pending`, and
+  `updated_at < 1.minute.ago`. Apply without retrieving.
+- attempts with `outcome = pending`, `provider_status = open`, and
+  `provider_expires_at < 5.minutes.ago`. Retrieve, mark `expired` if Stripe
+  agrees, and expire the session.
+
+A nightly query lists attempts with `application = unapplied` that have no
+admin resolution. This is the operational backlog, not a page state.
+
+## 8. Page transitions
+
+The page has no independent state machine. It re-renders the projection after
+each reconciliation or poll.
+
+```text
+capture_pending  --apply succeeds-----> confirmed
+capture_pending  --apply rejects------> paid_unapplied
+processing       --async succeeds-----> confirmed
+processing       --async fails--------> payment_failed
+processing       --hold lapses--------> expired
+expired          --async succeeds-----> paid_unapplied
+not_completed    --guest pays---------> capture_pending
+not_completed    --hold lapses--------> expired
+paid_unapplied   --admin resolves-----> refunded or handled manually
+```
+
+A polling timeout does not change the state. It only changes the copy after
+roughly 30 to 60 seconds.
+
+## 9. UX rules
+
+- Render from the local attempt immediately. Do not wait for the webhook.
+- Poll `GET /bookings/payment/status?session_id=...`. Replace only the status
+  panel with a Turbo Stream.
+- On confirmation, revisit the return URL. The server redirects to the
+  token-bearing page when the same browser still holds the token. Otherwise it
+  renders the read-only confirmation.
+- Do not reload the whole page for an intermediate state.
+- Do not show cancellation controls while the payment is unconfirmed.
+- Show the booking reference throughout.
+- Use `aria-live` for the state change.
+- A refresh or back-button visit must be idempotent.
+- If the page is closed, the webhook still confirms the booking.
+- A slow webhook is not a failure. After 30 to 60 seconds, show "Still
+  confirming" with the reference and contact instruction, and keep polling
+  more slowly.
+- A completed booking gets `finished`, not an error.
+- A paid but unapplied booking gets a calm explanation and a support path. It
+  also creates an admin alert.
+- Do not load third-party assets on the tokenless pages. The session id should
+  not leak through `Referer`.
+
+## 10. Security and access
+
+The session id is opaque and unguessable. It is not a bearer booking
+credential. The return route must not exchange it for one.
+
+Rules:
+
+- The return route never rotates or mints the confirmation token.
+- When `session[:booking_token]` matches the booking, redirect to
+  `/bookings/:token`.
+- When it does not match, render the confirmation read-only at the session URL.
+  Show the reference and the state, nothing else.
+- Send the durable token link by email after confirmation. Email is a later
+  slice, so a fresh browser sees the read-only page until it ships.
+- If product needs immediate durable access in a fresh browser, use a one-time
+  `POST` exchange with a short TTL. Do not add it now.
+- `return` and `status` send `Cache-Control: no-store` and
+  `X-Robots-Tag: noindex`.
+- The status response contains the page state and the booking reference only.
+  It never contains the token, contact details, dates, or amounts.
+- Rate limit the status endpoint. The session id is unguessable, but the
+  endpoint is public.
+- Keep the token redaction in the redirect log filter.
+
+## 11. Hold and session invariants
+
+The self-service hold is 15 minutes. Stripe Checkout sessions cannot expire
+sooner than 30 minutes. That guarantees an open session outlives the hold
+unless one of the following holds:
+
+- the hold is raised to at least 30 minutes,
+- the session is created lazily near the end of the hold,
+- late charges are accepted and handled through `paid_unapplied`.
+
+The first two prevent the problem. The third requires the unapplied path from
+§5.4 and a refund policy.
+
+Whichever option is chosen, enforce one invariant. No open provider session
+outlives a live booking hold.
+
+- When a booking is abandoned or cancelled, expire its open session.
+- When a retry creates a new attempt, expire the old session and set
+  `superseded_at`.
+- Call the provider outside the booking transaction. Enqueue an idempotent
+  `ExpireCheckoutSessionJob` after commit.
+- Check `pending_expires_at` in the projection before `not_completed` or
+  `processing` when nothing was paid.
+
+## 12. Implementation plan
+
+1. Add `checkout_attempts` with the columns and indexes in §5.2.
+2. Add `stripe_events` with `event_id` unique.
+3. Add `payments.checkout_attempt_id` and `payments.applied_at`. Replace the
+   per-booking partial unique index with the two indexes in §5.5.
+4. Add the `CheckoutAttempt` model with its enums, `outcome` rank, and
+   `record_snapshot!`. Create the attempt in the start path before redirecting.
+   Add `status` and `payment_intent` to `Payments::CheckoutSession`. Make the
+   stub return `status`.
+5. Split `Payments::Capture` into `Payments::RecordCharge` and
+   `Payments::ApplyPaidAttempt`. `RecordCharge` writes a charge for every paid
+   attempt, applied or not. Business rejection returns a result, not an
+   exception.
+6. Add `Payments::ReconcileAttempt` and use it from the return page, the
+   webhook, and the job.
+7. Add `Payments::ReturnStatus` as the projection in §6.
+8. Change `Public::PaymentsController#return` to reconcile once and render the
+   pending view. Add `#status` as a database-only endpoint. Add the Stimulus
+   poller.
+9. Add `POST /webhooks/stripe` and `ProcessPaymentJob` per
+   `11-stripe-integration-notes.md`, calling `ReconcileAttempt`.
+10. Add `ReconcileCheckoutsJob` to `config/recurring.yml`. Add
+    `ExpireCheckoutSessionJob` and call it when a booking is abandoned,
+    cancelled, or superseded.
+11. Add the admin alert or list for `application = unapplied`. At minimum, log
+    at error level and emit a metric on every new unapplied charge.
+12. Add a test-only latch around `Payments::ApplyPaidAttempt` so the stub can
+    exercise `capture_pending`.
+
+## 13. Test plan
+
+Projection:
+
+- Table-driven test over `provider_status`, `payment_status`, booking status,
+  `outcome`, `application`, and `superseded_at`. Assert first-match order.
+- Completed booking returns `finished`.
+- Unpaid cancellation returns `cancelled`.
+- Paid after abandonment returns `paid_unapplied`.
+- A refunded paid attempt returns `refunded`.
+- Failed after abandonment returns `payment_failed`.
+- Provider timeout returns `provider_unavailable`, not `invalid` or 500.
+- Unknown session id returns `invalid`.
+
+Attempt transitions:
+
+- `pending` to `paid`, `failed`, and `expired`.
+- Duplicate and out-of-order events. `paid` beats a stale `failed` or
+  `expired` and triggers an alert.
+- A superseded attempt that later becomes paid ends in `unapplied`.
+- `last_event_id` updates without changing a terminal outcome.
+
+Application:
+
+- Confirmable paid attempt creates one charge and confirms the booking.
+- Duplicate paid attempt records a second charge with `applied_at = nil` and
+  reason `duplicate`.
+- Hold expiry, cancellation, and abandonment record the charge and open a case.
+- Concurrent webhook and return apply the same attempt once.
+- Concurrent sweep and payment: payment confirms, or sweep abandons and the
+  charge is unapplied.
+
+Integration:
+
+- Return before capture renders `capture_pending`.
+- Capture then return renders `confirmed`.
+- Repeated return is idempotent.
+- Status response contains no token and no contact details.
+- Return and status send `no-store` and `noindex`.
+- A confirmed return in a fresh browser renders read-only and does not rotate
+  the token.
+
+System:
+
+- The test latch holds application open, so the page shows `capture_pending`
+  and then `confirmed` without a full reload.
+- After the slow threshold, the page shows "Still confirming" and keeps the
+  reference.
+- A delayed failure shows `payment_failed`, not a confirmation.
+- A delayed success after the browser returns shows `confirmed` on refresh.
+
+Webhook:
+
+- Signature verification and CSRF exemption.
+- Event id dedupe.
+- `completed` with `unpaid`, then `async_payment_succeeded`.
+- `async_payment_failed`.
+- `expired`.
+- Duplicate and out-of-order events.
+- Event for a superseded session.
+
+## 14. Open decisions
+
+| # | Question | Recommendation |
+|---|---|---|
+| D1 | Raise the self-service hold, create the session lazily, or accept late charges? | Raise the hold to 30 minutes. Keep the late-charge path as a safety net. |
+| D2 | Which delayed payment methods, if any, will be enabled? | Cards only in v1. Implement `processing` and `payment_failed` defensively but do not enable a delayed method until it can be tested with a Stripe test payment method. |
+| D3 | What is the admin surface for `application = unapplied`? | A list plus an error log in v1. Add a proper admin queue before enabling delayed payments. |
+| D4 | For a late charge on an abandoned booking, refund or apply manually? | Business decision. The model records both outcomes. Default to refund. |
+| D5 | When does the durable link email ship? | After the core state model. Until then, fresh browsers see the read-only page. |
+| D6 | Final copy for `paid_unapplied`, `finished`, and the slow path. | Write with the club's support process in hand. |
+
+## 15. Acceptance criteria
+
+- [ ] The success page never assumes the webhook has run.
+- [ ] Every Checkout Session has a `checkout_attempts` row.
+- [ ] Every paid session has a `Payment` row, applied or unapplied.
+- [ ] A paid but unconfirmable booking shows `paid_unapplied` and creates an
+      admin alert.
+- [ ] A confirmed booking shows the normal confirmation page.
+- [ ] A completed booking shows `finished`.
+- [ ] An unpaid cancellation shows `cancelled`.
+- [ ] A failed async payment shows `payment_failed`, even after the hold sweep.
+- [ ] A pending page and the status endpoint contain no booking token.
+- [ ] The return route does not rotate the token.
+- [ ] The pending page moves to confirmed without a bounce back to the
+      provider.
+- [ ] A slow webhook shows "Still confirming", not an error.
+- [ ] Delayed success and failure are distinguishable.
+- [ ] Expired, cancelled, completed, and invalid states route to their own
+      pages.
+- [ ] Duplicate webhooks, out-of-order events, and repeated return visits are
+      idempotent.
+- [ ] No open provider session outlives a live booking hold.
+- [ ] The status endpoint serves from the database and never calls Stripe.
+
+## 16. References
+
+- `payment-confirmation-states.html`. The diagram for this note.
+- [Stripe Checkout fulfillment](https://docs.stripe.com/checkout/fulfillment)
+- [Stripe success page customization](https://docs.stripe.com/payments/checkout/custom-success-page)
+- [Checkout Session object](https://docs.stripe.com/api/checkout/sessions/object)
+- [Stripe webhooks](https://docs.stripe.com/webhooks)
