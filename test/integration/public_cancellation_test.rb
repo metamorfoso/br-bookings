@@ -115,6 +115,7 @@ class PublicCancellationTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select ".cancellation-record"
     assert_select "form.cancellation-form", count: 0
+    assert_no_match(/cannot be cancelled from cancelled/, response.body)
   end
 
   private
