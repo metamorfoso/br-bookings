@@ -115,6 +115,12 @@ a {
   color: var(--danger);
 }
 
+.date-pending {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+}
+
 .field-group {
   display: grid;
   gap: 0.75rem;

@@ -15,13 +15,24 @@ module Public
         end_date: params[:end_date]
       )
 
-      return unless @availability.valid?
+      if @availability.valid?
+        # Reuse the nonce across date and bed changes so the hidden value in
+        # the browser never goes stale. A successful submit deletes it.
+        session[:booking_nonce] ||= SecureRandom.urlsafe_base64(16)
 
-      session[:booking_nonce] = SecureRandom.urlsafe_base64(16)
+        @form_available = form_available?
+        build_booking_form if @form_available
+      end
 
-      @form_available = form_available?
-      return unless @form_available
+      respond_to do |format|
+        format.html
+        format.turbo_stream { render_dates_refresh }
+      end
+    end
 
+    private
+
+    def build_booking_form
       form_params = defaults_for(booking_params.to_h).merge(booking_params.to_h)
       # The page defaulted a missing date range to today -> tomorrow; the
       # booking form must submit the same range, or its first quote sees
@@ -36,7 +47,66 @@ module Public
       @form.review
     end
 
-    private
+    # Replace only the parts that depend on the dates or their availability.
+    # The date inputs, contact fields, and stay fields stay in the DOM, so
+    # focus and everything the guest has typed survive.
+    def render_dates_refresh
+      if @form_available && @form.present?
+        render turbo_stream: [
+          turbo_stream.replace(
+            "booking-choice",
+            partial: "public/bookings/choice",
+            locals: { form: @form, availability: @availability }
+          ),
+          turbo_stream.replace(
+            "booking-terms",
+            partial: "public/bookings/cancellation_terms",
+            locals: { terms: @form.cancellation_terms }
+          ),
+          turbo_stream.replace(
+            "booking-summary",
+            partial: "public/bookings/summary",
+            locals: summary_locals_for(@form)
+          )
+        ]
+      else
+        message = dates_refresh_message
+
+        render turbo_stream: [
+          turbo_stream.replace(
+            "booking-choice",
+            partial: "public/bookings/no_choice",
+            locals: { message: message }
+          ),
+          turbo_stream.replace(
+            "booking-terms",
+            partial: "public/bookings/cancellation_terms",
+            locals: { terms: [] }
+          ),
+          turbo_stream.replace(
+            "booking-summary",
+            partial: "public/bookings/summary",
+            locals: { booking: nil, quote: nil, message: message, errors: [] }
+          )
+        ]
+      end
+    end
+
+    def summary_locals_for(form)
+      {
+        booking: form.booking,
+        quote: form.quote,
+        message: form.message,
+        errors: form.errors
+      }
+    end
+
+    def dates_refresh_message
+      return @availability.errors.first if @availability.errors.any?
+      return "#{@lodge.name} is not taking bookings for those dates." unless @availability.any_offer?
+
+      "No beds are available for those dates. Try another date range."
+    end
 
     def booking_params
       @booking_params ||= params.permit(

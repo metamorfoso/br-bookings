@@ -12,47 +12,29 @@
 </section>
 
 <turbo-frame id="booking-panel">
-  <%= form_with url: availability_lodge_path(@lodge), method: :get, local: true,
-        data: { controller: "availability-dates", turbo_frame: "booking-panel" },
-        html: { class: "date-form" } do |f| %>
-    <label>
-      Check in
-      <%= date_field_tag :start_date, @availability.start_date&.iso8601,
-            required: true, min: @availability.today.iso8601 %>
-    </label>
-    <label>
-      Check out
-      <%= date_field_tag :end_date, @availability.end_date&.iso8601,
-            required: true,
-            min: ((@availability.start_date || @availability.today) + 1).iso8601 %>
-    </label>
+  <% if @form_available && @form.present? %>
+    <%= render "public/bookings/form",
+          form: @form,
+          availability: @availability,
+          nonce: session[:booking_nonce] %>
+  <% else %>
+    <%= render "public/lodges/date_form", lodge: @lodge, availability: @availability %>
 
-    <p class="date-hint" data-availability-dates-target="error" role="status" hidden></p>
-
-    <noscript>
-      <%= f.submit "Check availability" %>
-    </noscript>
-  <% end %>
-
-  <% if @availability.errors.any? %>
-    <%= render "public/shared/errors", errors: @availability.errors %>
-  <% elsif @availability.valid? %>
-    <% if @form_available && @form.present? %>
-      <%= render "public/bookings/form",
-            form: @form,
-            availability: @availability,
-            nonce: session[:booking_nonce] %>
-    <% elsif !@availability.any_offer? %>
-      <p class="notice">
-        <%= @lodge.name %> is not taking bookings for those dates.
-      </p>
-    <% else %>
-      <% if @form.present? && @form.errors.any? %>
-        <%= render "public/shared/errors", errors: @form.errors %>
+    <% if @availability.errors.any? %>
+      <%= render "public/shared/errors", errors: @availability.errors %>
+    <% elsif @availability.valid? %>
+      <% if !@availability.any_offer? %>
+        <p class="notice">
+          <%= @lodge.name %> is not taking bookings for those dates.
+        </p>
+      <% else %>
+        <% if @form.present? && @form.errors.any? %>
+          <%= render "public/shared/errors", errors: @form.errors %>
+        <% end %>
+        <p class="notice">
+          No beds are available for those dates. Try another date range.
+        </p>
       <% end %>
-      <p class="notice">
-        No beds are available for those dates. Try another date range.
-      </p>
     <% end %>
   <% end %>
 </turbo-frame>

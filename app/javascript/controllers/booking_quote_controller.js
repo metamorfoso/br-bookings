@@ -1,10 +1,15 @@
 import { Controller } from "@hotwired/stimulus"
 import "@hotwired/turbo-rails"
+import { pricingFields as quoteFields, pricingFormData } from "controllers/pricing_fields"
 
 // Debounced, abortable, server-priced quote
 // (architecture/09-public-booking-flow-plan.md §6.3).
+//
+// Events are delegated from the form so the pricing controls can be
+// replaced by a Turbo Stream (a date change) without rebinding. Only the
+// summary region is replaced, never the field the guest is editing.
 export default class extends Controller {
-  static targets = ["confirm", "pending"]
+  static targets = [ "confirm", "pending" ]
   static values = { url: String, delay: { type: Number, default: 300 } }
 
   connect() {
@@ -13,18 +18,20 @@ export default class extends Controller {
     this.timer = null
     this.onInput = this.onInput.bind(this)
 
-    this.pricingFields().forEach((el) => {
-      el.addEventListener("input", this.onInput)
-      el.addEventListener("change", this.onInput)
-    })
+    this.element.addEventListener("input", this.onInput)
+    this.element.addEventListener("change", this.onInput)
   }
 
   disconnect() {
     clearTimeout(this.timer)
     this.abortController?.abort()
+    this.element.removeEventListener("input", this.onInput)
+    this.element.removeEventListener("change", this.onInput)
   }
 
-  onInput() {
+  onInput(event) {
+    if (!event.target.matches("[data-quote-field]")) return
+
     if (!this.pricingFieldsValid()) {
       clearTimeout(this.timer)
       this.showValidationError()
@@ -44,7 +51,7 @@ export default class extends Controller {
     try {
       const response = await fetch(this.urlValue, {
         method: "POST",
-        body: this.pricingFormData(),
+        body: pricingFormData(this.element),
         headers: {
           Accept: "text/vnd.turbo-stream.html",
           "X-CSRF-Token": this.csrfToken()
@@ -66,28 +73,11 @@ export default class extends Controller {
   }
 
   pricingFields() {
-    return Array.from(this.element.querySelectorAll("[data-quote-field]"))
+    return quoteFields(this.element)
   }
 
   pricingFieldsValid() {
     return this.pricingFields().every((field) => field.checkValidity())
-  }
-
-  pricingFormData() {
-    const data = new FormData()
-
-    this.fieldValues("[data-quote-field]").forEach(([name, value]) => data.append(name, value))
-    this.fieldValues("[data-quote-include]").forEach(([name, value]) => data.append(name, value))
-
-    return data
-  }
-
-  fieldValues(selector) {
-    return Array.from(this.element.querySelectorAll(selector))
-      .filter((field) => field.name)
-      .filter((field) => field.type !== "radio" || field.checked)
-      .filter((field) => field.type !== "checkbox" || field.checked)
-      .map((field) => [field.name, field.value])
   }
 
   csrfToken() {

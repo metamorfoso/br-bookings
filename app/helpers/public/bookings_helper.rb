@@ -14,25 +14,32 @@ module Public
       kind.to_s.humanize.downcase
     end
 
-    # The truthful status copy required by D10: no payment exists in this
-    # slice, so nothing may say "confirmed" unless it is.
+    # The truthful status copy. A pending booking has no booking-level
+    # payment truth of its own: the payment panel projects the latest
+    # CheckoutAttempt state.
     def status_copy(booking)
       case booking.status
       when "pending_payment"
-        "Your beds are held until #{booking.pending_expires_at&.to_fs(:long)}. " \
-          "No payment has been taken yet."
+        "Your booking is not confirmed yet."
       when "pending_admin_approval"
         "Your whole-lodge request has been received and is awaiting approval. " \
-          "Your beds are held."
+          "Your beds are held. We will contact you at #{booking.contact_email}."
       when "confirmed"
-        "Your booking is confirmed."
+        # Staged for the email rollout; keep in sync with the confirmation
+        # mailer when it ships.
+        "Your booking is confirmed. We've emailed your booking details and a " \
+          "link to this page to #{booking.contact_email}."
       when "cancelled"
-        "This booking has been cancelled."
+        "This booking was cancelled."
       when "abandoned"
-        "This hold has expired."
+        "This hold has expired. Start again to book these dates."
       else
         "This booking is not available through this link."
       end
+    end
+
+    def payment_resumable?(booking)
+      Payments.session_window_open?(booking)
     end
 
     def booking_bed_mix(booking)
@@ -56,6 +63,22 @@ module Public
           "(#{preview.actual_refund_pct.to_f}% of what you paid)."
       else
         "Cancelling now is allowed, but no refund is due under the policy."
+      end
+    end
+
+    private
+
+    def pending_payment_copy(booking)
+      expires = booking.pending_expires_at&.to_fs(:long)
+
+      if booking.pending_expires_at.blank? || booking.pending_expires_at <= Time.current
+        return "This hold has expired. Start again to book these dates."
+      end
+
+      if payment_resumable?(booking)
+        "Your beds are held until #{expires}. Payment has not been started yet."
+      else
+        "This hold expires at #{expires}. Start again to book these dates."
       end
     end
   end

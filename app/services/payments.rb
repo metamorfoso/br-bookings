@@ -6,9 +6,19 @@
 module Payments
   PROVIDER_NAMES = %w[stub stripe fake].freeze
 
+  # A provider Checkout Session cannot expire sooner than 30 minutes after
+  # creation, so a hold with less than this left cannot start a new one.
+  MINIMUM_SESSION_WINDOW = 30.minutes
+
   mattr_accessor :provider_override, default: nil
 
   class << self
+    # True while the booking can still start a fresh provider session.
+    def session_window_open?(booking)
+      booking.pending_payment? &&
+        booking.pending_expires_at.present? &&
+        booking.pending_expires_at >= MINIMUM_SESSION_WINDOW.from_now
+    end
     # The configured provider. `PAYMENT_PROCESSOR` names the adapter; the
     # default "manual" means payment is not configured.
     #

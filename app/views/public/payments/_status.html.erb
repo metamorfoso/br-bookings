@@ -4,9 +4,15 @@
      aria-live="polite">
   <p class="payment-status-copy"><%= status.copy %></p>
 
-  <% if status.reference.present? %>
+  <% if status.reference.present? && local_assigns.fetch(:show_reference, true) %>
     <p class="payment-status-reference">
       Booking reference: <strong><%= status.reference %></strong>
     </p>
+  <% end %>
+
+  <% if status.state == :not_completed || status.state == :payment_failed %>
+    <p><%= link_to "Try payment again", start_booking_payment_path %></p>
+  <% elsif status.state == :expired %>
+    <p><%= link_to "Start again", root_path %></p>
   <% end %>
 </div>

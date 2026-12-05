@@ -1,0 +1,54 @@
+<% selected_kind =
+     if form.params[:booking_kind] == "lodge" &&
+        availability.whole_lodge_offered? && availability.whole_lodge_available?
+       "lodge"
+     elsif form.params[:booking_kind] == "bed" && availability.bed_offered?
+       "bed"
+     elsif availability.bed_offered?
+       "bed"
+     else
+       "lodge"
+     end %>
+
+<div id="booking-choice">
+  <fieldset class="field-group">
+    <legend>What would you like to book?</legend>
+
+    <% if availability.bed_offered? %>
+      <label class="radio">
+        <%= radio_button_tag :booking_kind, "bed",
+              selected_kind == "bed",
+              data: { quote_field: true } %>
+        Individual beds
+      </label>
+    <% end %>
+
+    <% if availability.whole_lodge_offered? && availability.whole_lodge_available? %>
+      <label class="radio">
+        <%= radio_button_tag :booking_kind, "lodge",
+              selected_kind == "lodge",
+              data: { quote_field: true } %>
+        The whole lodge
+      </label>
+    <% end %>
+  </fieldset>
+
+  <% if availability.bed_offered? %>
+    <fieldset class="field-group" data-booking-kind-target="beds"
+              <%= "hidden" if selected_kind == "lodge" %>>
+      <legend>How many beds?</legend>
+
+      <% availability.kinds.each do |row| %>
+        <% next if row[:total].zero? %>
+        <label class="bed-count">
+          <span><%= bed_kind_label(row[:kind]) %></span>
+          <%= number_field_tag "bed_counts[#{row[:kind]}]",
+                form.bed_count_for(row[:kind]),
+                min: 0, max: row[:free],
+                data: { quote_field: true, booking_kind_target: "beds" } %>
+          <span class="muted"><%= row[:free] %> free</span>
+        </label>
+      <% end %>
+    </fieldset>
+  <% end %>
+</div>

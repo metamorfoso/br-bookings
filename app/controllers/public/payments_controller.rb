@@ -44,9 +44,7 @@ module Public
       @booking = @attempt.booking
       @checkout = Payments.provider.retrieve_session(session_id: @attempt.session_id)
 
-      if @checkout.nil?
-        return head :not_found
-      end
+      return render_payment_not_found if @checkout.nil?
 
       redirect_to booking_payment_return_path(session_id: @attempt.session_id), status: :see_other if @checkout.paid?
     end
@@ -81,7 +79,7 @@ module Public
 
       @status = Payments::ReturnStatus.new(@attempt.reload, retrieve_error: retrieve_error)
 
-      return head :not_found if @status.state == :invalid
+      return render_payment_not_found if @status.state == :invalid
 
       if @status.state == :confirmed && token_belongs_to_booking?
         return redirect_to booking_path(session[:booking_token]), status: :see_other
@@ -94,7 +92,8 @@ module Public
     # partial the return page renders.
     def status
       @status = Payments::ReturnStatus.new(@attempt)
-      render partial: "public/payments/status", locals: { status: @status }
+      render partial: "public/payments/status",
+             locals: { status: @status, show_reference: params[:view] != "access" }
     end
 
     private
@@ -105,11 +104,19 @@ module Public
 
     def set_attempt
       @attempt = CheckoutAttempt.find_by(session_id: params[:session_id])
-      head :not_found if @attempt.nil?
+      render_payment_not_found if @attempt.nil?
     end
 
     def require_local_checkout
-      head :not_found unless Payments.local_checkout?
+      render_payment_not_found unless Payments.local_checkout?
+    end
+
+    def render_payment_not_found
+      render_error_page(
+        title: "Payment not found",
+        message: "We could not find that payment. The link may have expired. " \
+                 "Start again from the lodge page."
+      )
     end
 
     def reusable_attempt
@@ -123,9 +130,7 @@ module Public
     end
 
     def bookable_window?
-      @booking.pending_payment? &&
-        @booking.pending_expires_at.present? &&
-        @booking.pending_expires_at >= 30.minutes.from_now
+      Payments.session_window_open?(@booking)
     end
 
     def render_not_startable

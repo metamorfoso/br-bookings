@@ -161,8 +161,71 @@ class PublicPaymentTest < ActionDispatch::IntegrationTest
     assert_predicate booking.reload, :confirmed?
     assert_equal 1, booking.payments.charges.succeeded.count
     assert_match(/Your booking is confirmed./, response.body)
+    assert_match(/emailed your booking details/, response.body)
+    assert_match(/payment@example.com/, response.body)
     assert_select ".booking-details"
     assert_select ".cancellation-section"
+  end
+
+  test "a pending booking with no payment attempt invites payment" do
+    token, booking = create_pending_booking
+
+    get booking_path(token)
+
+    assert_response :success
+    assert_match(/Your booking is not confirmed yet/, response.body)
+    assert_match(/Payment has not been started yet/, response.body)
+    assert_select "a[href='#{start_booking_payment_path}']", text: "Pay now"
+  end
+
+  test "a pending booking with an open attempt projects the payment state and polls" do
+    token, booking = create_pending_booking
+    session_id = start_checkout(token)
+
+    get booking_path(token)
+
+    assert_response :success
+    assert_select ".payment-wait[data-controller='payment-status']"
+    assert_select "[data-payment-status-url-value*='#{session_id}']"
+    assert_select "#payment-status[data-payment-state='not_completed']"
+    assert_match(/Payment not completed/, response.body)
+    assert_select "a[href='#{start_booking_payment_path}']", text: "Try payment again"
+    assert_select ".payment-status-reference", count: 0
+  end
+
+  test "a pending booking with a failed attempt projects the failure state" do
+    token, booking = create_pending_booking
+    session_id = start_checkout(token)
+
+    Payments.provider.complete_session(session_id, outcome: :async_failed)
+    run_payment_jobs
+
+    get booking_path(token)
+
+    assert_response :success
+    assert_select "#payment-status[data-payment-state='payment_failed']"
+    assert_match(/Payment did not complete/, response.body)
+    assert_select "a[href='#{start_booking_payment_path}']", text: "Try payment again"
+  end
+
+  test "a pending booking page with too little hold left does not offer a retry" do
+    token, booking = create_pending_booking
+    booking.update!(pending_expires_at: 20.minutes.from_now)
+
+    get booking_path(token)
+
+    assert_response :success
+    assert_match(/Start again to book these dates/, response.body)
+    assert_select "a", text: "Try payment again", count: 0
+    assert_select "a", text: "Pay now", count: 0
+  end
+
+  test "an unknown payment session renders the reusable error page" do
+    get stub_booking_payment_path(session_id: "cs_nope")
+
+    assert_response :not_found
+    assert_select "h1", text: "Payment not found"
+    assert_select "a[href='#{root_path}']", text: "Back to lodges"
   end
 
   test "the checkout completes without the booking token in the browser session" do

@@ -122,6 +122,69 @@ class BookingFlowTest < ApplicationSystemTestCase
     refute_match(/2 beds/, page.text)
   end
 
+  test "changing dates refreshes only the date-dependent parts" do
+    visit availability_lodge_path(
+      @lodge,
+      start_date: START.iso8601,
+      end_date: (START + 1).iso8601
+    )
+
+    fill_in "Name", with: "Keep Me"
+    fill_in "Email", with: "keep@example.com"
+    fill_in "Phone", with: "021 555 0123"
+    find("input[name='bed_counts[bunk]']").set("2")
+    assert_text "2 beds."
+
+    page.execute_script(<<~JS)
+      window.__e2eNoReload = true
+      const start = document.querySelector("input[name='start_date']:not([type=hidden])")
+      const end = document.querySelector("input[name='end_date']:not([type=hidden])")
+      start.value = "#{NEW_START.iso8601}"
+      end.value = "#{NEW_END.iso8601}"
+      end.dispatchEvent(new Event("change", { bubbles: true }))
+    JS
+
+    assert_text "2 nights"
+    assert_field "Name", with: "Keep Me"
+    assert_field "Email", with: "keep@example.com"
+    assert_field "Phone", with: "021 555 0123"
+    assert_equal "2", find("input[name='bed_counts[bunk]']").value
+    assert_equal true, page.evaluate_script("window.__e2eNoReload")
+  end
+
+  test "an invalid date range is blocked even if the button is forced" do
+    visit availability_lodge_path(
+      @lodge,
+      start_date: START.iso8601,
+      end_date: (START + 1).iso8601
+    )
+
+    fill_in "Name", with: "Blocked Guest"
+    fill_in "Email", with: "blocked@example.com"
+    fill_in "Phone", with: "021 555 0124"
+
+    page.execute_script(<<~JS)
+      const start = document.querySelector("input[name='start_date']:not([type=hidden])")
+      const end = document.querySelector("input[name='end_date']:not([type=hidden])")
+      start.value = end.value
+      start.dispatchEvent(new Event("change", { bubbles: true }))
+    JS
+
+    assert_text "Check-out must be after check-in."
+    assert_selector "[data-booking-quote-target='confirm'][disabled]"
+
+    assert_no_difference -> { Booking.count } do
+      page.execute_script(<<~JS)
+        const button = document.querySelector("[data-booking-quote-target='confirm']")
+        button.disabled = false
+        button.click()
+      JS
+      sleep 0.5
+    end
+
+    assert_current_path availability_lodge_path(@lodge), ignore_query: true
+  end
+
   teardown do
     ActiveJob::Base.queue_adapter = @original_queue_adapter
   end

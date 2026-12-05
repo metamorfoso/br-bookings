@@ -13,8 +13,25 @@ module Public
 
     private
 
-    def not_found
-      head :not_found
+    # One error surface for every missing page. The message is deliberately
+    # generic: a token page must never reveal whether a booking exists.
+    def not_found(_exception = nil)
+      render_error_page
+    end
+
+    def render_error_page(title: "Page not found",
+                          message: "That page is not available. The link may be " \
+                                   "wrong, or it may have expired.",
+                          back_path: root_path,
+                          back_label: "Back to lodges")
+      render "public/shared/error",
+             status: :not_found,
+             locals: {
+               title: title,
+               message: message,
+               back_path: back_path,
+               back_label: back_label
+             }
     end
 
     # Member mode is available only when the shared credential is

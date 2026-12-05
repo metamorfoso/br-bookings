@@ -191,10 +191,29 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "an unknown token is 404" do
+  test "an unknown token renders the reusable error page" do
     get booking_path("does-not-exist")
 
     assert_response :not_found
+    assert_select "h1", text: "Page not found"
+    assert_select ".page-heading p", text: /link may be wrong/
+    assert_select "a[href='#{root_path}']", text: "Back to lodges"
+  end
+
+  test "an invalid date range cannot be submitted with stale dates" do
+    get availability_lodge_path(@lodge), params: date_params
+    nonce = hidden_value("booking_nonce", response.body)
+
+    assert_no_difference -> { Booking.count } do
+      post bookings_path, params: booking_params(nonce).merge(
+        start_date: START.iso8601,
+        end_date: START.iso8601,
+        quoted_total: "100.00"
+      )
+    end
+
+    assert_response :unprocessable_entity
+    assert_select ".errors", text: /Check-out must be after check-in/
   end
 
   private

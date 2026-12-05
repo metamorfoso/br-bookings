@@ -37,8 +37,10 @@ class PublicAvailabilityTest < ActionDispatch::IntegrationTest
     get availability_lodge_path(@lodge)
 
     assert_response :success
-    assert_select "input[type='hidden'][name='start_date'][value='#{Time.zone.today.iso8601}']"
-    assert_select "input[type='hidden'][name='end_date'][value='#{(Time.zone.today + 1).iso8601}']"
+    assert_select "#booking-form input[name='start_date'][value='#{Time.zone.today.iso8601}']"
+    assert_select "#booking-form input[name='end_date'][value='#{(Time.zone.today + 1).iso8601}']"
+    assert_select "input[type='hidden'][name='start_date']", count: 0
+    assert_select "input[type='hidden'][name='end_date']", count: 0
     assert_select "#booking-summary .price-breakdown"
     assert_select "input[name='quoted_total']"
   end
@@ -49,6 +51,41 @@ class PublicAvailabilityTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "input[name='start_date'][value='#{START.iso8601}']"
     assert_select "input[name='end_date'][value='#{(START + 3).iso8601}']"
+  end
+
+  test "the booking form owns the only date inputs" do
+    get availability_lodge_path(@lodge), params: { start_date: START.iso8601, end_date: (START + 2).iso8601 }
+
+    assert_select "#booking-form input[name='start_date']", count: 1
+    assert_select "#booking-form input[name='end_date']", count: 1
+    assert_select "input[name='start_date']", count: 1
+    assert_select "input[name='end_date']", count: 1
+  end
+
+  test "a date refresh streams only the date-dependent regions" do
+    get availability_lodge_path(@lodge),
+        params: { start_date: START.iso8601, end_date: (START + 2).iso8601,
+                  bed_counts: { "bunk" => "1", "double" => "1" } },
+        headers: { "Accept" => "text/vnd.turbo-stream.html" }
+
+    assert_response :success
+    assert_match(/turbo-stream action="replace" target="booking-choice"/, response.body)
+    assert_match(/turbo-stream action="replace" target="booking-terms"/, response.body)
+    assert_match(/turbo-stream action="replace" target="booking-summary"/, response.body)
+    assert_match(/value="1"[^>]*data-quote-field|data-quote-field[^>]*value="1"/, response.body)
+    refute_match(/id="booking-contact"/, response.body)
+    refute_match(/name="contact_email"/, response.body)
+  end
+
+  test "a date refresh keeps the booking nonce" do
+    get availability_lodge_path(@lodge), params: { start_date: START.iso8601, end_date: (START + 2).iso8601 }
+    nonce = session[:booking_nonce]
+
+    get availability_lodge_path(@lodge),
+        params: { start_date: (START + 1).iso8601, end_date: (START + 3).iso8601 },
+        headers: { "Accept" => "text/vnd.turbo-stream.html" }
+
+    assert_equal nonce, session[:booking_nonce]
   end
 
   test "invalid dates show errors and no booking form" do

@@ -1,0 +1,20 @@
+<%# The one and only date inputs. Both the initial date form and the
+    booking form render this partial, so a date range never exists twice. %>
+<label>
+  Check in
+  <%= date_field_tag :start_date, availability.start_date&.iso8601,
+        required: true, min: availability.today.iso8601,
+        data: { quote_include: true } %>
+</label>
+<label>
+  Check out
+  <%= date_field_tag :end_date, availability.end_date&.iso8601,
+        required: true,
+        min: ((availability.start_date || availability.today) + 1).iso8601,
+        data: { quote_include: true } %>
+</label>
+
+<p class="date-hint" data-availability-dates-target="error" role="status" hidden></p>
+<p class="date-pending" data-availability-dates-target="pending" role="status" hidden>
+  Updating availability…
+</p>

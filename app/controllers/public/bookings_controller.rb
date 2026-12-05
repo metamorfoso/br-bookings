@@ -69,6 +69,7 @@ module Public
       @booking = find_booking_by_token!(params[:token])
       session[:booking_token] = params[:token]
       load_cancellation_preview
+      load_payment_status
     end
 
     # Self-service cancellation with the token in the body, never the path.
@@ -128,11 +129,18 @@ module Public
     end
 
     def render_summary_stream
-      render turbo_stream: turbo_stream.replace(
-        "booking-summary",
-        partial: "public/bookings/summary",
-        locals: summary_locals
-      )
+      render turbo_stream: [
+        turbo_stream.replace(
+          "booking-summary",
+          partial: "public/bookings/summary",
+          locals: summary_locals
+        ),
+        turbo_stream.replace(
+          "booking-terms",
+          partial: "public/bookings/cancellation_terms",
+          locals: { terms: @form.cancellation_terms }
+        )
+      ]
     end
 
     def summary_locals
@@ -175,6 +183,19 @@ module Public
     rescue CancellationServiceError => e
       @preview = nil
       @cancellation_error = e.message
+    end
+
+    # The access page projects the same payment states as the return page.
+    # The latest attempt is the one the guest is waiting on; a settled
+    # booking never reaches this method.
+    def load_payment_status
+      return unless @booking.pending_payment?
+
+      @payment_attempt = CheckoutAttempt.live_for(@booking) ||
+                         @booking.checkout_attempts.order(:created_at).last
+      return if @payment_attempt.nil?
+
+      @payment_status = Payments::ReturnStatus.new(@payment_attempt, booking: @booking)
     end
   end
 end

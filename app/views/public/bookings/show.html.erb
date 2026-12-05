@@ -25,6 +25,32 @@
   <dd><%= money(@booking.total) %></dd>
 </dl>
 
+<% if @payment_status.present? %>
+  <section class="payment-wait"
+           data-controller="payment-status"
+           data-payment-status-url-value="<%= booking_payment_status_path(session_id: @payment_attempt.session_id, view: "access") %>"
+           data-payment-status-state-value="<%= @payment_status.state %>"
+           data-payment-status-return-url-value="<%= booking_payment_return_path(session_id: @payment_attempt.session_id) %>"
+           data-payment-status-slow-after-value="30000">
+    <%= render "public/payments/status", status: @payment_status, show_reference: false %>
+
+    <p class="payment-status-slow" data-payment-status-target="slow" hidden>
+      Still confirming. Keep this page open and we will update it automatically.
+    </p>
+  </section>
+<% elsif @booking.pending_payment? %>
+  <section class="payment-status payment-not-started">
+    <p class="payment-status-copy"><%= pending_payment_copy(@booking) %></p>
+    <p>
+      <% if payment_resumable?(@booking) %>
+        <%= link_to "Pay now", start_booking_payment_path, class: "confirm-button" %>
+      <% else %>
+        <%= link_to "Start again", root_path %>
+      <% end %>
+    </p>
+  </section>
+<% end %>
+
 <% if @cancellation_error.present? %>
   <p class="errors"><%= @cancellation_error %></p>
 <% end %>

@@ -1,22 +1,34 @@
 import { Controller } from "@hotwired/stimulus"
+import "@hotwired/turbo-rails"
+import { pricingFieldValues } from "controllers/pricing_fields"
 
-// Submits the date form when a complete, ordered range changes. A start date
-// moved past the current end date is a normal intermediate state while the
-// guest edits the two inputs, so it is held locally instead of reloading the
-// panel and wiping the rest of the form.
+// Owns the single set of date inputs. Before a bookable range exists it
+// submits the dates-only form. Inside the booking form it refreshes only the
+// date-dependent regions with a Turbo Stream, so the guest's focus, typed
+// details, and bed counts are never thrown away.
 export default class extends Controller {
-  static targets = [ "error" ]
-  static values = { delay: { type: Number, default: 300 } }
+  static targets = [ "error", "pending" ]
+  static values = {
+    delay: { type: Number, default: 300 },
+    url: String
+  }
 
   connect() {
+    this.sequence = 0
+    this.abortController = null
     this.onChange = this.onChange.bind(this)
+    this.onSubmit = this.onSubmit.bind(this)
+
     this.element.addEventListener("change", this.onChange)
+    this.element.addEventListener("submit", this.onSubmit)
     this.syncConstraints()
   }
 
   disconnect() {
     clearTimeout(this.timer)
+    this.abortController?.abort()
     this.element.removeEventListener("change", this.onChange)
+    this.element.removeEventListener("submit", this.onSubmit)
   }
 
   onChange(event) {
@@ -24,6 +36,7 @@ export default class extends Controller {
 
     this.syncConstraints()
     clearTimeout(this.timer)
+    this.abortController?.abort()
 
     if (!this.validRange()) {
       this.showError()
@@ -31,9 +44,61 @@ export default class extends Controller {
     }
 
     this.hideError()
-    this.timer = setTimeout(() => {
-      if (this.element.checkValidity()) this.element.requestSubmit()
-    }, this.delayValue)
+    this.timer = setTimeout(() => this.refresh(), this.delayValue)
+  }
+
+  // The disabled button is a hint. This guard is what stops an invalid range
+  // from ever reaching the server, whatever the button's state.
+  onSubmit(event) {
+    if (this.validRange()) return
+
+    event.preventDefault()
+    this.showError()
+  }
+
+  async refresh() {
+    if (!this.startInput.checkValidity() || !this.endInput.checkValidity()) {
+      this.showError()
+      return
+    }
+
+    if (!this.urlValue) {
+      this.element.requestSubmit()
+      return
+    }
+
+    const id = ++this.sequence
+    this.abortController?.abort()
+    this.abortController = new AbortController()
+
+    const url = new URL(this.urlValue, window.location.origin)
+    pricingFieldValues(this.element).forEach(([ name, value ]) => {
+      url.searchParams.append(name, value)
+    })
+
+    this.setPending(true)
+
+    try {
+      const response = await fetch(url.toString(), {
+        headers: { Accept: "text/vnd.turbo-stream.html" },
+        signal: this.abortController.signal
+      })
+
+      if (id !== this.sequence) return
+      if (!response.ok) throw new Error(`status ${response.status}`)
+
+      const body = await response.text()
+      if (id !== this.sequence) return
+
+      window.Turbo.renderStreamMessage(body)
+      this.setPending(false)
+    } catch (error) {
+      if (error.name === "AbortError") return
+      if (id !== this.sequence) return
+
+      this.setPending(false)
+      this.pendingText("Could not update availability. Try again.")
+    }
   }
 
   validRange() {
@@ -54,19 +119,59 @@ export default class extends Controller {
   }
 
   showError() {
-    if (!this.hasErrorTarget) return
+    this.abortController?.abort()
+    this.setPending(false)
 
-    const missing = !this.startInput.value || !this.endInput.value
-    this.errorTarget.textContent = missing
-      ? "Choose both dates."
-      : "Check-out must be after check-in."
-    this.errorTarget.hidden = false
+    if (this.hasErrorTarget) {
+      this.errorTarget.textContent = this.errorMessage()
+      this.errorTarget.hidden = false
+    }
+    this.blockConfirm(true)
   }
 
   hideError() {
-    if (!this.hasErrorTarget) return
+    if (this.hasErrorTarget) this.errorTarget.hidden = true
+    this.setPending(false)
+    this.blockConfirm(false)
+  }
 
-    this.errorTarget.hidden = true
+  errorMessage() {
+    if (!this.startInput.value || !this.endInput.value) return "Choose both dates."
+    if (this.startInput.validity.rangeUnderflow) return "Check-in cannot be in the past."
+
+    return "Check-out must be after check-in."
+  }
+
+  setPending(pending) {
+    if (pending) {
+      this.element.setAttribute("aria-busy", "true")
+      this.pendingText("Updating availability…")
+    } else {
+      this.element.removeAttribute("aria-busy")
+      if (this.hasPendingTarget) this.pendingTarget.hidden = true
+    }
+  }
+
+  pendingText(message) {
+    if (!this.hasPendingTarget) return
+
+    this.pendingTarget.textContent = message
+    this.pendingTarget.hidden = false
+  }
+
+  blockConfirm(blocked) {
+    const button = this.element.querySelector("[data-booking-quote-target='confirm']")
+    if (!button) return
+
+    if (blocked) {
+      if (this.originalConfirmDisabled === undefined) {
+        this.originalConfirmDisabled = button.disabled
+      }
+      button.disabled = true
+    } else if (this.originalConfirmDisabled !== undefined) {
+      button.disabled = this.originalConfirmDisabled
+      this.originalConfirmDisabled = undefined
+    }
   }
 
   nextDay(value) {
