@@ -1,0 +1,28 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "scripts": [
+    {
+      "name": "Setup",
+      "command": "bundle check || bundle install",
+      "icon": "configure",
+      "runOnWorktreeCreate": true,
+      "async": false
+    },
+    {
+      "name": "Dev",
+      "command": "bin/rails server",
+      "icon": "play",
+      "previewUrl": "http://localhost:3000",
+      "autoOpenPreview": true
+    },
+    {
+      "name": "Reload",
+      "command": "bin/rails restart",
+      "icon": "debug"
+    },
+    {
+      "name": "Stop",
+      "command": "lsof -ti tcp:3000 -sTCP:LISTEN | xargs kill 2>/dev/null || true"
+    }
+  ]
+}
