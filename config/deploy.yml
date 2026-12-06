@@ -2,12 +2,12 @@
 service: br-bookings
 
 # Name of the container image.
-image: br-bookings
+image: metamorfoso/br-bookings
 
 # Deploy to these servers.
 servers:
   web:
-    - 192.168.0.1
+    - 45.63.28.238
   # Solid Queue runs inside Puma (see architecture/03-stack.md §4.9),
   # so there is no separate job role.
   # job:
@@ -21,13 +21,15 @@ servers:
 # Note: If using Cloudflare, set encryption mode in SSL/TLS setting to "Full" to enable CF-to-app encryption.
 proxy:
   ssl: true
-  host: app.example.com
+  host: 45.63.28.238.sslip.io
   # Proxy connects to your container on port 80 by default.
   # app_port: 3000
 
 # Credentials for your image host.
 registry:
-  server: localhost:5555
+  username: metamorfoso
+  password:
+    - KAMAL_REGISTRY_PASSWORD
   # Specify the registry server, if you're not using Docker Hub
   # server: registry.digitalocean.com / ghcr.io / ...
   # username: my-user
