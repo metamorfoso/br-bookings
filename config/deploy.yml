@@ -47,9 +47,12 @@ builder:
 
 # Inject ENV variables into containers (secrets come from .kamal/secrets).
 env:
+  clear:
+    DB_HOST: br-bookings-db
   secret:
     - RAILS_MASTER_KEY
     - MEMBER_BOOKING_CREDENTIAL
+    - BR_BOOKINGS_DATABASE_PASSWORD
 # env:
 #   clear:
 #     DB_HOST: 192.168.0.2
@@ -93,21 +96,20 @@ ssh:
 
 # Use accessory services (secrets come from .kamal/secrets).
 #
-# accessories:
-#   db:
-#     image: mysql:8.0
-#     host: 192.168.0.2
-#     port: 3306
-#     env:
-#       clear:
-#         MYSQL_ROOT_HOST: '%'
-#       secret:
-#         - MYSQL_ROOT_PASSWORD
-#     files:
-#       - config/mysql/production.cnf:/etc/mysql/my.cnf
-#       - db/production.sql:/docker-entrypoint-initdb.d/setup.sql
-#     directories:
-#       - data:/var/lib/mysql
+accessories:
+  db:
+    image: postgres:17
+    host: 45.63.28.238
+    port: "127.0.0.1:5432:5432"
+    env:
+      clear:
+        POSTGRES_USER: br_bookings
+        POSTGRES_DB: br_bookings_production
+      secret:
+        - POSTGRES_PASSWORD
+    directories:
+      - data:/var/lib/postgresql/data
+
 #   redis:
 #     image: valkey/valkey:8
 #     host: 192.168.0.2

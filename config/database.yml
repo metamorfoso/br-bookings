@@ -74,6 +74,7 @@ production:
     database: br_bookings_production
     username: br_bookings
     password: <%= ENV["BR_BOOKINGS_DATABASE_PASSWORD"] %>
+    host: <%= ENV.fetch("DB_HOST", "br-bookings-db") %>
   cache:
     <<: *primary_production
     database: br_bookings_production_cache
