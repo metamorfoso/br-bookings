@@ -46,7 +46,10 @@ builder:
   #   RUBY_VERSION: <%= ENV["RBENV_VERSION"] || ENV["rvm_ruby_string"] || "#{RUBY_ENGINE}-#{RUBY_ENGINE_VERSION}" %>
 
 # Inject ENV variables into containers (secrets come from .kamal/secrets).
-#
+env:
+  secret:
+    - RAILS_MASTER_KEY
+    - MEMBER_BOOKING_CREDENTIAL
 # env:
 #   clear:
 #     DB_HOST: 192.168.0.2
