@@ -21,9 +21,8 @@ Rails.application.configure do
   # Enable serving of images, stylesheets, and JavaScripts from an asset server.
   # config.asset_host = "http://assets.example.com"
 
-  # Store uploaded files in object storage, not local disk — see
-  # architecture/03-stack.md §4.10. Set S3_BUCKET, AWS_REGION and the AWS
-  # credentials in the environment.
+  # Store uploaded files on the host, in the br_bookings_storage Docker
+  # volume at /rails/storage. Back up that volume. See docs/deployment.md.
   config.active_storage.service = :local
 
   # Assume all access to the app is happening through a SSL-terminating reverse proxy.

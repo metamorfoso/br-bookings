@@ -88,6 +88,7 @@ class BookingFlowTest < ApplicationSystemTestCase
 
     assert_no_field "Work-party credit code"
 
+    find("summary", text: "Member sign in").click
     fill_in "Member credential", with: "s3cret"
     click_button "Enter member mode"
 
@@ -97,9 +98,10 @@ class BookingFlowTest < ApplicationSystemTestCase
     member_path = current_path
     click_button "Leave member mode"
 
-    assert_field "Member credential"
     assert_current_path member_path, ignore_query: true
 
+    find("summary", text: "Member sign in").click
+    assert_field "Member credential"
     fill_in "Member credential", with: "s3cret"
     click_button "Enter member mode"
     assert_text "Member mode"

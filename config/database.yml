@@ -19,9 +19,8 @@ default: &default
   # libpq attempts GSSAPI (Kerberos) negotiation before authenticating, and
   # the macOS implementation segfaults while resolving the principal name
   # for the host, which intermittently hangs the parallel test suite. The app
-  # never uses Kerberos: production connects over a Unix socket
-  # (architecture/02-operations.md §4.1) and authenticates with the four
-  # Postgres roles. Disabling the lookup costs nothing.
+  # never uses Kerberos: production connects to the br-bookings-db
+  # container over the Docker network. Disabling the lookup costs nothing.
   # See architecture/05-service-layer-plan.md.
   gssencmode: disable
 

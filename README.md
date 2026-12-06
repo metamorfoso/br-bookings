@@ -135,16 +135,18 @@ Recurring tasks are configured in `config/recurring.yml`.
 
 ## Deployment
 
-Kamal deploys the app as a Docker container. `config/deploy.yml` holds the
-service definition; secrets come from `.kamal/secrets`.
+Kamal deploys the app as a Docker container to one Vultr VPS.
+`config/deploy.yml` holds the service definition; secrets come from
+`.kamal/secrets`.
 
 ```bash
-bin/kamal deploy
+kamal deploy
 ```
 
-nginx sits in front of Thruster and is responsible for TLS termination and
-token redaction — see `architecture/03-stack.md` §6 and
-`architecture/02-operations.md` §3.
+The app is at <https://45.63.28.238.sslip.io>. `kamal-proxy` terminates
+TLS. Postgres runs as a Kamal accessory, and uploads live on a Docker
+volume. See [`docs/deployment.md`](docs/deployment.md) for first-time
+setup, secrets, operations, and backups.
 
 ## Configuration notes
 
@@ -154,8 +156,8 @@ token redaction — see `architecture/03-stack.md` §6 and
 - `config/database.yml` reads `PGHOST` and `PGPORT` from the environment.
 - Production credentials come from `config/credentials.yml.enc`; the
   decryption key (`config/master.key`) is **not** committed.
-- Production object storage is configured via `S3_BUCKET`, `AWS_REGION`,
-  `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+- Production stores uploaded files on the `br_bookings_storage` Docker
+  volume at `/rails/storage`. Back up that volume with the database.
 
 ## Known limitations
 

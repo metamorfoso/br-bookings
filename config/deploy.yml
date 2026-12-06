@@ -49,6 +49,7 @@ builder:
 env:
   clear:
     DB_HOST: br-bookings-db
+    SOLID_QUEUE_IN_PUMA: true
   secret:
     - RAILS_MASTER_KEY
     - MEMBER_BOOKING_CREDENTIAL

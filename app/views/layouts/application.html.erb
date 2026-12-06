@@ -36,17 +36,23 @@
                   data: { turbo: false },
                   class: "link-button" %>
           <% else %>
-            <%# Turbo would follow this POST with a turbo-stream Accept, and
-                the availability page answers that with a fragment, not a
-                full page. Force a normal navigation. %>
-            <%= form_with url: member_verify_path, method: :post, class: "member-form",
-                  data: { turbo: false } do |f| %>
-              <%= hidden_field_tag :return_to, request.fullpath %>
-              <%= f.label :credential, "Member credential", class: "visually-hidden" %>
-              <%= f.password_field :credential, placeholder: "Member credential",
-                    autocomplete: "current-password", required: true %>
-              <%= f.submit "Enter member mode" %>
-            <% end %>
+            <%# The sign-in form stays collapsed so the header fits a phone.
+                A disclosure needs no JavaScript and keeps keyboard access. %>
+            <details class="member-signin">
+              <summary>Member sign in</summary>
+
+              <%# Turbo would follow this POST with a turbo-stream Accept, and
+                  the availability page answers that with a fragment, not a
+                  full page. Force a normal navigation. %>
+              <%= form_with url: member_verify_path, method: :post, class: "member-form",
+                    data: { turbo: false } do |f| %>
+                <%= hidden_field_tag :return_to, request.fullpath %>
+                <%= f.label :credential, "Member credential", class: "visually-hidden" %>
+                <%= f.password_field :credential, placeholder: "Member credential",
+                      autocomplete: "current-password", required: true %>
+                <%= f.submit "Enter member mode" %>
+              <% end %>
+            </details>
           <% end %>
         </nav>
       <% end %>
