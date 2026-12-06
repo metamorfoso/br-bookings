@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Refund processing map — br-bookings</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --background: #ffffff;
+    --foreground: #18181b;
+    --muted-foreground: #5f6470;
+    --card: #f8f9fb;
+    --border: #e3e5ea;
+    --primary: #2563eb;
+    --success: #15803d;
+    --warning: #b45309;
+    --destructive: #b91c1c;
+    --code-background: #eef0f4;
+    --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --background: #111214;
+      --foreground: #eceef2;
+      --muted-foreground: #9ba1ad;
+      --card: #181a1e;
+      --border: #2a2d34;
+      --primary: #6ea0ff;
+      --success: #5bd18b;
+      --warning: #f0b35a;
+      --destructive: #ff7a7a;
+      --code-background: #22252b;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--background); }
+  body {
+    padding: 28px 18px 52px;
+    font-family: var(--font-sans);
+    color: var(--foreground);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  .wrap { width: 100%; max-width: 940px; margin: 0 auto; }
+
+  .kicker {
+    font-size: 11px; letter-spacing: .14em; text-transform: uppercase;
+    color: var(--muted-foreground); font-weight: 700;
+  }
+  h1 { margin: 4px 0 6px; font-size: 27px; line-height: 1.15; letter-spacing: -.02em; }
+  .sub { margin: 0 0 6px; max-width: 780px; color: var(--muted-foreground); font-size: 13px; }
+  .note-line { margin: 8px 0 0; color: var(--muted-foreground); font-size: 11px; }
+
+  .section { margin-top: 36px; }
+  .section:first-of-type { margin-top: 26px; }
+  .section-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+  .section-head .num { font-family: var(--font-mono); font-size: 11px; color: var(--muted-foreground); }
+  h2 { margin: 0; font-size: 18px; line-height: 1.25; letter-spacing: -.01em; }
+  .lede { margin: 0 0 12px; max-width: 800px; color: var(--muted-foreground); font-size: 12.5px; }
+
+  code {
+    font-family: var(--font-mono); font-size: .9em;
+    background: var(--code-background); border-radius: 4px; padding: 1px 4px;
+  }
+
+  .card { border: 1px solid var(--border); background: var(--card); border-radius: 10px; padding: 12px 14px; }
+  .card h3 { margin: 0 0 5px; font-size: 12px; font-weight: 700; }
+  .card p { margin: 0; color: var(--muted-foreground); font-size: 11.5px; }
+  .card p + p { margin-top: 6px; }
+  .card.accent { border-color: var(--primary); }
+  .card.note { border-style: dashed; }
+  .card.spaced { margin-top: 12px; }
+
+  .callout {
+    margin-top: 14px; padding: 12px 15px;
+    border: 1px solid var(--primary); border-left-width: 4px;
+    background: var(--card); border-radius: 8px;
+  }
+  .callout strong { font-size: 13px; }
+  .callout p { margin: 3px 0 0; color: var(--muted-foreground); font-size: 12px; }
+
+  .pipeline { display: flex; flex-direction: column; margin-top: 8px; }
+  .layer { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px; align-items: start; }
+  .layer-label {
+    padding-top: 12px; font-size: 9.5px; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--muted-foreground); font-weight: 700;
+  }
+  .layer-body { position: relative; border-left: 2px solid var(--border); padding: 0 0 20px 16px; }
+  .layer-body::before {
+    content: ""; position: absolute; left: -7px; top: 12px;
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--background); border: 2px solid var(--primary);
+  }
+  .layer:last-child .layer-body { border-left-color: transparent; padding-bottom: 0; }
+
+  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+  .row.tight { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .step { border: 1px solid var(--border); background: var(--card); border-radius: 9px; padding: 10px 12px; }
+  .step h3 { margin: 0 0 4px; font-size: 11.5px; font-weight: 700; }
+  .step p { margin: 0; color: var(--muted-foreground); font-size: 10.8px; line-height: 1.4; }
+  .step.ok { border-color: var(--success); }
+  .step.warn { border-color: var(--warning); }
+  .step.bad { border-color: var(--destructive); }
+
+  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+  table { width: 100%; border-collapse: collapse; }
+  td {
+    padding: 5px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+    vertical-align: top; font-size: 10.8px; line-height: 1.35;
+  }
+  tr:last-child td { border-bottom: 0; }
+  td:first-child { width: 38%; }
+  td:last-child { color: var(--muted-foreground); }
+
+  .pill-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .pill {
+    border: 1px solid var(--border); border-radius: 999px;
+    padding: 1px 7px; font-family: var(--font-mono); font-size: 9.5px; white-space: nowrap;
+  }
+  .pill.ok { border-color: var(--success); color: var(--success); }
+  .pill.warn { border-color: var(--warning); color: var(--warning); }
+  .pill.bad { border-color: var(--destructive); color: var(--destructive); }
+  .pill.arrow { border: 0; padding: 0 1px; color: var(--muted-foreground); }
+
+  .svg-wrap { margin-top: 10px; overflow-x: auto; }
+  .svg-arrow { fill: var(--muted-foreground); }
+  svg { display: block; width: 100%; min-width: 720px; height: auto; }
+  .svg-box { fill: var(--card); stroke: var(--border); stroke-width: 1.5; }
+  .svg-box.ok { stroke: var(--success); }
+  .svg-box.bad { stroke: var(--destructive); }
+  .svg-box.warn { stroke: var(--warning); }
+  .svg-box.dashed { stroke-dasharray: 5 4; }
+  .svg-text { fill: var(--foreground); font-family: var(--font-sans); font-size: 12px; font-weight: 700; }
+  .svg-sub { fill: var(--muted-foreground); font-family: var(--font-sans); font-size: 10px; }
+  .svg-label { fill: var(--muted-foreground); font-family: var(--font-sans); font-size: 10px; }
+  .svg-edge { stroke: var(--muted-foreground); stroke-width: 1.5; fill: none; }
+  .svg-edge.strong { stroke: var(--primary); }
+  .svg-edge.dashed { stroke-dasharray: 5 4; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; font-size: 10.5px; color: var(--muted-foreground); }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend i { width: 22px; height: 0; border-top: 2px solid var(--muted-foreground); display: inline-block; }
+  .legend i.dashed { border-top-style: dashed; }
+  .legend i.primary { border-top-color: var(--primary); }
+
+  .decide { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+  .decide .card { border-top-width: 3px; }
+  .decide .card.retry { border-top-color: var(--warning); }
+  .decide .card.perm { border-top-color: var(--destructive); }
+  .decide .card.unknown { border-top-color: var(--primary); }
+  .decide ul { margin: 6px 0 0; padding-left: 15px; color: var(--muted-foreground); font-size: 10.8px; }
+  .decide li { margin-bottom: 3px; }
+
+  .admin-q {
+    margin-top: 14px; border: 1px solid var(--border); border-radius: 10px;
+    background: var(--card); padding: 12px 14px;
+  }
+  .admin-q h3 { margin: 0 0 6px; font-size: 12px; }
+  .admin-q table td:first-child { width: 44%; }
+
+  a { color: var(--primary); }
+
+  @media (max-width: 760px) {
+    h1 { font-size: 23px; }
+    .facts, .decide, .row.tight { grid-template-columns: 1fr; }
+    .layer { grid-template-columns: 1fr; gap: 2px; }
+    .layer-label { padding-top: 0; }
+    .layer-body { padding-left: 14px; }
+  }
+
+  @media print {
+    body { padding: 0; }
+    .wrap { max-width: none; }
+    .section { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="kicker">Refund processing</div>
+  <h1>Cancelling a booking, and getting the money back</h1>
+  <p class="sub">
+    A cancellation and a refund are two separate facts. The booking is
+    cancelled the moment the request is committed. The refund is executed
+    afterwards, and can succeed immediately, take longer, or fail in a way
+    that needs a person.
+  </p>
+  <p class="note-line">
+    Updated 2026-12-06. Companion to
+    <a href="13-refund-processing.md">13-refund-processing.md</a>, which owns
+    the exact state order, field names, and decisions.
+  </p>
+
+  <div class="callout">
+    <strong>The rule that everything else follows from</strong>
+    <p>
+      The booking is <code>cancelled</code> either way. A refund failure never
+      un-cancels it. That keeps the guest's decision and the bank's behaviour
+      independent.
+    </p>
+  </div>
+
+  <section class="section">
+    <div class="section-head"><span class="num">1</span><h2>The normal path</h2></div>
+    <p class="lede">
+      Most card refunds come back <code>succeeded</code> before the guest's
+      page loads. The pending lane in section 3 is the exception handler, not
+      the main road.
+    </p>
+
+    <div class="pipeline">
+      <div class="layer">
+        <div class="layer-label">Guest</div>
+        <div class="layer-body">
+          <div class="step">
+            <h3>1. Taps Cancel</h3>
+            <p>
+              The page already shows the exact refund amount and the matched
+              policy rule. The guest confirms that figure, not a promise about
+              when the money lands.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="layer">
+        <div class="layer-label">Our database</div>
+        <div class="layer-body">
+          <div class="step">
+            <h3>2. One transaction commits</h3>
+            <p>
+              Cancellation row, refund row as <code>pending</code>, beds
+              released, booking <code>cancelled</code>, audit events. Nothing
+              here depends on Stripe. If this commits, the cancellation is real.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="layer">
+        <div class="layer-label">Our server</div>
+        <div class="layer-body">
+          <div class="step">
+            <h3>3. One call to Stripe, after commit</h3>
+            <p>
+              <code>create_refund</code> against the PaymentIntent, with the
+              refund row id as the idempotency key. A crash or retry replays
+              the same result instead of moving money twice.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="layer">
+        <div class="layer-label">Outcome</div>
+        <div class="layer-body">
+          <div class="row">
+            <div class="step ok">
+              <h3>Succeeded now</h3>
+              <p>
+                The usual card case. The row is settled in the same request.
+                The guest sees "refund issued" on the first page load.
+              </p>
+            </div>
+            <div class="step warn">
+              <h3>Still pending</h3>
+              <p>
+                Stripe accepted it but has not finished. The page polls our
+                database until the webhook or a reconcile settles it.
+              </p>
+            </div>
+            <div class="step bad">
+              <h3>Failed</h3>
+              <p>
+                Classified as permanent or unknown. Enters the
+                admin queue. The booking stays cancelled.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="layer">
+        <div class="layer-label">Anyone</div>
+        <div class="layer-body">
+          <div class="step">
+            <h3>4. The page reads our row, never Stripe</h3>
+            <p>
+              "Issued" means the refund object settled. It does not mean the
+              money has reached the guest's bank. That takes 5 to 10 business
+              days and Stripe sends no event for it, so the copy says so.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><span class="num">2</span><h2>The refund row's life</h2></div>
+    <p class="lede">
+      One row per provider attempt. A retry after a failure is a new row with a
+      new idempotency key, so an old key can never swallow it. The failed row
+      stays as history.
+    </p>
+
+    <div class="svg-wrap">
+      <svg viewBox="0 0 940 400" role="img" aria-labelledby="state-title state-desc">
+        <title id="state-title">Refund payment state machine</title>
+        <desc id="state-desc">
+          Cancellation commits a pending refund. The provider settles it as
+          succeeded or failed. A failed refund is classified permanent or
+          unknown. Reconcile decides whether a retry is safe, and can also
+          settle a refund that already succeeded. Permanent refunds end in a
+          manual refund or a write-off.
+        </desc>
+
+        <!-- start -->
+        <rect class="svg-box" x="14" y="30" width="176" height="58" rx="10"/>
+        <text class="svg-text" x="102" y="54" text-anchor="middle">Cancellation</text>
+        <text class="svg-text" x="102" y="70" text-anchor="middle">committed</text>
+
+        <!-- pending -->
+        <rect class="svg-box warn" x="250" y="30" width="180" height="58" rx="10"/>
+        <text class="svg-text" x="340" y="54" text-anchor="middle">Refund row</text>
+        <text class="svg-text" x="340" y="70" text-anchor="middle">pending</text>
+
+        <!-- succeeded -->
+        <rect class="svg-box ok" x="570" y="30" width="176" height="58" rx="10"/>
+        <text class="svg-text" x="658" y="54" text-anchor="middle">succeeded</text>
+        <text class="svg-sub" x="658" y="71" text-anchor="middle">money moved at Stripe</text>
+
+        <!-- failed -->
+        <rect class="svg-box bad" x="250" y="172" width="236" height="74" rx="10"/>
+        <text class="svg-text" x="368" y="196" text-anchor="middle">failed</text>
+        <text class="svg-sub" x="368" y="214" text-anchor="middle">classified at failure:</text>
+        <text class="svg-sub" x="368" y="230" text-anchor="middle">permanent · unknown</text>
+
+        <!-- resolved -->
+        <rect class="svg-box" x="580" y="176" width="216" height="56" rx="10"/>
+        <text class="svg-text" x="688" y="199" text-anchor="middle">resolved</text>
+        <text class="svg-sub" x="688" y="216" text-anchor="middle">manual refund · write-off</text>
+
+        <!-- reconcile -->
+        <rect class="svg-box dashed" x="230" y="304" width="270" height="58" rx="10"/>
+        <text class="svg-text" x="365" y="328" text-anchor="middle">reconcile</text>
+        <text class="svg-sub" x="365" y="345" text-anchor="middle">read Stripe refunds for the intent</text>
+
+        <!-- arrows -->
+        <path class="svg-edge strong" d="M190 59 H250" marker-end="url(#arrow)"/>
+        <text class="svg-label" x="220" y="50" text-anchor="middle">cancel</text>
+
+        <path class="svg-edge" d="M430 59 H570" marker-end="url(#arrow)"/>
+        <text class="svg-label" x="500" y="50" text-anchor="middle">provider says</text>
+        <text class="svg-label" x="500" y="76" text-anchor="middle">succeeded</text>
+
+        <path class="svg-edge" d="M340 88 V172" marker-end="url(#arrow)"/>
+        <text class="svg-label" x="348" y="132">provider says failed</text>
+
+        <path class="svg-edge dashed" d="M486 209 H580" marker-end="url(#arrow)"/>
+        <text class="svg-label" x="533" y="201" text-anchor="middle">permanent</text>
+
+        <path class="svg-edge dashed" d="M368 246 V304" marker-end="url(#arrow)"/>
+        <text class="svg-label" x="376" y="278">unknown</text>
+
+        <path class="svg-edge dashed" d="M230 333 H200 V100 H300 V88" marker-end="url(#arrow)"/>
+        <text class="svg-label" x="210" y="268">now retryable:</text>
+        <text class="svg-label" x="210" y="281">new row, new key</text>
+
+        <path class="svg-edge dashed" d="M500 333 H858 V59 H746" marker-end="url(#arrow)"/>
+        <text class="svg-label" x="664" y="325" text-anchor="middle">reconcile finds it already succeeded</text>
+
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5"
+                  markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path class="svg-arrow" d="M 0 0 L 10 5 L 0 10 z"/>
+          </marker>
+        </defs>
+      </svg>
+    </div>
+    <div class="legend">
+      <span><i class="primary"></i> the decision commits</span>
+      <span><i></i> provider outcome</span>
+      <span><i class="dashed"></i> admin action or read</span>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><span class="num">3</span><h2>When it is not instant</h2></div>
+    <p class="lede">
+      Two independent signals can settle a pending row. They can arrive in
+      either order, and the settle is idempotent, so a duplicate changes
+      nothing.
+    </p>
+
+    <div class="row tight">
+      <div class="step">
+        <h3>Webhook</h3>
+        <p>
+          <code>refund.updated</code> from Stripe. Matched by PaymentIntent,
+          not refund id, because this can arrive before we stored the refund
+          id. Also the path for an async failure after acceptance.
+        </p>
+      </div>
+      <div class="step">
+        <h3>Reconcile</h3>
+        <p>
+          A read of <code>list_refunds</code> for the PaymentIntent. Used by the
+          page's slow path and by admins. Never creates a refund. This is the
+          only correct action for an <code>unknown</code> outcome.
+        </p>
+      </div>
+    </div>
+
+    <div class="card spaced note">
+      <h3>While pending, the page polls our server</h3>
+      <p>
+        Every 2 seconds, backing off to 5, stopping after about 2 minutes. The
+        server reads the refund row. It never calls Stripe on a poll, so a guest
+        refreshing the page cannot create load or side effects.
+      </p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><span class="num">4</span><h2>When it fails, and who decides</h2></div>
+    <p class="lede">
+      Stripe gives a structured reason at one of two moments: the synchronous
+      error on <code>create_refund</code>, or the failed refund object on the
+      webhook. Raw signals are <code>permanent</code> or <code>unknown</code>.
+      <code>retryable</code> is decided by reconcile, not by Stripe. No one
+      decides retryability at the button.
+    </p>
+
+    <div class="decide">
+      <div class="card perm">
+        <h3>permanent</h3>
+        <p>Stripe refused for a reason a retry will not fix.</p>
+        <ul>
+          <li>Already refunded, amount too large, not refundable, card failure.</li>
+          <li>No automatic retry.</li>
+          <li>Refund out of band and close, or write off with a reason.</li>
+        </ul>
+      </div>
+      <div class="card unknown">
+        <h3>unknown</h3>
+        <p>We do not know whether money moved.</p>
+        <ul>
+          <li>Reconcile is the only allowed action.</li>
+          <li>If Stripe shows success, settle it.</li>
+          <li>If nothing exists, it becomes retryable.</li>
+        </ul>
+      </div>
+      <div class="card retry">
+        <h3>retryable</h3>
+        <p>Not a provider signal. Reconcile assigns it after confirming nothing moved.</p>
+        <ul>
+          <li>Retry as a new row with a new key.</li>
+          <li>Never retry before the read.</li>
+          <li>A permanent code never becomes retryable.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout">
+      <strong>Why unknown is its own class</strong>
+      <p>
+        A timeout means "we did not hear back", not "it did not happen". Retrying
+        an unknown is the one way to double-refund. That is why a retry requires
+        a reconcile read first.
+      </p>
+    </div>
+
+    <div class="admin-q">
+      <h3>Admin queue: what appears, and what to do</h3>
+      <table>
+        <tr>
+          <td>Refund <code>failed</code>, not resolved</td>
+          <td>Read the stored code and detail. Retry only after a reconcile confirms nothing moved. Otherwise manual refund or write-off.</td>
+        </tr>
+        <tr>
+          <td>Refund <code>pending</code> past its reconcile window</td>
+          <td>Same manual case as a failure. Reconcile first, then settle or escalate.</td>
+        </tr>
+        <tr>
+          <td>Refund <code>succeeded</code></td>
+          <td>Nothing. The guest already has "issued" copy. Do not retry.</td>
+        </tr>
+        <tr>
+          <td>Booking cancelled, no charge existed</td>
+          <td>No refund row by design. Nothing to do.</td>
+        </tr>
+      </table>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><span class="num">5</span><h2>What the guest sees</h2></div>
+    <p class="lede">
+      The page projects one state from our rows. The wording keeps "we issued
+      it" separate from "your bank has it".
+    </p>
+
+    <div class="facts">
+      <div class="card">
+        <h3>State to copy</h3>
+        <table>
+          <tr><td><span class="pill">pending</span></td><td>"Refund requested. We are processing it."</td></tr>
+          <tr><td><span class="pill ok">issued</span></td><td>"Refund issued. Allow 5-10 business days."</td></tr>
+          <tr><td><span class="pill warn">delayed</span></td><td>"We could not complete it automatically. The club will contact you."</td></tr>
+          <tr><td><span class="pill">closed</span></td><td>"No further refund is due. Contact the club."</td></tr>
+          <tr><td><span class="pill">no_refund</span></td><td>"No refund was due."</td></tr>
+        </table>
+      </div>
+      <div class="card">
+        <h3>Emails, when email ships</h3>
+        <table>
+          <tr><td>Cancellation</td><td>Always, at the decision, with the amount.</td></tr>
+          <tr><td>Refund issued</td><td>Only if it was pending and later succeeds. Otherwise the first email said it all.</td></tr>
+          <tr><td>Refund failed</td><td>To the guest only while the case is open, saying the club will follow up.</td></tr>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <p class="note-line">
+    The full model, including fields, migrations, idempotency rules, and
+    tests, is in <a href="13-refund-processing.md">13-refund-processing.md</a>.
+    This page is the shared mental model. The note is the contract.
+  </p>
+</div>
+</body>
+</html>
