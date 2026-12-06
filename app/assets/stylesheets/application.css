@@ -94,10 +94,6 @@ a {
   box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
 }
 
-.member-signin .member-form input {
-  min-height: 44px;
-}
-
 .container {
   max-width: 52rem;
   margin: 0 auto;
@@ -134,9 +130,18 @@ a {
 }
 
 .lodge-card {
+  position: relative;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
   padding: 1rem 1.25rem;
+}
+
+/* The whole card is the tap target, not just the heading text. */
+.lodge-card h2 a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
 }
 
 .lodge-card h2 {
@@ -193,6 +198,7 @@ label.radio {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  min-height: 2.75rem;
 }
 
 input,
@@ -208,6 +214,14 @@ textarea {
   padding: 0.45rem 0.55rem;
   border: 1px solid var(--line);
   border-radius: 0.35rem;
+}
+
+/* Touch targets. 44px is the size a thumb can hit reliably; radios and
+   checkboxes keep their native size and get it from their label instead. */
+input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]),
+select,
+button {
+  min-height: 2.75rem;
 }
 
 .bed-count {
@@ -235,6 +249,11 @@ textarea {
 .cancel-submit {
   justify-self: start;
   width: auto;
+  padding: 0.65rem 1rem;
+  border: 0;
+  border-radius: 0.4rem;
+  background: var(--danger);
+  color: #fff;
 }
 
 .cancellation-terms h2 {
@@ -287,6 +306,20 @@ textarea {
 
 a.confirm-button {
   display: inline-block;
+  text-decoration: none;
+}
+
+/* A text action that still needs a thumb-sized target. Secondary on
+   purpose: the accent button stays the one the flow wants next. */
+.secondary-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: #fff;
+  color: var(--ink);
   text-decoration: none;
 }
 
@@ -344,6 +377,7 @@ a.confirm-button {
 
 .booking-details dd {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .link-button {

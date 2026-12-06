@@ -48,7 +48,7 @@
       <% if payment_resumable?(@booking) %>
         <%= link_to "Pay now", start_booking_payment_path, class: "confirm-button" %>
       <% else %>
-        <%= link_to "Start again", root_path %>
+        <%= link_to "Start again", root_path, class: "secondary-button" %>
       <% end %>
     </p>
   </section>
@@ -76,7 +76,7 @@
     <% end %>
   </section>
 <% elsif @preview.present? %>
-  <p><%= link_to "Cancel this booking", cancel_booking_path(params[:token]) %></p>
+  <p><%= link_to "Cancel this booking", cancel_booking_path(params[:token]), class: "secondary-button" %></p>
 <% end %>
 
 <p><%= link_to "Back to lodges", root_path %></p>

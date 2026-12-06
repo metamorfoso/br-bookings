@@ -60,6 +60,6 @@
             data: { turbo_confirm: "Cancel this booking?" } %>
     <% end %>
 
-    <p><%= link_to "Keep this booking", booking_path(params[:token]) %></p>
+    <p><%= link_to "Keep this booking", booking_path(params[:token]), class: "secondary-button" %></p>
   </section>
 <% end %>

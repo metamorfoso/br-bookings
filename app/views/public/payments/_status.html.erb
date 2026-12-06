@@ -10,7 +10,7 @@
   <% end %>
 
   <% if status.state == :not_completed || status.state == :payment_failed %>
-    <p><%= link_to "Try payment again", start_booking_payment_path %></p>
+    <p><%= link_to "Try payment again", start_booking_payment_path, class: "secondary-button" %></p>
   <% elsif status.state == :expired %>
     <p><%= link_to "Start again", root_path %></p>
   <% end %>

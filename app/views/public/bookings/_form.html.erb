@@ -60,17 +60,20 @@
 
     <label>
       Name
-      <%= f.text_field :contact_name, value: form.params[:contact_name], required: true %>
+      <%= f.text_field :contact_name, value: form.params[:contact_name],
+            autocomplete: "name", required: true %>
     </label>
 
     <label>
       Email
-      <%= f.email_field :contact_email, value: form.params[:contact_email], required: true %>
+      <%= f.email_field :contact_email, value: form.params[:contact_email],
+            autocomplete: "email", required: true %>
     </label>
 
     <label>
       Phone
-      <%= f.telephone_field :contact_phone, value: form.params[:contact_phone], required: true %>
+      <%= f.telephone_field :contact_phone, value: form.params[:contact_phone],
+            autocomplete: "tel", required: true %>
     </label>
 
     <label>
