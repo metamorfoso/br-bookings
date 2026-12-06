@@ -24,7 +24,7 @@ Rails.application.configure do
   # Store uploaded files in object storage, not local disk — see
   # architecture/03-stack.md §4.10. Set S3_BUCKET, AWS_REGION and the AWS
   # credentials in the environment.
-  config.active_storage.service = :amazon
+  config.active_storage.service = :local
 
   # Assume all access to the app is happening through a SSL-terminating reverse proxy.
   # config.assume_ssl = true
