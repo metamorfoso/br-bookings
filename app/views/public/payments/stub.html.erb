@@ -8,9 +8,10 @@
 
   <h1>Test checkout</h1>
   <p>
-    This page stands in for Stripe-hosted Checkout. It exists only in
-    development and test. It records the payment and delivers a signed
-    webhook; the booking is confirmed by the webhook path, never here.
+    This page stands in for Stripe-hosted Checkout. The site is using the
+    stub provider until Stripe is configured. It records the payment and
+    delivers a signed webhook; the booking is confirmed by the webhook path,
+    never here.
   </p>
 
   <% if @error.present? %>

@@ -18,6 +18,16 @@ Production uses three databases in the same cluster: `br_bookings_production`, `
 
 Solid Queue runs inside Puma because `config/deploy.yml` sets `SOLID_QUEUE_IN_PUMA=true`.
 
+## Payments
+
+Production runs the stub payment provider because Stripe is not configured yet. `config/deploy.yml` sets `PAYMENT_PROCESSOR=stub`.
+
+The stub takes no money. Anyone who reaches the test checkout can confirm a booking for free, so treat production bookings as unpaid until Stripe is live.
+
+The stub keeps its checkout sessions in process memory. Run one Puma process, which is the default because `WEB_CONCURRENCY` is unset. A second worker or web container cannot see sessions created by the first. A deploy or restart drops open stub sessions.
+
+To switch to Stripe, set `PAYMENT_PROCESSOR=stripe`, add `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` to `.kamal/secrets`, remove the temporary stub line in `config/deploy.yml`, and redeploy.
+
 ## Secrets
 
 `config/deploy.yml` reads secrets from `.kamal/secrets`. That file is gitignored, so create it on every machine that deploys.

@@ -50,6 +50,9 @@ env:
   clear:
     DB_HOST: br-bookings-db
     SOLID_QUEUE_IN_PUMA: true
+    # Temporary: take test payments until Stripe is configured. Remove this
+    # line and set PAYMENT_PROCESSOR=stripe once Stripe keys are available.
+    PAYMENT_PROCESSOR: stub
   secret:
     - RAILS_MASTER_KEY
     - MEMBER_BOOKING_CREDENTIAL

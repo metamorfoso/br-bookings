@@ -66,7 +66,9 @@ module Payments
     def build_provider(name)
       case name
       when "stub"
-        Providers::Stub.new unless Rails.env.production?
+        # Allowed in production until Stripe is configured. The stub keeps
+        # sessions in process memory, so run one Puma process (the default).
+        Providers::Stub.new
       when "fake"
         Providers::Fake.new unless Rails.env.production?
       when "stripe"
