@@ -10,10 +10,16 @@ module Pricing
   # The `Result` deliberately omits `snapshot` and `line_items`, so a
   # caller cannot mistake a quote for the frozen record.
   class Quote
+    # One credit group's contribution to the quote, for the form summary.
+    CreditClaim = Struct.new(
+      :code, :display_name, :percentage, :beds, :amount,
+      keyword_init: true
+    )
+
     Result = Struct.new(
       :booking, :base_price, :member_discount_amount,
       :override_discount_amount, :discount_amount, :total,
-      :nights, :tier, :policy,
+      :nights, :credit_claims, :policy,
       keyword_init: true
     )
 
@@ -38,9 +44,25 @@ module Pricing
         discount_amount: result.discount_amount,
         total: result.total,
         nights: result.nights,
-        tier: result.tier,
+        credit_claims: credit_claims(result),
         policy: result.policy
       )
+    end
+
+    private
+
+    def credit_claims(result)
+      discounts = result.member_discounts_by_group
+
+      result.credit_groups.each_with_index.map do |group, index|
+        CreditClaim.new(
+          code: group.code,
+          display_name: group.display_name,
+          percentage: group.percentage,
+          beds: group.beds,
+          amount: discounts[index]
+        )
+      end
     end
   end
 end

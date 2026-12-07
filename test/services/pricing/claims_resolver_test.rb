@@ -1,34 +1,36 @@
 require "test_helper"
 
-# Selects the MemberDiscount tier for a booking (domain §3.14).
-class Pricing::DiscountResolverTest < ActiveSupport::TestCase
+# Resolves each work-party claim to its discount tier (domain §3.14).
+class Pricing::ClaimsResolverTest < ActiveSupport::TestCase
   START_DATE = Date.new(2025, 12, 1)
 
   setup do
     @lodge = build_bookable_lodge
   end
 
-  test "a guest gets the non-member tier at zero percent" do
-    tier = resolve(booking)
+  test "a guest gets one non-member group at zero percent" do
+    groups = resolve(booking)
+    group = groups.first
 
-    assert_equal "non_member", tier.code
-    assert_equal 0, tier.percentage.to_i
-    assert_equal 0, tier.claimed_credits
+    assert_equal 1, groups.size
+    assert_equal "non_member", group.code
+    assert_equal 0, group.percentage.to_i
+    assert_equal 0, group.credits
   end
 
-  test "a guest's claimed credits are ignored" do
-    tier = resolve(booking(is_member_booking: false, member_work_party_credits: 10))
+  test "a guest's claims are ignored" do
+    group = resolve(booking(is_member_booking: false, member_work_party_credits: 10)).first
 
-    assert_equal "non_member", tier.code
-    assert_equal 0, tier.claimed_credits
+    assert_equal "non_member", group.code
+    assert_equal 0, group.percentage.to_i
   end
 
   test "a member with one credit gets RM30" do
-    tier = resolve(member_booking(credits: 1))
+    group = resolve(member_booking(credits: 1)).first
 
-    assert_equal "RM30", tier.code
-    assert_equal 5, tier.percentage.to_i
-    assert_equal 1, tier.claimed_credits
+    assert_equal "RM30", group.code
+    assert_equal 5, group.percentage.to_i
+    assert_equal 1, group.credits
   end
 
   test "the credit boundaries select the documented tiers" do
@@ -39,35 +41,52 @@ class Pricing::DiscountResolverTest < ActiveSupport::TestCase
       10 => "RM80",
       99 => "RM80"
     }.each do |credits, expected|
-      tier = resolve(member_booking(credits: credits))
+      group = resolve(member_booking(credits: credits)).first
 
-      assert_equal expected, tier.code, "expected #{credits} credits to select #{expected}"
-      assert_equal credits, tier.claimed_credits
+      assert_equal expected, group.code, "expected #{credits} credits to select #{expected}"
+      assert_equal credits, group.credits
     end
   end
 
   test "a member with zero credits gets no discount" do
-    tier = resolve(member_booking(credits: 0))
+    group = resolve(member_booking(credits: 0)).first
 
-    assert_equal "non_member", tier.code
-    assert_equal 0, tier.percentage.to_i
-    assert_equal 0, tier.claimed_credits
+    assert_equal "non_member", group.code
+    assert_equal 0, group.percentage.to_i
+    assert_equal 0, group.credits
   end
 
   test "a member with nil credits gets no discount" do
-    tier = resolve(member_booking(credits: nil))
+    group = resolve(member_booking(credits: nil)).first
 
-    assert_equal "non_member", tier.code
-    assert_equal 0, tier.claimed_credits
+    assert_equal "non_member", group.code
+    assert_equal 0, group.percentage.to_i
+    assert_equal 0, group.credits
+  end
+
+  test "a mixed party resolves one tier per claim, in order" do
+    booking = build_booking(
+      lodge: @lodge, start_date: START_DATE, end_date: Date.new(2025, 12, 3),
+      is_member_booking: true, bed_count: 3,
+      credit_claims: [
+        { credits: 6, bed_count: 2 },
+        { credits: 1, bed_count: 1 }
+      ]
+    )
+
+    groups = resolve(booking)
+
+    assert_equal %w[RM60 RM30], groups.map(&:code)
+    assert_equal [ 2, 1 ], groups.map(&:beds)
   end
 
   test "a lodge-specific tier beats the global tier" do
     scoped = build_member_discount(code: "lodge_tier", lodge: @lodge, min_credits: 1,
                                    max_credits: 2, percentage: 25)
-    tier = resolve(member_booking(credits: 1))
+    group = resolve(member_booking(credits: 1)).first
 
-    assert_equal scoped, tier.record
-    assert_equal 25, tier.percentage.to_i
+    assert_equal scoped, group.tier.record
+    assert_equal 25, group.percentage.to_i
   end
 
   test "a lodge and type tier beats a lodge-only tier" do
@@ -76,18 +95,18 @@ class Pricing::DiscountResolverTest < ActiveSupport::TestCase
                           max_credits: 2, percentage: 15)
     both = build_member_discount(code: "lodge_and_type", lodge: @lodge, accommodation_type: type,
                                  min_credits: 1, max_credits: 2, percentage: 20)
-    tier = resolve(member_booking(credits: 1, accommodation_type: type))
+    group = resolve(member_booking(credits: 1, accommodation_type: type)).first
 
-    assert_equal both, tier.record
+    assert_equal both, group.tier.record
   end
 
   test "a type-specific tier matches the booking's type" do
     type = build_accommodation_type(code: "self_catered")
     scoped = build_member_discount(code: "type_tier", accommodation_type: type,
                                    min_credits: 1, max_credits: 2, percentage: 30)
-    tier = resolve(member_booking(credits: 1, accommodation_type: type))
+    group = resolve(member_booking(credits: 1, accommodation_type: type)).first
 
-    assert_equal scoped, tier.record
+    assert_equal scoped, group.tier.record
   end
 
   test "a tier for another lodge or type does not match" do
@@ -95,17 +114,17 @@ class Pricing::DiscountResolverTest < ActiveSupport::TestCase
                           max_credits: 2, percentage: 99)
     build_member_discount(code: "other_type", accommodation_type: build_accommodation_type(code: "catered"),
                           min_credits: 1, max_credits: 2, percentage: 99)
-    tier = resolve(member_booking(credits: 1))
+    group = resolve(member_booking(credits: 1)).first
 
-    assert_equal "RM30", tier.code
+    assert_equal "RM30", group.code
   end
 
   test "an inactive tier is ignored" do
     build_member_discount(code: "inactive", lodge: @lodge, min_credits: 1,
                           max_credits: 2, percentage: 99, active: false)
-    tier = resolve(member_booking(credits: 1))
+    group = resolve(member_booking(credits: 1)).first
 
-    assert_equal "RM30", tier.code
+    assert_equal "RM30", group.code
   end
 
   test "a member with credits and a broken tier table raises" do
@@ -125,6 +144,6 @@ class Pricing::DiscountResolverTest < ActiveSupport::TestCase
   end
 
   def resolve(a_booking)
-    Pricing::DiscountResolver.new(a_booking).call
+    Pricing::ClaimsResolver.new(a_booking).call
   end
 end

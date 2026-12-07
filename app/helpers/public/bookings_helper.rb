@@ -14,6 +14,14 @@ module Public
       kind.to_s.humanize.downcase
     end
 
+    # The label for one bed in the per-bunk work-party picker. Beds of the
+    # same kind are numbered only when there is more than one, so a single
+    # queen reads "Queen" rather than "Queen 1 of 1".
+    def bed_slot_label(kind, index, total)
+      label = "#{bed_kind_label(kind).capitalize} #{index + 1}"
+      total > 1 ? "#{label} of #{total}" : label
+    end
+
     # The truthful status copy. A pending booking has no booking-level
     # payment truth of its own: the payment panel projects the latest
     # CheckoutAttempt state.

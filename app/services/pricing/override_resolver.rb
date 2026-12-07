@@ -11,15 +11,20 @@ module Pricing
   # Matching overrides **stack** in precedence order rather than one
   # winning (decision D1): priority DESC, then lodge scope over
   # accommodation-type scope, then most recently created.
+  #
+  # A tier-restricted override on a booking with several credit groups
+  # applies only when **every** group is in the filter. A special aimed at
+  # RM60 members must not discount a sibling's RM30 bed, and splitting the
+  # override across groups would make `fixed_price` meaningless.
   class OverrideResolver
     # @param booking [Booking]
-    # @param tier [Pricing::DiscountResolver::Tier]
-    def initialize(booking, tier:)
+    # @param groups [Array<Pricing::ClaimsResolver::Group>]
+    def initialize(booking, groups:)
       @booking = booking
-      @tier = tier
+      @groups = groups
     end
 
-    attr_reader :booking, :tier
+    attr_reader :booking, :groups
 
     # The overrides whose scope, dates, basis and tier can match this
     # booking, in precedence order. Whether one applies to a particular
@@ -88,15 +93,8 @@ module Pricing
 
       # A guest — and a member with zero credits — has no tier code, so a
       # tier-restricted override never matches them (domain §3.8, D2).
-      return false if tier_code.nil?
-
-      Array(tier_filter).include?(tier_code)
-    end
-
-    def tier_code
-      return nil if tier.code == "non_member"
-
-      tier.code
+      groups.none? { |group| group.code == "non_member" } &&
+        groups.all? { |group| Array(tier_filter).include?(group.code) }
     end
   end
 end

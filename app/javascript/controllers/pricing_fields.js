@@ -3,11 +3,13 @@
 // request but do not trigger one. Contact details deliberately use neither.
 export function pricingFields(element) {
   return Array.from(element.querySelectorAll("[data-quote-field]"))
+    .filter((field) => !field.disabled)
 }
 
 export function pricingFieldValues(element) {
   return Array.from(element.querySelectorAll("[data-quote-field], [data-quote-include]"))
     .filter((field) => field.name)
+    .filter((field) => !field.disabled)
     .filter((field) => field.type !== "radio" || field.checked)
     .filter((field) => field.type !== "checkbox" || field.checked)
     .map((field) => [ field.name, field.value ])

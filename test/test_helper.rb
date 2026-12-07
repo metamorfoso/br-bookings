@@ -308,13 +308,14 @@ module ActiveSupport
     def build_booking_record(attributes)
       lodge = attributes[:lodge]
       booking_kind = attributes.fetch(:booking_kind, "bed")
+      bed_count = attributes.fetch(:bed_count, 1)
 
-      Booking.new(
+      booking = Booking.new(
         confirmation_token_hash: attributes.fetch(:confirmation_token_hash, SecureRandom.hex(32)),
         booking_kind: booking_kind,
         price_basis: attributes.fetch(:price_basis, booking_kind),
         lodge: lodge,
-        bed_count: attributes.fetch(:bed_count, 1),
+        bed_count: bed_count,
         start_date: attributes.fetch(:start_date, Date.new(2025, 12, 1)),
         end_date: attributes.fetch(:end_date, Date.new(2025, 12, 3)),
         contact_name: attributes.fetch(:contact_name, "Test Booker"),
@@ -323,9 +324,27 @@ module ActiveSupport
         **attributes.except(
           :confirmation_token_hash, :booking_kind, :price_basis,
           :lodge, :bed_count, :start_date, :end_date,
-          :contact_name, :contact_email, :contact_phone
+          :contact_name, :contact_email, :contact_phone,
+          :member_work_party_credits, :credit_claims
         )
       )
+
+      # `member_work_party_credits:` is the shorthand most tests use for "one
+      # claim covering the booking". The real column is gone; tests that
+      # exercise mixed claims pass `credit_claims:` instead.
+      credits = attributes[:member_work_party_credits]
+      if credits.to_i.positive?
+        booking.credit_claims.build(credits: credits, bed_count: bed_count)
+      end
+
+      Array(attributes[:credit_claims]).each do |claim|
+        booking.credit_claims.build(
+          credits: claim[:credits] || claim["credits"],
+          bed_count: claim[:bed_count] || claim["bed_count"]
+        )
+      end
+
+      booking
     end
 
     # A kwargs hash for `BookingCreator.new(**...)` (decision D4 in

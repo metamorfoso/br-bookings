@@ -176,8 +176,8 @@ class Pricing::OverrideResolverTest < ActiveSupport::TestCase
   end
 
   def candidates(booking)
-    tier = Pricing::DiscountResolver.new(booking).call
-    Pricing::OverrideResolver.new(booking, tier: tier).candidates
+    groups = Pricing::ClaimsResolver.new(booking).call
+    Pricing::OverrideResolver.new(booking, groups: groups).candidates
   end
 
   def nights(booking)

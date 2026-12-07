@@ -8,10 +8,16 @@ module Pricing
   # Layers, in order:
   #
   #   1. base        — PricingTable cell, multiplied by beds on the bed basis
-  #   2. member      — MemberDiscount percentage off the base
+  #   2. member      — each credit group's MemberDiscount percentage off its
+  #                    share of the base
   #   3. overrides   — every matching PricingOverride, in precedence order
   #
-  # The check-in date selects the table and the tier for the whole stay
+  # A booking with several credit groups (a family with different
+  # work-party days) splits the base by bed share, so each group is
+  # discounted at its own tier. A booking with no claims has one
+  # zero-percent group and prices exactly as before.
+  #
+  # The check-in date selects the table and the tiers for the whole stay
   # (decision D3); overrides are applied per night by their own dates.
   class Calculator
     # @param booking [Booking]
@@ -35,12 +41,12 @@ module Pricing
     def call
       policy = TargetResolver.new(booking).permitted_policy!
       table = TableResolver.new(booking, policy: policy).call
-      tier = DiscountResolver.new(booking).call
-      resolver = OverrideResolver.new(booking, tier: tier)
+      groups = ClaimsResolver.new(booking).call
+      resolver = OverrideResolver.new(booking, groups: groups)
       overrides = resolver.candidates
 
       nights = booking.night_dates.map do |date|
-        build_night(date, table: table, tier: tier, resolver: resolver, overrides: overrides)
+        build_night(date, table: table, groups: groups, resolver: resolver, overrides: overrides)
       end
 
       Result.new(
@@ -48,7 +54,7 @@ module Pricing
         beds: beds,
         policy: policy,
         table: table,
-        tier: tier,
+        credit_groups: groups,
         nights: nights,
         overrides: overrides
       )
@@ -66,10 +72,11 @@ module Pricing
       @bed_count.nil? ? beds.size : @bed_count
     end
 
-    def build_night(date, table:, tier:, resolver:, overrides:)
+    def build_night(date, table:, groups:, resolver:, overrides:)
       night_type = date.saturday? ? "saturday" : "weekday"
       base = base_price(table, night_type)
-      member_discount = member_discount(base, tier)
+      credit_discounts = credit_discounts(base, groups)
+      member_discount = Amounts.sum(credit_discounts)
       running = base - member_discount
 
       applied = {}
@@ -86,8 +93,9 @@ module Pricing
         beds: bed_count,
         base_price: base,
         price_basis: booking.price_basis,
-        member_discount_pct: tier.percentage,
+        member_discount_pct: effective_percentage(base, member_discount),
         member_discount_amount: member_discount,
+        credit_discounts: credit_discounts,
         override_discount_amount: Amounts.sum(applied.values),
         final_price: running,
         override_discounts: applied
@@ -106,9 +114,25 @@ module Pricing
       booking.price_basis == "bed" ? rate * bed_count : rate
     end
 
-    # Half-up to cents, per night (decision D8).
-    def member_discount(base, tier)
-      Amounts.round(base * Amounts.decimal(tier.percentage) / 100)
+    # One rounded discount per credit group, in group order. Rounding each
+    # group separately keeps the per-claim lines in the summary summing to
+    # the total discount.
+    def credit_discounts(base, groups)
+      total_beds = Amounts.decimal(groups.sum(&:beds))
+
+      groups.map do |group|
+        share = Amounts.decimal(group.beds) / total_beds
+        Amounts.round(base * share * Amounts.decimal(group.percentage) / 100)
+      end
+    end
+
+    # The blended percentage the snapshot records for the night, so a
+    # mixed party still has one number to show. Two decimals is display
+    # precision; the money above is computed per group.
+    def effective_percentage(base, member_discount)
+      return BigDecimal("0") if Amounts.decimal(base).zero?
+
+      (Amounts.decimal(member_discount) / Amounts.decimal(base) * 100).round(2)
     end
   end
 end

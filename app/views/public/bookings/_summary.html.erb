@@ -13,8 +13,19 @@
       <dd><%= money(quote.base_price) %></dd>
 
       <% if quote.member_discount_amount.positive? %>
-        <dt>Member discount</dt>
-        <dd>−<%= money(quote.member_discount_amount) %></dd>
+        <% claims = quote.credit_claims.select { |claim| claim.amount.positive? } %>
+        <% if claims.size == 1 %>
+          <% claim = claims.first %>
+          <dt>Member discount (<%= claim.code %>)</dt>
+          <dd>−<%= money(claim.amount) %></dd>
+        <% else %>
+          <dt>Member discount</dt>
+          <dd>−<%= money(quote.member_discount_amount) %></dd>
+          <% claims.each do |claim| %>
+            <dt class="sub"><%= claim.code %> (<%= pluralize(claim.beds, "bed") %>)</dt>
+            <dd class="sub">−<%= money(claim.amount) %></dd>
+          <% end %>
+        <% end %>
       <% end %>
 
       <% if quote.override_discount_amount.positive? %>

@@ -109,7 +109,7 @@ class PublicBookingFlowTest < ActionDispatch::IntegrationTest
       assert_response :see_other
       booking = Booking.order(:created_at).last
       assert booking.is_member_booking?
-      assert_equal 6, booking.member_work_party_credits
+      assert_equal [ 6 ], booking.credit_claims.map(&:credits)
       assert_operator booking.discount_amount, :>, 0
     end
   end

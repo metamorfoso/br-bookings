@@ -7,7 +7,7 @@ module Snapshots
   # without it the base price is unexplainable six months later.
   class PricingSnapshot < Snapshot
     # The registered readers, keyed by snapshot version.
-    VERSIONS = { 1 => PricingSnapshotV1 }.freeze
+    VERSIONS = { 1 => PricingSnapshotV1, 2 => PricingSnapshotV2 }.freeze
 
     def self.versions
       VERSIONS

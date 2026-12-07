@@ -21,6 +21,7 @@ module Public
     # Failures the member can fix by changing the form.
     FORM_ERRORS = [
       EmptyBedRequest, InvalidBedRequest, InvalidMemberTierCode,
+      IncompleteWorkPartyClaims,
       AccommodationTypeNotOffered, NoActiveBeds, LodgeNotBookable,
       LodgeBookingTakesNoRequest
     ].freeze
@@ -59,6 +60,22 @@ module Public
       member_tiers.map { |tier| [ "#{tier.code} — #{tier.display_name}", tier.code ] }
     end
 
+    # Whether the member is splitting codes across beds rather than using
+    # one code for the whole booking. Inferred from the request, so the
+    # form stays open after a failed submit.
+    def per_bunk_mode?
+      per_bunk_selections.present?
+    end
+
+    # The code chosen for one bed, for re-rendering the per-bed selects.
+    #
+    # @param kind [String] the bed kind
+    # @param index [Integer] the zero-based bed index within that kind
+    # @return [String, nil]
+    def per_bunk_code_for(kind, index)
+      per_bunk_selections&.fetch("#{kind}-#{index}", nil)
+    end
+
     def accommodation_type
       @accommodation_type ||= begin
         id = params[:accommodation_type_id]
@@ -77,6 +94,19 @@ module Public
       return nil if requests.nil?
 
       requests[kind.to_s]
+    end
+
+    # The per-bed form keys, in the order the form renders them: every bed
+    # of the first kind, then every bed of the next. Public because the
+    # form template renders one work-party select per key.
+    #
+    # @return [Array<String>] e.g. `["bunk-0", "bunk-1", "queen-0"]`
+    def bed_slots
+      return [] unless booking_kind == "bed"
+
+      requests.flat_map do |kind, count|
+        Array.new(count.to_i) { |index| "#{kind}-#{index}" }
+      end
     end
 
     # The cancellation windows a guest can act on for the selected stay.
@@ -226,24 +256,72 @@ module Public
         requests: requests,
         accommodation_type: accommodation_type,
         is_member_booking: member_verified?,
-        member_work_party_credits: normalized_credits,
+        credit_claims: credit_claims,
         special_notes: params[:special_notes]
       }
     end
 
-    # A guest's code is ignored entirely. A member selects one of the
-    # active work-party tier codes; the tier's lower credit bound is what
-    # the booking stores, so the existing credit-range pricing applies.
-    def normalized_credits
-      return nil unless member_verified?
+    # A guest's codes are ignored entirely. A member either selects one of
+    # the active work-party tier codes for the whole booking, or one per
+    # bed. Equal codes aggregate into a single claim, because pricing only
+    # needs a count per tier.
+    #
+    # @return [Array<Hash>] `[{credits:, bed_count:}]`
+    def credit_claims
+      @credit_claims ||= claimed_beds_by_tier.map do |credits, beds|
+        { credits: credits, bed_count: beds }
+      end
+    end
 
-      code = params[:member_work_party_code].to_s.strip
-      return nil if code.blank?
+    # @return [Hash{Integer => Integer}] claimed beds keyed by tier credits
+    def claimed_beds_by_tier
+      codes = claimed_codes
+      return {} if codes.empty?
 
+      codes.reject(&:blank?).each_with_object({}) do |code, counts|
+        credits = tier_credits_for(code)
+        counts[credits] = counts.fetch(credits, 0) + 1
+      end
+    end
+
+    # The codes claimed, one entry per bed, or empty when nothing was
+    # claimed. A single code is expanded to one entry per requested bed.
+    def claimed_codes
+      return [] unless member_verified?
+
+      if per_bunk_mode?
+        slots = bed_slots
+        missing = slots.reject { |slot| per_bunk_selections.key?(slot) }
+        raise IncompleteWorkPartyClaims if missing.any?
+
+        slots.map { |slot| per_bunk_selections[slot].to_s.strip }
+      else
+        code = params[:member_work_party_code].to_s.strip
+        code.blank? ? [] : [ code ] * total_beds
+      end
+    end
+
+    def tier_credits_for(code)
       tier = member_tiers.find { |candidate| candidate.code == code }
       raise InvalidMemberTierCode.new(code: code) if tier.nil?
 
       tier.min_credits
+    end
+
+    def total_beds
+      return 1 unless booking_kind == "bed"
+
+      requests.values.sum { |count| count.to_i }
+    end
+
+    def per_bunk_selections
+      return nil unless booking_kind == "bed"
+
+      raw = params[:per_bunk_codes]
+      return nil if raw.blank?
+
+      hash = raw.respond_to?(:to_unsafe_h) ? raw.to_unsafe_h : raw.to_h
+      hash.stringify_keys
     end
 
     def member_tiers

@@ -141,18 +141,19 @@ class Pricing::CalculatorTest < ActiveSupport::TestCase
     assert_equal "bed.*", mixed.dig("base_pricing", "matched_cell")
   end
 
-  test "member_discount carries the tier fields" do
-    snapshot = calculate(member_booking).snapshot
-    discount = snapshot.fetch("member_discount")
+  test "member_discount carries the tier fields per claim" do
+    snapshot = calculate(member_booking(bed_count: 2)).snapshot
+    claim = snapshot.fetch("member_discount").fetch("claims").first
     tier = MemberDiscount.find_by!(code: "RM60")
 
-    assert_equal "RM60", discount.fetch("tier_code")
-    assert_equal tier.display_name, discount.fetch("tier_display_name")
-    assert_equal tier.description, discount.fetch("tier_description")
-    assert_equal 30, discount.fetch("percentage")
-    assert_equal tier.id, discount.fetch("rule_id")
-    assert discount.fetch("rule_was_default")
-    assert_equal 6, discount.fetch("claimed_credits")
+    assert_equal "RM60", claim.fetch("tier_code")
+    assert_equal tier.display_name, claim.fetch("tier_display_name")
+    assert_equal tier.description, claim.fetch("tier_description")
+    assert_equal 30, claim.fetch("percentage")
+    assert_equal tier.id, claim.fetch("rule_id")
+    assert claim.fetch("rule_was_default")
+    assert_equal 6, claim.fetch("credits")
+    assert_equal 2, claim.fetch("beds")
   end
 
   test "overrides_applied aggregates an override across the nights it hits" do
@@ -191,7 +192,7 @@ class Pricing::CalculatorTest < ActiveSupport::TestCase
 
   test "the pricing snapshot round-trips through its reader" do
     result = calculate(member_booking)
-    parsed = Snapshots::PricingSnapshot.from_h(result.snapshot, version: 1)
+    parsed = Snapshots::PricingSnapshot.from_h(result.snapshot, version: Pricing::SnapshotBuilder::SNAPSHOT_VERSION)
 
     assert_equal BigDecimal("98.00"), parsed.total
     assert_equal 2, parsed.beds_occupied
@@ -200,11 +201,13 @@ class Pricing::CalculatorTest < ActiveSupport::TestCase
 
   test "the discount snapshot round-trips through its reader" do
     result = calculate(member_booking)
-    parsed = Snapshots::DiscountSnapshot.from_h(result.discount_snapshot, version: 1)
+    parsed = Snapshots::DiscountSnapshot.from_h(result.discount_snapshot,
+                                               version: Pricing::SnapshotBuilder::SNAPSHOT_VERSION)
+    claim = parsed.claims.first
 
-    assert_equal "RM60", parsed.tier_code
-    assert_equal 6, parsed.claimed_credits
-    assert_equal 30, parsed.percentage
+    assert_equal "RM60", claim.fetch("tier_code")
+    assert_equal 6, claim.fetch("credits")
+    assert_equal 30, claim.fetch("percentage")
   end
 
   test "bed_count prices the same mix before allocation" do
@@ -214,6 +217,44 @@ class Pricing::CalculatorTest < ActiveSupport::TestCase
     assert_equal allocated.total, quoted.total
     assert_equal allocated.base_price, quoted.base_price
     assert_equal 2, quoted.nights.first.beds
+  end
+
+  test "a mixed party discounts each claim's own share at its own tier" do
+    mixed = booking(bed_count: 2, is_member_booking: true, credit_claims: [
+      { credits: 6, bed_count: 1 },
+      { credits: 1, bed_count: 1 }
+    ])
+    night = calculate(mixed).nights.first
+
+    # 140 base. RM60 gets 30% of its 70 share (21), RM30 gets 5% of 70 (3.50).
+    assert_equal BigDecimal("24.50"), night.member_discount_amount
+    assert_equal BigDecimal("115.50"), night.final_price
+    assert_equal [ BigDecimal("21.00"), BigDecimal("3.50") ], night.credit_discounts
+  end
+
+  test "a tier-restricted override needs every claim in its filter" do
+    build_pricing_override(lodge: @lodge, effect_type: "percentage_off", effect_value: 10,
+                           applies_to_member_tiers: [ "RM60" ])
+    mixed = booking(bed_count: 2, is_member_booking: true, credit_claims: [
+      { credits: 6, bed_count: 1 },
+      { credits: 1, bed_count: 1 }
+    ])
+
+    night = calculate(mixed).nights.first
+
+    assert_equal BigDecimal("0.00"), night.override_discount_amount
+  end
+
+  test "a tier-restricted override applies when every claim shares the tier" do
+    build_pricing_override(lodge: @lodge, effect_type: "percentage_off", effect_value: 10,
+                           applies_to_member_tiers: [ "RM60" ])
+    booking = booking(bed_count: 2, is_member_booking: true, credit_claims: [
+      { credits: 6, bed_count: 2 }
+    ])
+
+    night = calculate(booking).nights.first
+
+    assert_equal BigDecimal("9.80"), night.override_discount_amount
   end
 
   private

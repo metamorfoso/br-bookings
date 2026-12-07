@@ -10,20 +10,21 @@ module Pricing
     # @param beds [Array<Bed>] allocated beds, in allocation order
     # @param policy [Policy] the policy in force
     # @param table [PricingTable] the selected rate card
-    # @param tier [Pricing::DiscountResolver::Tier] the selected discount tier
+    # @param credit_groups [Array<Pricing::ClaimsResolver::Group>] the
+    #   resolved work-party claims, one discount applied per group per night
     # @param nights [Array<Pricing::Night>]
     # @param overrides [Array<PricingOverride>] candidates in precedence order
-    def initialize(booking:, beds:, policy:, table:, tier:, nights:, overrides:)
+    def initialize(booking:, beds:, policy:, table:, credit_groups:, nights:, overrides:)
       @booking = booking
       @beds = beds
       @policy = policy
       @table = table
-      @tier = tier
+      @credit_groups = credit_groups
       @nights = nights
       @overrides = overrides
     end
 
-    attr_reader :booking, :beds, :policy, :table, :tier, :nights, :overrides
+    attr_reader :booking, :beds, :policy, :table, :credit_groups, :nights, :overrides
 
     # The pre-discount price: the sum of the per-night base prices.
     def base_price
@@ -36,6 +37,17 @@ module Pricing
 
     def override_discount_amount
       Amounts.sum(nights.map(&:override_discount_amount))
+    end
+
+    # The member discount per credit group, summed across nights and
+    # aligned with `credit_groups`. This is what the booking summary shows
+    # one line per, so a mixed party explains its own price.
+    #
+    # @return [Array<BigDecimal>]
+    def member_discounts_by_group
+      @member_discounts_by_group ||= credit_groups.each_index.map do |index|
+        Amounts.sum(nights.map { |night| night.credit_discounts[index] })
+      end
     end
 
     # Everything taken off `base_price` to reach `total`.

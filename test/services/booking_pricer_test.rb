@@ -26,10 +26,10 @@ class BookingPricerTest < ActiveSupport::TestCase
     booking = price
 
     assert booking.priced?
-    assert_equal 1, booking.pricing_snapshot_version
-    assert_equal 1, booking.discount_snapshot_version
+    assert_equal 2, booking.pricing_snapshot_version
+    assert_equal 2, booking.discount_snapshot_version
     assert_equal "bed", booking.pricing_snapshot!.price_basis
-    assert_equal "non_member", booking.discount_snapshot!.tier_code
+    assert_equal "non_member", booking.discount_snapshot!.claims.first["tier_code"]
   end
 
   test "creates one line item per night with the basis kind and order" do

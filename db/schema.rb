@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_05_000003) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_07_000000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -88,6 +88,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_000003) do
     t.index ["refund_payment_id"], name: "index_booking_cancellations_on_refund_payment_id"
   end
 
+  create_table "booking_credit_claims", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "booking_id", null: false
+    t.integer "bed_count", null: false
+    t.integer "credits", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["booking_id"], name: "index_booking_credit_claims_on_booking_id"
+  end
+
   create_table "booking_events", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.uuid "booking_id", null: false
     t.integer "event_type", null: false
@@ -116,7 +125,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_000003) do
     t.string "contact_email", null: false
     t.string "contact_phone", null: false
     t.boolean "is_member_booking", default: false, null: false
-    t.integer "member_work_party_credits"
     t.decimal "base_price", precision: 10, scale: 2, default: "0.0", null: false
     t.decimal "discount_amount", precision: 10, scale: 2, default: "0.0", null: false
     t.decimal "total", precision: 10, scale: 2, default: "0.0", null: false
@@ -374,6 +382,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_000003) do
   add_foreign_key "booking_cancellations", "admin_users", column: "cancelled_by_admin_id"
   add_foreign_key "booking_cancellations", "bookings"
   add_foreign_key "booking_cancellations", "payments", column: "refund_payment_id"
+  add_foreign_key "booking_credit_claims", "bookings"
   add_foreign_key "booking_events", "bookings"
   add_foreign_key "bookings", "accommodation_types"
   add_foreign_key "bookings", "admin_users", column: "approved_by_admin_id"

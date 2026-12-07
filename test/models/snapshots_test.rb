@@ -50,7 +50,7 @@ class SnapshotsTest < ActiveSupport::TestCase
 
   test "an unknown pricing snapshot version is rejected" do
     assert_raises Snapshots::Snapshot::ShapeError do
-      Snapshots::PricingSnapshot.from_h(pricing_snapshot_payload, version: 2)
+      Snapshots::PricingSnapshot.from_h(pricing_snapshot_payload, version: 99)
     end
   end
 
@@ -65,8 +65,11 @@ class SnapshotsTest < ActiveSupport::TestCase
     assert_equal "160.00", nights.first["base_price"]
   end
 
-  test "the pricing snapshot version registry holds version one" do
-    assert_equal({ 1 => Snapshots::PricingSnapshotV1 }, Snapshots::PricingSnapshot.versions)
+  test "the pricing snapshot version registry holds both readers" do
+    assert_equal(
+      { 1 => Snapshots::PricingSnapshotV1, 2 => Snapshots::PricingSnapshotV2 },
+      Snapshots::PricingSnapshot.versions
+    )
   end
 
   # --- DiscountSnapshot (domain §6.1) -------------------------------------

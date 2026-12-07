@@ -14,6 +14,8 @@ module Pricing
     :price_basis,
     :member_discount_pct,
     :member_discount_amount,
+    # One discount per credit group, aligned with `Result#credit_groups`.
+    :credit_discounts,
     :override_discount_amount,
     :final_price,
     :override_discounts,

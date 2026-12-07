@@ -73,6 +73,10 @@ class Booking < ApplicationRecord
   # What was asked for: which bed kinds, and how many of each (domain
   # §3.9a). The rows are written together and never changed.
   has_many :bed_requests, class_name: "BookingBedRequest", dependent: :destroy
+  # Which beds claim which work-party tier (domain §3.14). Empty means no
+  # credits were claimed, which prices as the non-member tier.
+  has_many :credit_claims, class_name: "BookingCreditClaim", dependent: :destroy,
+                           inverse_of: :booking
   has_many :bed_assignments, dependent: :destroy
   has_many :beds, through: :bed_assignments
   has_many :payments, dependent: :destroy
@@ -95,6 +99,7 @@ class Booking < ApplicationRecord
   validates :booking_kind, inclusion: { in: BOOKING_KINDS }
   validates :currency, presence: true
   validate :end_date_after_start_date
+  validate :credit_claims_cover_bed_count
 
   before_validation :normalize_contact_email
   before_validation :assign_reference, on: :create
@@ -436,5 +441,19 @@ class Booking < ApplicationRecord
     return if end_date > start_date
 
     errors.add(:end_date, "must be after start_date")
+  end
+
+  # Claims describe a split of the beds the booking requests, so together
+  # they must cover exactly that many. A lodge booking has no per-bed
+  # request, so its single claim is a share of one price and is not counted
+  # against `bed_count`.
+  def credit_claims_cover_bed_count
+    return if credit_claims.empty?
+    return unless booking_kind == "bed"
+
+    claimed = credit_claims.sum { |claim| claim.bed_count.to_i }
+    return if claimed == bed_count.to_i
+
+    errors.add(:credit_claims, "must cover every bed in the booking")
   end
 end

@@ -122,8 +122,8 @@ class BookingFlowTest < ApplicationSystemTestCase
     booking = Booking.order(:created_at).last
     assert_predicate booking, :pending_payment?
     assert booking.is_member_booking?
-    assert_equal 6, booking.member_work_party_credits
-    assert_equal "RM60", booking.discount_snapshot["tier_code"]
+    assert_equal [ 6 ], booking.credit_claims.map(&:credits)
+    assert_equal [ "RM60" ], booking.discount_snapshot["claims"].map { |claim| claim["tier_code"] }
     assert_operator booking.discount_amount, :>, 0
 
     click_button "Pay now (test)"
@@ -131,6 +131,51 @@ class BookingFlowTest < ApplicationSystemTestCase
     assert_text "Your booking is confirmed."
     assert_text booking.reference
     assert_predicate booking.reload, :confirmed?
+  ensure
+    ENV["MEMBER_BOOKING_CREDENTIAL"] = previous
+  end
+
+  test "a member gives each bunk its own work-party code" do
+    previous = ENV["MEMBER_BOOKING_CREDENTIAL"]
+    ENV["MEMBER_BOOKING_CREDENTIAL"] = "s3cret"
+
+    visit availability_lodge_path(
+      @lodge,
+      start_date: START.iso8601,
+      end_date: (START + 1).iso8601
+    )
+
+    find("summary", text: "Member sign in").click
+    fill_in "Member credential", with: "s3cret"
+    click_button "Enter member mode"
+
+    fill_in "Name", with: "E2E Family"
+    fill_in "Email", with: "family@example.com"
+    fill_in "Phone", with: "021 555 0102"
+
+    find("input[name='bed_counts[bunk]']").set("2")
+    click_button "Use different code per bunk?"
+
+    assert_selector "select[name='per_bunk_codes[bunk-0]']"
+    assert_no_field "Work-party credit code"
+
+    find("select[name='per_bunk_codes[bunk-0]']").select("RM60 — 6 days work party")
+    find("select[name='per_bunk_codes[bunk-1]']").select("RM30 — 0 days work party")
+
+    # The summary shows one discount line per code, which is the point of
+    # letting the booking carry a mixed party.
+    assert_text "RM60 (1 bed)"
+    assert_text "RM30 (1 bed)"
+
+    click_button "Go to payment"
+
+    assert_current_path stub_booking_payment_path, ignore_query: true
+
+    booking = Booking.order(:created_at).last
+    assert_equal [ 6, 1 ], booking.credit_claims.map(&:credits)
+    assert_equal [ 1, 1 ], booking.credit_claims.map(&:bed_count)
+    assert_equal %w[RM60 RM30],
+                 booking.discount_snapshot["claims"].map { |claim| claim["tier_code"] }
   ensure
     ENV["MEMBER_BOOKING_CREDENTIAL"] = previous
   end

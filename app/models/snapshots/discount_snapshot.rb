@@ -3,7 +3,7 @@ module Snapshots
   # registered for its version (domain §6.1, decision 1c in
   # architecture/04-implementation-plan.md).
   class DiscountSnapshot < Snapshot
-    VERSIONS = { 1 => DiscountSnapshotV1 }.freeze
+    VERSIONS = { 1 => DiscountSnapshotV1, 2 => DiscountSnapshotV2 }.freeze
 
     def self.versions
       VERSIONS

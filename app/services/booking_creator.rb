@@ -50,12 +50,13 @@ class BookingCreator
   # @param requests [Hash, Array, nil] `{kind => count}` or `[ [kind, count], ... ]`
   # @param accommodation_type [AccommodationType, nil] an optional offered type
   # @param is_member_booking [Boolean] whether the booker is a member
-  # @param member_work_party_credits [Integer, nil] member credits to claim
+  # @param credit_claims [Array<Hash>, nil] work-party claims, each
+  #   `{credits:, bed_count:}`. Empty or nil means no credits were claimed.
   # @param special_notes [String, nil] free-text notes
   def initialize(lodge:, booking_kind:, start_date:, end_date:,
                  contact_name:, contact_email:, contact_phone:,
                  requests: nil, accommodation_type: nil, is_member_booking: false,
-                 member_work_party_credits: nil, special_notes: nil)
+                 credit_claims: nil, special_notes: nil)
     @lodge = lodge
     @booking_kind = booking_kind
     @start_date = start_date
@@ -66,14 +67,14 @@ class BookingCreator
     @requests = requests
     @accommodation_type = accommodation_type
     @is_member_booking = is_member_booking
-    @member_work_party_credits = member_work_party_credits
+    @credit_claims = credit_claims
     @special_notes = special_notes
   end
 
   attr_reader :lodge, :booking_kind, :start_date, :end_date,
               :contact_name, :contact_email, :contact_phone, :requests,
               :accommodation_type, :is_member_booking,
-              :member_work_party_credits, :special_notes
+              :credit_claims, :special_notes
 
   # The memoised, unsaved booking with its derived attributes and built
   # request rows. The public form uses this to render validation errors
@@ -86,6 +87,7 @@ class BookingCreator
       guard_accommodation_type!
       booking = Booking.new(base_attributes)
       assign_request_rows(booking)
+      assign_credit_claims(booking)
       booking
     end
   end
@@ -149,7 +151,6 @@ class BookingCreator
       contact_phone: contact_phone,
       accommodation_type: accommodation_type,
       is_member_booking: is_member_booking,
-      member_work_party_credits: member_work_party_credits,
       special_notes: special_notes,
       currency: Booking::CURRENCY,
       requires_admin_approval: booking_kind == "lodge"
@@ -178,6 +179,18 @@ class BookingCreator
       raise NoActiveBeds.new(lodge: lodge) if active_beds.zero?
 
       booking.bed_count = active_beds
+    end
+  end
+
+  # Builds the credit claims as unsaved children so the form's read-only
+  # quote can price them before anything is persisted. Guests claim
+  # nothing; the form already filters them out.
+  def assign_credit_claims(booking)
+    Array(credit_claims).each do |claim|
+      booking.credit_claims.build(
+        credits: claim[:credits] || claim["credits"],
+        bed_count: claim[:bed_count] || claim["bed_count"]
+      )
     end
   end
 

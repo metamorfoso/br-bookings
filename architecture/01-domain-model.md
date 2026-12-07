@@ -790,7 +790,7 @@ The central record. Captures everything about a reservation.
 | `contact_email` | string | **always required, for every booking including members** — normalised (trimmed, lowercased). The orchestration channel for the booking *and* the de facto identifier of the booking owner. |
 | `contact_phone` | string | required |
 | `is_member_booking` | bool | true if shared credential was used |
-| `member_work_party_credits` | int, nullable | self-declared; honour system |
+| ~~`member_work_party_credits`~~ | — | **replaced by `BookingCreditClaim`** (§3.14a). A booking made for a family can carry one claim per group of beds at the same credit code. |
 | `base_price` | decimal | total before discount |
 | `discount_amount` | decimal | total discount applied |
 | `total` | decimal | final amount charged |
@@ -1184,8 +1184,31 @@ LIMIT 1
 **The lookup must be scoped to the booking type.** A guest booking is
 not in a member tier and must not receive a member discount. The
 resolver therefore applies the `MemberDiscount` lookup only when
-`Booking.is_member_booking` is true; a guest's `member_work_party_credits`
-is ignored entirely, whatever the member entered on the form.
+`Booking.is_member_booking` is true; a guest's claimed credits are
+ignored entirely, whatever the member entered on the form.
+
+#### 3.14a BookingCreditClaim
+
+One group of beds claiming one credit tier. A booking for a family can
+carry several claims, so each member's work-party days discount their own
+beds without splitting the booking.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | UUID | |
+| `booking_id` | FK → Booking | |
+| `credits` | int | the tier's `min_credits`, resolved from the code the member chose |
+| `bed_count` | int | beds covered by this claim; sums to `Booking.bed_count` on a bed booking |
+
+The form collects one code per bed and aggregates equal codes into one
+claim, because pricing only needs a count per tier. A booking with no
+claims prices as `non_member`.
+
+Per night, the base splits across claims by their bed share and each
+share takes its own tier's percentage. A `PricingOverride` restricted by
+`applies_to_member_tiers` applies only when **every** claim is in its
+filter and none is `non_member`; a special aimed at one tier must not
+discount a sibling's bed.
 
 #### Default seed data
 
@@ -1883,25 +1906,38 @@ Admins can filter the audit trail by event_type.
 
 ### 6.1 `Booking.discount_snapshot`
 
+Version 2 (current), one row per work-party claim:
+
 ```json
 {
-  "tier_code": "RM60",
-  "tier_display_name": "6 days work party",
-  "tier_description": "You've done 6 working bee days this year, so you qualify for a 30% discount.",
-  "claimed_credits": 6,
-  "percentage": 30,
-  "rule_id": "uuid",
-  "rule_was_default": true,
-  "computed_at": "2025-11-15T10:30:00Z"
+  "computed_at": "2025-11-15T10:30:00Z",
+  "claims": [
+    {
+      "credits": 6,
+      "beds": 2,
+      "tier_code": "RM60",
+      "tier_display_name": "6 days work party",
+      "tier_description": "You've done 6 working bee days this year, so you qualify for a 30% discount.",
+      "percentage": 30,
+      "rule_id": "uuid",
+      "rule_was_default": true,
+      "discount_amount": "60.00"
+    }
+  ]
 }
 ```
 
-Captures what discount was applied. `claimed_credits` records the
-honour-system input. `rule_id` and `rule_was_default` flag whether a
-specific override or a system default was used.
+Captures what discount was applied. `credits` records the honour-system
+input, `rule_id` and `rule_was_default` flag whether a specific rule or a
+system default was used, and `discount_amount` is the money that claim
+saved across the stay.
 
 `tier_description` is stored so the booker-facing explanation remains
 accurate on old bookings even if the rule is later reworded or retired.
+
+Version 1 recorded a single tier at the top level. It is still readable
+through `Snapshots::DiscountSnapshotV1`; records keep the version they
+were written with.
 
 ### 6.2 `Booking.pricing_snapshot`
 
@@ -1933,13 +1969,20 @@ basis applied, which `MemberDiscount` tier applied, which
     "policy_pricing_table_id": null
   },
   "member_discount": {
-    "tier_code": "RM60",
-    "tier_display_name": "6 days work party",
-    "tier_description": "You've done 6 working bee days this year, so you qualify for a 30% discount.",
-    "percentage": 30,
-    "rule_id": "uuid",
-    "rule_was_default": true,
-    "claimed_credits": 6
+    "effective_percentage": 30.0,
+    "claims": [
+      {
+        "credits": 6,
+        "beds": 3,
+        "tier_code": "RM60",
+        "tier_display_name": "6 days work party",
+        "tier_description": "You've done 6 working bee days this year, so you qualify for a 30% discount.",
+        "percentage": 30,
+        "rule_id": "uuid",
+        "rule_was_default": true,
+        "discount_amount": "135.00"
+      }
+    ]
   },
   "overrides_applied": [
     {

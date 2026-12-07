@@ -50,7 +50,7 @@ class Public::BookingFormTest < ActiveSupport::TestCase
     review = form.review
 
     refute review.booking.is_member_booking?
-    assert_nil review.booking.member_work_party_credits
+    assert_empty review.booking.credit_claims
   end
 
   test "member status comes from the session, never a form param" do
@@ -60,7 +60,8 @@ class Public::BookingFormTest < ActiveSupport::TestCase
     review = form.review
 
     assert review.booking.is_member_booking?
-    assert_equal 6, review.booking.member_work_party_credits
+    assert_equal [ 6 ], review.booking.credit_claims.map(&:credits)
+    assert_equal [ 2 ], review.booking.credit_claims.map(&:bed_count)
   end
 
   test "a tier code is stored as that tier's minimum credits" do
@@ -68,7 +69,7 @@ class Public::BookingFormTest < ActiveSupport::TestCase
 
     review = form.review
 
-    assert_equal 4, review.booking.member_work_party_credits
+    assert_equal [ 4 ], review.booking.credit_claims.map(&:credits)
   end
 
   test "a blank code claims no credits" do
@@ -77,7 +78,68 @@ class Public::BookingFormTest < ActiveSupport::TestCase
     review = form.review
 
     assert review.booking.is_member_booking?
-    assert_nil review.booking.member_work_party_credits
+    assert_empty review.booking.credit_claims
+  end
+
+  test "per-bunk codes aggregate into one claim per tier" do
+    form = build_form(
+      member_verified: true,
+      per_bunk_codes: { "bunk-0" => "RM60", "double-0" => "RM60" }
+    )
+
+    review = form.review
+
+    assert_equal 1, review.booking.credit_claims.size
+    assert_equal 6, review.booking.credit_claims.first.credits
+    assert_equal 2, review.booking.credit_claims.first.bed_count
+  end
+
+  test "per-bunk codes keep different tiers apart" do
+    form = build_form(
+      member_verified: true,
+      per_bunk_codes: { "bunk-0" => "RM60", "double-0" => "RM30" }
+    )
+
+    review = form.review
+
+    claims = review.booking.credit_claims
+    assert_equal [ 6, 1 ], claims.map(&:credits)
+    assert_equal [ 1, 1 ], claims.map(&:bed_count)
+  end
+
+  test "a per-bunk split missing a bed is refused" do
+    form = build_form(
+      member_verified: true,
+      per_bunk_codes: { "bunk-0" => "RM60" }
+    )
+
+    assert_nil form.review
+
+    assert_equal :invalid, form.outcome
+    assert_includes form.errors, "Choose a work-party code for every bed, or use one code for all of them."
+  end
+
+  test "a blank per-bunk code means no credits for that bed" do
+    form = build_form(
+      member_verified: true,
+      per_bunk_codes: { "bunk-0" => "RM60", "double-0" => "" }
+    )
+
+    review = form.review
+
+    claims = review.booking.credit_claims
+    assert_equal [ 6 ], claims.map(&:credits)
+    assert_equal [ 1 ], claims.map(&:bed_count)
+  end
+
+  test "an unknown per-bunk code is refused" do
+    form = build_form(
+      member_verified: true,
+      per_bunk_codes: { "bunk-0" => "RM60", "double-0" => "NOPE" }
+    )
+
+    assert_nil form.review
+    assert_includes form.errors, "That work party code is not recognised."
   end
 
   test "an unknown work party code is refused" do

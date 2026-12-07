@@ -229,6 +229,42 @@ button {
   align-items: center;
 }
 
+/* Per-bunk work-party codes: one labeled row per bed. */
+.credit-bed-hint {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.credit-bed-rows {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+
+.credit-bed-row {
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  padding: 0.5rem 0.65rem;
+}
+
+.credit-bed-label {
+  font-size: 0.9rem;
+}
+
+.text-button {
+  justify-self: start;
+  min-height: 2.75rem;
+  padding: 0.5rem 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 500;
+  cursor: pointer;
+}
+
 .booking-summary {
   border: 1px solid var(--line);
   border-radius: 0.5rem;
@@ -288,6 +324,13 @@ button {
   font-weight: 700;
   border-top: 1px solid var(--line);
   padding-top: 0.35rem;
+}
+
+/* One row per work-party code under the member discount total. */
+.price-breakdown .sub {
+  padding-left: 0.85rem;
+  color: var(--muted);
+  font-size: 0.9rem;
 }
 
 .confirm-button {
