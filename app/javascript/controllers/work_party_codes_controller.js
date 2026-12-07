@@ -20,6 +20,7 @@ export default class extends Controller {
     this.form?.addEventListener("input", this.onBedCountChange)
     this.form?.addEventListener("change", this.onBedCountChange)
 
+    this.syncBedCount()
     this.applySplit(this.isSplit())
   }
 
@@ -29,7 +30,10 @@ export default class extends Controller {
   }
 
   onBedCountChange(event) {
-    if (event.target.matches("input[name^='bed_counts[']")) this.rebuild()
+    if (!event.target.matches("input[name^='bed_counts[']")) return
+
+    this.syncBedCount()
+    this.rebuild()
   }
 
   toggle() {
@@ -39,6 +43,29 @@ export default class extends Controller {
 
   isSplit() {
     return !this.splitTarget.hidden
+  }
+
+  // A split only makes sense for more than one bed. The toggle is hidden
+  // for zero or one bed, and a booking that drops to one bed while split
+  // falls back to the single code, keeping the bed's current choice.
+  syncBedCount() {
+    const multi = this.bedTotal() > 1
+
+    if (this.hasToggleTarget) this.toggleTarget.hidden = !multi
+    if (!multi && this.isSplit()) this.collapseToSingle()
+  }
+
+  collapseToSingle() {
+    const [first] = this.perBedSelects()
+    if (first) this.singleSelectTarget.value = first.value
+
+    this.applySplit(false)
+  }
+
+  bedTotal() {
+    return this.bedCountInputs().reduce((total, input) => {
+      return total + Math.max(0, parseInt(input.value, 10) || 0)
+    }, 0)
   }
 
   // Shows or hides the two modes without re-pricing. The per-bed selects
@@ -56,9 +83,11 @@ export default class extends Controller {
       this.perBedSelects().forEach((select) => { select.disabled = true })
     }
 
-    this.toggleTarget.textContent = split
-      ? "Use same code for every bed"
-      : "Use different code per bunk?"
+    if (this.hasToggleTarget) {
+      this.toggleTarget.textContent = split
+        ? "Use the same code for all beds"
+        : "Use a specific code for each bed"
+    }
   }
 
   // Rebuilds one row per bed from the current bed counts. Called on connect

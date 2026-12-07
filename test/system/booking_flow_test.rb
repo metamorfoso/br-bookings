@@ -153,11 +153,15 @@ class BookingFlowTest < ApplicationSystemTestCase
     fill_in "Email", with: "family@example.com"
     fill_in "Phone", with: "021 555 0102"
 
+    assert_no_button "Use a specific code for each bed"
+
     find("input[name='bed_counts[bunk]']").set("2")
-    click_button "Use different code per bunk?"
+    assert_button "Use a specific code for each bed"
+    click_button "Use a specific code for each bed"
 
     assert_selector "select[name='per_bunk_codes[bunk-0]']"
     assert_no_field "Work-party credit code"
+    assert_button "Use the same code for all beds"
 
     find("select[name='per_bunk_codes[bunk-0]']").select("RM60 — 6 days work party")
     find("select[name='per_bunk_codes[bunk-1]']").select("RM30 — 0 days work party")
@@ -176,6 +180,33 @@ class BookingFlowTest < ApplicationSystemTestCase
     assert_equal [ 1, 1 ], booking.credit_claims.map(&:bed_count)
     assert_equal %w[RM60 RM30],
                  booking.discount_snapshot["claims"].map { |claim| claim["tier_code"] }
+  ensure
+    ENV["MEMBER_BOOKING_CREDENTIAL"] = previous
+  end
+
+  test "a split falls back to one code when the party shrinks to one bed" do
+    previous = ENV["MEMBER_BOOKING_CREDENTIAL"]
+    ENV["MEMBER_BOOKING_CREDENTIAL"] = "s3cret"
+
+    visit availability_lodge_path(
+      @lodge,
+      start_date: START.iso8601,
+      end_date: (START + 1).iso8601
+    )
+
+    find("summary", text: "Member sign in").click
+    fill_in "Member credential", with: "s3cret"
+    click_button "Enter member mode"
+
+    find("input[name='bed_counts[bunk]']").set("2")
+    click_button "Use a specific code for each bed"
+    find("select[name='per_bunk_codes[bunk-0]']").select("RM60 — 6 days work party")
+
+    find("input[name='bed_counts[bunk]']").set("1")
+
+    assert_no_button "Use the same code for all beds"
+    assert_no_selector "select[name='per_bunk_codes[bunk-0]']"
+    assert_field "Work-party credit code", with: "RM60"
   ensure
     ENV["MEMBER_BOOKING_CREDENTIAL"] = previous
   end

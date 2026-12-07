@@ -43,8 +43,10 @@
       <% end %>
 
       <% if member_verified? %>
+        <% multi_bed = form.bed_slots.size > 1 %>
+        <% split = multi_bed && form.per_bunk_mode? %>
         <div data-controller="work-party-codes">
-          <div data-work-party-codes-target="single" <%= "hidden" if form.per_bunk_mode? %>>
+          <div data-work-party-codes-target="single" <%= "hidden" if split %>>
             <label>
               Work-party credit code
               <%= select_tag :member_work_party_code,
@@ -56,7 +58,7 @@
             </label>
           </div>
 
-          <div data-work-party-codes-target="split" <%= "hidden" unless form.per_bunk_mode? %>>
+          <div data-work-party-codes-target="split" <%= "hidden" unless split %>>
             <p class="muted credit-bed-hint">
               Choose a code for each bed. Leave a bed on “No work party credits” if that person has none.
             </p>
@@ -71,17 +73,21 @@
                         options_for_select(form.member_tier_options,
                                            form.per_bunk_code_for(kind, index.to_i)),
                         include_blank: "No work party credits",
-                        disabled: !form.per_bunk_mode?,
+                        disabled: !split,
                         data: { quote_field: true } %>
                 </label>
               <% end %>
             </div>
           </div>
 
+          <%# Kept in the DOM so Stimulus can reveal it when the member
+              raises the bed count; hidden while the party is one bed or
+              fewer, where a split has nothing to split. %>
           <button type="button" class="text-button"
                   data-action="work-party-codes#toggle"
-                  data-work-party-codes-target="toggle">
-            <%= form.per_bunk_mode? ? "Use same code for every bed" : "Use different code per bunk?" %>
+                  data-work-party-codes-target="toggle"
+                  <%= "hidden" unless multi_bed %>>
+            <%= split ? "Use the same code for all beds" : "Use a specific code for each bed" %>
           </button>
         </div>
       <% end %>
