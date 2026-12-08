@@ -34,9 +34,12 @@ module Admin
         start_date: @start_date,
         end_date: @end_date,
         is_member_booking: @member,
-        member_work_party_credits: @credits,
         accommodation_type: @accommodation_type
       )
+
+      if @member && @credits.present?
+        booking.credit_claims.build(credits: @credits, bed_count: @bed_count)
+      end
 
       Pricing::Quote.new(booking).call
     end

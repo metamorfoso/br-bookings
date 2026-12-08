@@ -22,7 +22,15 @@
           <dt>Created</dt><dd><%= admin_datetime(@booking.created_at) %></dd>
           <dt>Hold ends</dt><dd><%= admin_datetime(@booking.pending_expires_at) %></dd>
           <dt>Approved by</dt><dd><%= admin_person(@booking.approved_by_admin) %> at <%= admin_datetime(@booking.approved_at) %></dd>
-          <dt>Member booking</dt><dd><%= @booking.is_member_booking? ? "Yes" : "No" %> (<%= @booking.member_work_party_credits.inspect %> credits)</dd>
+          <dt>Member booking</dt><dd><%= @booking.is_member_booking? ? "Yes" : "No" %></dd>
+          <dt>Work-party claims</dt>
+          <dd>
+            <% if @credit_claims.any? %>
+              <%= @credit_claims.map { |claim| "#{claim.bed_count} bed#{'s' unless claim.bed_count == 1} at #{claim.credits} credit#{'s' unless claim.credits == 1}" }.join(", ") %>
+            <% else %>
+              None
+            <% end %>
+          </dd>
           <dt>Requires approval</dt><dd><%= @booking.requires_admin_approval? ? "Yes" : "No" %></dd>
           <dt>Special notes</dt><dd><%= simple_format(@booking.special_notes.presence || "None") %></dd>
         </dl>

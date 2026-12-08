@@ -148,7 +148,7 @@ a `LIKE` at club scale, which is fine.
 `GET /admin/bookings/:id` is the page the admin lives on. Panels, in order:
 
 1. **Summary.** Status, reference, kind, lodge, dates, nights, bed count,
-   member flag, work-party credits, `requires_admin_approval`, hold
+   member flag, work-party credit claims, `requires_admin_approval`, hold
    deadline, created, approved by/at.
 2. **Guest and notes.** Contact name, email, phone, special notes. This is
    the only editable region (see 4.10).
@@ -271,12 +271,12 @@ Not editable anywhere in v1:
 
 - dates, lodge, booking kind, bed requests, allocations;
 - totals, snapshots, line items, payments, cancellation rows, audit events;
-- `is_member_booking` and `member_work_party_credits`.
+- `is_member_booking` and `credit_claims`.
 
-The last two are snapshotted inputs to the price. Changing them after
-pricing would desynchronise the booking from its snapshot, and re-pricing
-is not built. A member-flag mistake is corrected by cancelling and
-rebooking, not by editing.
+The last two are priced inputs. Changing them after pricing would
+desynchronise the booking from its snapshot, and re-pricing is not built.
+A member-flag mistake is corrected by cancelling and rebooking, not by
+editing.
 
 Contact and note edits go through `Admin::UpdateBookingDetails`, which
 whitelists the four fields and wraps the save in `with_audit_actor`. The

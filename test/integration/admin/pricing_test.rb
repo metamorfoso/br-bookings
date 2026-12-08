@@ -69,6 +69,19 @@ class Admin::PricingTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Total"
   end
 
+  test "the price checker applies a work-party credit claim" do
+    lodge = build_bookable_lodge
+    build_pricing_table(lodge: lodge)
+
+    get admin_price_checker_path,
+        params: { lodge_id: lodge.id, start_date: Time.zone.today + 7,
+                  end_date: Time.zone.today + 9, bed_count: 1,
+                  member: "1", credits: 6 }
+
+    assert_response :success
+    assert_includes response.body, "6 days work party"
+  end
+
   test "the price checker reports a lodge with no rate table" do
     lodge = build_bookable_lodge
 

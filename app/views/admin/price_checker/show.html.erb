@@ -41,7 +41,14 @@
           <dt>Member discount</dt><dd><%= admin_money(@quote.member_discount_amount, "NZD") %></dd>
           <dt>Specials</dt><dd><%= admin_money(@quote.override_discount_amount, "NZD") %></dd>
           <dt>Total</dt><dd><strong><%= admin_money(@quote.total, "NZD") %></strong></dd>
-          <dt>Member tier</dt><dd><%= @quote.tier&.display_name || "None" %></dd>
+          <dt>Credit claims</dt>
+          <dd>
+            <% if @quote.credit_claims.any? %>
+              <%= @quote.credit_claims.map { |claim| "#{claim.display_name} (#{claim.beds} bed#{'s' unless claim.beds == 1}, #{claim.percentage}%)" }.join(", ") %>
+            <% else %>
+              None
+            <% end %>
+          </dd>
           <dt>Nights</dt><dd><%= @quote.nights.size %></dd>
         </dl>
       </div>

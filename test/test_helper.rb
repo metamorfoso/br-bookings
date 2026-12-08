@@ -21,16 +21,11 @@ module ActiveSupport
       ReferenceDataSeeder.call
     end
 
-    # `parallelize_setup` only runs when the suite actually forks. A single
-    # test file runs in one process, and if the test database was rebuilt
-    # the reference rows (cancellation rules, discount tiers) would be
-    # missing. Seed once per process as a fallback; the seeder is idempotent.
-    setup do
-      unless ActiveSupport::TestCase.instance_variable_get(:@reference_data_seeded)
-        ReferenceDataSeeder.call
-        ActiveSupport::TestCase.instance_variable_set(:@reference_data_seeded, true)
-      end
-    end
+    # `parallelize_setup` only runs when the suite actually forks. Seed once
+    # at load time so a single test file, which runs in one process, sees the
+    # reference rows. A per-test `setup` would run inside the test
+    # transaction and roll the seed back with the first test.
+    ReferenceDataSeeder.call
 
     # --- Test builders -----------------------------------------------------
     #

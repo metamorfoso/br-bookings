@@ -25,6 +25,7 @@ module Admin
       @attempts = @booking.checkout_attempts.order(:created_at)
       @cancellation = @booking.booking_cancellation
       @bed_requests = @booking.bed_requests.order(:bed_kind)
+      @credit_claims = @booking.credit_claims.order(:created_at)
       @assignments = @booking.bed_assignments.includes(:bed).order(:night_date, :bed_id)
       @pricing_snapshot = read_snapshot { @booking.pricing_snapshot! if @booking.priced? }
       @discount_snapshot = read_snapshot { @booking.discount_snapshot! if @booking.priced? }
