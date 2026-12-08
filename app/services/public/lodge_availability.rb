@@ -50,11 +50,21 @@ module Public
     end
 
     def bed_offered?
-      !!policy&.allows_bed_target?
+      !!offer_policy&.allows_bed_target?
     end
 
     def whole_lodge_offered?
-      !!policy&.allows_whole_target?
+      !!offer_policy&.allows_whole_target?
+    end
+
+    # Before a date range is chosen there is no dated policy to ask, so the
+    # lodge's policy for today decides whether to show the bed controls.
+    # That keeps the bed selector on screen from the first render instead of
+    # popping in when the dates arrive.
+    def offer_policy
+      return policy if ready?
+
+      @offer_policy ||= lodge.effective_policy(today)
     end
 
     def any_offer?
@@ -66,14 +76,18 @@ module Public
       ready? && any_offer? && (free_beds.any? || whole_lodge_available?)
     end
 
-    # Free beds by kind, including kinds with zero free beds.
+    # Free beds by kind, including kinds with zero free beds. Before the
+    # dates are chosen the free count is unknown (`nil`) but the kinds and
+    # totals are already known from the lodge, so the selector can render.
     #
     # @return [Array<Hash>] `[{ kind:, total:, free: }, ...]`
     def kinds
-      return [] unless ready?
-
       @kinds ||= active_counts_by_kind.map do |kind, total|
-        { kind: kind, total: total, free: free_counts_by_kind.fetch(kind, 0) }
+        {
+          kind: kind,
+          total: total,
+          free: ready? ? free_counts_by_kind.fetch(kind, 0) : nil
+        }
       end
     end
 

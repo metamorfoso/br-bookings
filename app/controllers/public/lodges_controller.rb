@@ -74,8 +74,8 @@ module Public
         render turbo_stream: [
           turbo_stream.replace(
             "booking-choice",
-            partial: "public/bookings/no_choice",
-            locals: { message: message }
+            partial: "public/bookings/choice",
+            locals: { form: @form, availability: @availability }
           ),
           turbo_stream.replace(
             "booking-terms",

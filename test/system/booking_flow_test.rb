@@ -243,6 +243,39 @@ class BookingFlowTest < ApplicationSystemTestCase
     assert_field "Name", with: "Transition Guest"
   end
 
+  test "the bed selector is usable before dates and keeps its place when availability loads" do
+    visit availability_lodge_path(@lodge)
+
+    assert_selector "input[name='bed_counts[bunk]']"
+    assert_no_text "free"
+
+    page.execute_script(<<~JS)
+      const start = document.querySelector("input[name='start_date']:not([type=hidden])")
+      const end = document.querySelector("input[name='end_date']:not([type=hidden])")
+      start.value = "#{START.iso8601}"
+      end.value = "#{(START + 1).iso8601}"
+      end.dispatchEvent(new Event("change", { bubbles: true }))
+    JS
+
+    assert_text "2 free"
+    assert_selector "input[name='bed_counts[bunk]']"
+    assert_equal "2", find("input[name='bed_counts[bunk]']")["max"]
+  end
+
+  test "reloading a dated page keeps the bed count inputs visible" do
+    visit availability_lodge_path(
+      @lodge,
+      start_date: START.iso8601,
+      end_date: (START + 1).iso8601
+    )
+
+    assert_selector "input[name='bed_counts[bunk]']"
+
+    page.refresh
+
+    assert_selector "input[name='bed_counts[bunk]']"
+  end
+
   test "an over-request is blocked before it reaches the server" do
     visit availability_lodge_path(
       @lodge,

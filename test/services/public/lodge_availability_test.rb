@@ -9,7 +9,7 @@ class Public::LodgeAvailabilityTest < ActiveSupport::TestCase
     @double = build_bed(lodge: @lodge, kind: "double", capacity: 2)
   end
 
-  test "missing dates leave the range empty and do not derive availability" do
+  test "missing dates leave the range empty but still know the bed kinds" do
     page = Public::LodgeAvailability.new(lodge: @lodge, today: TODAY)
 
     assert page.valid?
@@ -18,8 +18,13 @@ class Public::LodgeAvailabilityTest < ActiveSupport::TestCase
     assert_nil page.start_date
     assert_nil page.end_date
     assert_empty page.nights
-    assert_empty page.kinds
-    refute page.any_offer?
+    # The selector renders before the dates are chosen, so the kinds and
+    # totals are known while the free counts are not.
+    assert_equal(
+      [ { kind: "bunk", total: 1, free: nil }, { kind: "double", total: 1, free: nil } ],
+      page.kinds
+    )
+    refute page.bookable?
   end
 
   test "kinds list every active kind, including zero-free ones" do

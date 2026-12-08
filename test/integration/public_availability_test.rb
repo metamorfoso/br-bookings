@@ -33,7 +33,7 @@ class PublicAvailabilityTest < ActionDispatch::IntegrationTest
     assert_select "input[name='party_size']", count: 0
   end
 
-  test "no dates renders the booking shell without a price" do
+  test "no dates renders the booking shell with the bed selector but no price" do
     get availability_lodge_path(@lodge)
 
     assert_response :success
@@ -42,9 +42,13 @@ class PublicAvailabilityTest < ActionDispatch::IntegrationTest
     assert_select "input[name='end_date']"
     assert_select "#booking-summary .price-breakdown", count: 0
     assert_select "input[name='quoted_total']", count: 0
-    assert_select ".bed-count", count: 0
+    # The kinds and their totals are known from the lodge before the dates
+    # are chosen, so the selector is usable straight away.
+    assert_select ".bed-count", count: 2
+    assert_select ".bed-count", text: /free/, count: 0
+    assert_select ".bed-count", text: /1 bed/
+    assert_select "input[name='bed_counts[bunk]'][max='1']"
     assert_select "[data-booking-quote-target='confirm'][disabled]", text: "Go to payment"
-    assert_match(/Choose your check-in and check-out dates/, response.body)
     assert_match(/Choose your dates to see a price/, response.body)
   end
 
@@ -99,7 +103,10 @@ class PublicAvailabilityTest < ActionDispatch::IntegrationTest
     assert_select ".errors"
     assert_select "#booking-form input[name='start_date']"
     assert_select "#booking-summary .price-breakdown", count: 0
-    assert_select ".bed-count", count: 0
+    # The bed selector stays put while the dates are wrong; only the price
+    # and the free counts wait for a valid range.
+    assert_select ".bed-count", count: 2
+    assert_select ".bed-count", text: /free/, count: 0
   end
 
   test "an unknown lodge is 404" do

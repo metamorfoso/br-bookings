@@ -18,11 +18,7 @@
   <%= hidden_field_tag :lodge_id, form.lodge.id, data: { quote_include: true } %>
   <%= hidden_field_tag :booking_nonce, nonce %>
 
-  <% if bookable %>
-    <%= render "public/bookings/choice", form: form, availability: availability %>
-  <% else %>
-    <%= render "public/bookings/no_choice", message: availability_notice(availability) %>
-  <% end %>
+  <%= render "public/bookings/choice", form: form, availability: availability %>
 
   <% offered_types = form.offered_accommodation_types.to_a %>
   <% if offered_types.any? || member_verified? %>
