@@ -45,12 +45,17 @@
                 form.bed_count_for(row[:kind]),
                 min: 0, max: row[:free] || row[:total],
                 data: { quote_field: true, booking_kind_target: "beds" } %>
-          <span class="muted">
-            <% if row[:free].nil? %>
-              <%= pluralize(row[:total], "bed") %>
-            <% else %>
-              <%= row[:free] %> free
-            <% end %>
+          <span class="muted bed-free">
+            <span data-availability-dates-target="free">
+              <% if row[:free].nil? %>
+                <%= pluralize(row[:total], "bed") %>
+              <% else %>
+                <%= row[:free] %> free
+              <% end %>
+            </span>
+            <span class="spinner" data-availability-dates-target="pending" role="status" hidden>
+              <span class="visually-hidden">Updating availability</span>
+            </span>
           </span>
         </label>
       <% end %>

@@ -7,7 +7,7 @@ import { pricingFieldValues } from "controllers/pricing_fields"
 // date-dependent regions with a Turbo Stream, so the guest's focus, typed
 // details, and bed counts are never thrown away.
 export default class extends Controller {
-  static targets = [ "error", "pending" ]
+  static targets = [ "error", "pending", "free" ]
   static values = {
     delay: { type: Number, default: 300 },
     url: String
@@ -97,7 +97,7 @@ export default class extends Controller {
       if (id !== this.sequence) return
 
       this.setPending(false)
-      this.pendingText("Could not update availability. Try again.")
+      this.showMessage("Could not update availability. Try again.")
     }
   }
 
@@ -121,11 +121,7 @@ export default class extends Controller {
   showError() {
     this.abortController?.abort()
     this.setPending(false)
-
-    if (this.hasErrorTarget) {
-      this.errorTarget.textContent = this.errorMessage()
-      this.errorTarget.hidden = false
-    }
+    this.showMessage(this.errorMessage())
     this.blockConfirm(true)
   }
 
@@ -135,6 +131,13 @@ export default class extends Controller {
     this.blockConfirm(false)
   }
 
+  showMessage(message) {
+    if (!this.hasErrorTarget) return
+
+    this.errorTarget.textContent = message
+    this.errorTarget.hidden = false
+  }
+
   errorMessage() {
     if (!this.startInput.value || !this.endInput.value) return "Choose both dates."
     if (this.startInput.validity.rangeUnderflow) return "Check-in cannot be in the past."
@@ -142,21 +145,17 @@ export default class extends Controller {
     return "Check-out must be after check-in."
   }
 
+  // The free counts swap to a spinner in place, so the row keeps its size
+  // and nothing below the dates moves while availability loads.
   setPending(pending) {
     if (pending) {
       this.element.setAttribute("aria-busy", "true")
-      this.pendingText("Updating availability…")
     } else {
       this.element.removeAttribute("aria-busy")
-      if (this.hasPendingTarget) this.pendingTarget.hidden = true
     }
-  }
 
-  pendingText(message) {
-    if (!this.hasPendingTarget) return
-
-    this.pendingTarget.textContent = message
-    this.pendingTarget.hidden = false
+    this.freeTargets.forEach((element) => { element.hidden = pending })
+    this.pendingTargets.forEach((element) => { element.hidden = !pending })
   }
 
   blockConfirm(blocked) {

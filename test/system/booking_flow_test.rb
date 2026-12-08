@@ -243,6 +243,35 @@ class BookingFlowTest < ApplicationSystemTestCase
     assert_field "Name", with: "Transition Guest"
   end
 
+  test "the free count swaps for an inline spinner while availability loads" do
+    visit availability_lodge_path(
+      @lodge,
+      start_date: START.iso8601,
+      end_date: (START + 1).iso8601
+    )
+
+    assert_no_selector ".date-pending"
+    assert_no_text "Updating availability…"
+    assert_selector ".bed-count .bed-free .spinner[hidden]", visible: :all
+
+    # Slow the availability request enough to observe the pending state.
+    page.execute_script(<<~JS)
+      const realFetch = window.fetch
+      window.fetch = (...args) =>
+        new Promise((resolve) => setTimeout(() => resolve(realFetch(...args)), 700))
+    JS
+
+    page.execute_script(<<~JS)
+      const end = document.querySelector("input[name='end_date']:not([type=hidden])")
+      end.value = "#{(START + 2).iso8601}"
+      end.dispatchEvent(new Event("change", { bubbles: true }))
+    JS
+
+    assert_selector "[data-availability-dates-target='pending']:not([hidden])", visible: :all
+    assert_selector "[data-availability-dates-target='free'][hidden]", visible: :all
+    assert_selector "[data-availability-dates-target='free']:not([hidden])", visible: :all
+  end
+
   test "the date inputs keep their width while dates are chosen" do
     visit availability_lodge_path(@lodge)
 
