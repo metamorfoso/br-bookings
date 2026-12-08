@@ -30,6 +30,17 @@ class Admin::BookingsTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Audit trail"
   end
 
+  test "the show page renders a member booking with credits" do
+    booking = pending_booking
+    booking.update!(is_member_booking: true, member_work_party_credits: 6)
+
+    get admin_booking_path(booking)
+
+    assert_response :success
+    assert_includes response.body, "Member booking"
+    assert_includes response.body, "6"
+  end
+
   test "recording a manual payment confirms the booking" do
     booking = pending_booking
 

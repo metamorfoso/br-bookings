@@ -21,6 +21,17 @@ module ActiveSupport
       ReferenceDataSeeder.call
     end
 
+    # `parallelize_setup` only runs when the suite actually forks. A single
+    # test file runs in one process, and if the test database was rebuilt
+    # the reference rows (cancellation rules, discount tiers) would be
+    # missing. Seed once per process as a fallback; the seeder is idempotent.
+    setup do
+      unless ActiveSupport::TestCase.instance_variable_get(:@reference_data_seeded)
+        ReferenceDataSeeder.call
+        ActiveSupport::TestCase.instance_variable_set(:@reference_data_seeded, true)
+      end
+    end
+
     # --- Test builders -----------------------------------------------------
     #
     # The domain model has 19 entities with several required associations and

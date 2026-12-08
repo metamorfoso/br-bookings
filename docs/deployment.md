@@ -92,8 +92,10 @@ the task is running:
 
 ```bash
 kamal app exec --reuse --primary \
+  -e ADMIN_EMAIL:'you@example.com' \
+  -e ADMIN_NAME:'Your Name' \
   -e ADMIN_PASSWORD:'at least twelve characters' \
-  "bin/rails 'admin:create[you@example.com,Your Name]'"
+  "bin/rails admin:bootstrap"
 ```
 
 Passwords, resets, the safer interactive form, and demo-account cleanup

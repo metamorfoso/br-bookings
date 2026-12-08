@@ -12,20 +12,35 @@ The password must be at least 12 characters. A session lasts 12 hours.
 
 ## Local development
 
-From the repository root:
+The env form is the least error-prone, because it avoids square brackets
+on the command line:
+
+```bash
+ADMIN_EMAIL='you@example.com' \
+ADMIN_NAME='Your Name' \
+ADMIN_PASSWORD='at least twelve characters' \
+bin/rails admin:bootstrap
+```
+
+Sign in at <http://localhost:3000/admin>.
+
+The bracket form still works if you prefer it:
 
 ```bash
 ADMIN_PASSWORD='at least twelve characters' \
   bin/rails 'admin:create[you@example.com,Your Name]'
 ```
 
-Sign in at <http://localhost:3000/admin>.
-
 To generate a password instead of choosing one:
 
 ```bash
-ADMIN_PASSWORD="$(openssl rand -hex 16)" \
-  bin/rails 'admin:create[you@example.com,Your Name]'
+ADMIN_PASSWORD="$(openssl rand -hex 16)"
+printf 'Admin password: %s\n' "$ADMIN_PASSWORD"
+
+ADMIN_EMAIL='you@example.com' \
+ADMIN_NAME='Your Name' \
+ADMIN_PASSWORD="$ADMIN_PASSWORD" \
+bin/rails admin:bootstrap
 ```
 
 ## Deployed environment
@@ -37,22 +52,25 @@ Then run the task inside the app container:
 kamal deploy
 
 kamal app exec --reuse --primary \
+  -e ADMIN_EMAIL:'you@example.com' \
+  -e ADMIN_NAME:'Your Name' \
   -e ADMIN_PASSWORD:'at least twelve characters' \
-  "bin/rails 'admin:create[you@example.com,Your Name]'"
+  "bin/rails admin:bootstrap"
 ```
 
 Sign in at <https://45.63.28.238.sslip.io/admin>.
 
-`-e key:value` breaks if the password contains a colon. For a password
-like that, or to keep it out of your shell history, use the interactive
-form:
+`-e key:value` breaks if the value contains a colon. For a password like
+that, or to keep it out of your shell history, use the interactive form:
 
 ```bash
 kamal app exec --interactive --reuse "bash"
 
 # Inside the container:
 read -s ADMIN_PASSWORD && export ADMIN_PASSWORD
-bin/rails 'admin:create[you@example.com,Your Name]'
+export ADMIN_EMAIL='you@example.com'
+export ADMIN_NAME='Your Name'
+bin/rails admin:bootstrap
 ```
 
 ## Reset a password
@@ -60,17 +78,21 @@ bin/rails 'admin:create[you@example.com,Your Name]'
 Local:
 
 ```bash
+ADMIN_EMAIL='you@example.com' \
 ADMIN_PASSWORD='at least twelve characters' \
-  bin/rails 'admin:set_password[you@example.com]'
+bin/rails admin:set_password
 ```
 
 Remote:
 
 ```bash
 kamal app exec --reuse --primary \
+  -e ADMIN_EMAIL:'you@example.com' \
   -e ADMIN_PASSWORD:'at least twelve characters' \
-  "bin/rails 'admin:set_password[you@example.com]'"
+  "bin/rails admin:set_password"
 ```
+
+The bracket form also works: `admin:set_password[email]`.
 
 ## Demo accounts
 
@@ -83,8 +105,10 @@ DEMO_PASSWORD="$(openssl rand -hex 16)"
 printf 'Demo password: %s\n' "$DEMO_PASSWORD"
 
 kamal app exec --reuse --primary \
+  -e ADMIN_EMAIL:'demo@example.com' \
+  -e ADMIN_NAME:'Demo Admin' \
   -e ADMIN_PASSWORD:"$DEMO_PASSWORD" \
-  "bin/rails 'admin:create[demo@example.com,Demo Admin]'"
+  "bin/rails admin:bootstrap"
 ```
 
 Deactivate it when the demonstration ends:

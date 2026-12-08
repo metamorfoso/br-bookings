@@ -130,8 +130,10 @@ The admin surface is at `/admin`. There is no seeded admin. Create one
 locally with:
 
 ```bash
+ADMIN_EMAIL='you@example.com' \
+ADMIN_NAME='Your Name' \
 ADMIN_PASSWORD='at least twelve characters' \
-  bin/rails 'admin:create[you@example.com,Your Name]'
+bin/rails admin:bootstrap
 ```
 
 For the deployed environment, password resets, and demo-account guidance,
