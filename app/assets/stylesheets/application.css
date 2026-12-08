@@ -157,21 +157,39 @@ a {
 }
 
 .date-form {
-  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-  align-items: end;
   padding: 1rem;
   background: var(--surface);
   border-radius: 0.5rem;
 }
 
+/* The two date fields share their own auto-fit grid, so the status lines
+   that appear under them never change the column count. */
+.date-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 1rem;
+  align-items: end;
+}
+
+/* A native date input is as wide as its text, so an empty field is narrower
+   than one holding a full date and the two fields resize each other as the
+   member picks dates. Filling the track and letting the label shrink keeps
+   the widths still. */
+.date-form label {
+  min-width: 0;
+}
+
+.date-form input[type="date"] {
+  width: 100%;
+  min-width: 0;
+}
+
 .date-hint {
-  grid-column: 1 / -1;
   margin: 0;
   color: var(--danger);
 }
 
 .date-pending {
-  grid-column: 1 / -1;
   margin: 0;
   color: var(--muted);
 }

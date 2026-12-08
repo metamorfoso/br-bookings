@@ -243,6 +243,27 @@ class BookingFlowTest < ApplicationSystemTestCase
     assert_field "Name", with: "Transition Guest"
   end
 
+  test "the date inputs keep their width while dates are chosen" do
+    visit availability_lodge_path(@lodge)
+
+    widths = lambda do
+      page.evaluate_script(<<~JS)
+        Array.from(document.querySelectorAll(".date-form input[type='date']"))
+          .map((input) => Math.round(input.getBoundingClientRect().width))
+      JS
+    end
+
+    before = widths.call
+
+    page.execute_script(<<~JS)
+      const start = document.querySelector("input[name='start_date']:not([type=hidden])")
+      start.value = "#{START.iso8601}"
+      start.dispatchEvent(new Event("change", { bubbles: true }))
+    JS
+
+    assert_equal before, widths.call
+  end
+
   test "the bed selector is usable before dates and keeps its place when availability loads" do
     visit availability_lodge_path(@lodge)
 
