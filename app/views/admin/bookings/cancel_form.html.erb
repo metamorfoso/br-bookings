@@ -1,0 +1,64 @@
+<% content_for :title, "Cancel #{@booking.reference}" %>
+
+<div class="admin-page-head">
+  <div>
+    <h1>Cancel <%= @booking.reference %></h1>
+    <p><%= @booking.contact_name %> · <%= admin_nights(@booking.start_date, @booking.end_date) %></p>
+  </div>
+  <div class="admin-actions">
+    <%= link_to "Back to booking", admin_booking_path(@booking), class: "button secondary" %>
+  </div>
+</div>
+
+<% if @preview %>
+  <div class="admin-grid two">
+    <section class="panel">
+      <div class="panel-head"><h2>Refund preview</h2></div>
+      <div class="panel-body">
+        <dl class="definition-list">
+          <dt>Matched rule</dt><dd><%= @preview.rule&.name || "No rule matched" %></dd>
+          <dt>Days before check-in</dt><dd><%= @preview.days_until_check_in %></dd>
+          <dt>Rule refund</dt><dd><%= @preview.computed_refund_pct %>% · <%= admin_money(@preview.computed_refund_amount, @booking.currency) %></dd>
+          <dt>Payment taken</dt><dd><%= @preview.no_payment_taken? ? "No" : "Yes" %></dd>
+        </dl>
+        <p class="small muted"><%= @preview.explanation %></p>
+        <p class="small muted">The preview is advisory. The refund is recomputed under the booking lock when you submit.</p>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Cancellation</h2></div>
+      <div class="panel-body">
+        <%= form_with url: cancel_admin_booking_path(@booking), method: :post, class: "admin-form", data: { turbo: false } do |f| %>
+          <div class="field">
+            <%= f.label :reason, "Reason" %>
+            <%= f.select :reason, options_for_select(BookingCancellation.reasons.keys.map { |reason| [ reason.humanize, reason ] }, "admin_cancelled") %>
+          </div>
+
+          <div class="field">
+            <%= f.label :explanation, "Explanation" %>
+            <%= f.text_area :explanation, rows: 2 %>
+          </div>
+
+          <div class="field">
+            <%= f.label :actual_refund_pct, "Override refund percentage" %>
+            <%= f.number_field :actual_refund_pct, min: 0, max: 100, step: 0.01, placeholder: "Leave blank to use the rule" %>
+          </div>
+
+          <div class="field">
+            <%= f.label :override_reason, "Override reason" %>
+            <%= f.text_area :override_reason, rows: 2, placeholder: "Required when the override changes the amount" %>
+          </div>
+
+          <%= hidden_field_tag :expected_refund_amount, @preview.actual_refund_amount.to_s("F") %>
+
+          <div class="admin-actions">
+            <%= f.submit "Cancel booking", class: "button danger" %>
+          </div>
+        <% end %>
+      </div>
+    </section>
+  </div>
+<% else %>
+  <div class="warning">This booking can no longer be cancelled. The stay may have started.</div>
+<% end %>

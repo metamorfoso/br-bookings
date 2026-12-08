@@ -1,0 +1,46 @@
+<% content_for :title, "Policies" %>
+
+<div class="admin-page-head">
+  <div>
+    <h1>Policies</h1>
+    <p>What each lodge offers. Whole-lodge bookings are off for now.</p>
+  </div>
+</div>
+
+<div class="panel table-wrap">
+  <table class="admin-table">
+    <thead>
+      <tr><th>Lodge</th><th>Bed bookings</th><th>Whole lodge</th><th>Rate table pin</th><th>Valid</th><th>Active</th><th></th></tr>
+    </thead>
+    <tbody>
+      <% @lodges.each do |lodge| %>
+        <% policy = @policies[lodge.id] %>
+        <tr>
+          <td><%= lodge.name %></td>
+          <td><%= policy ? (policy.allows_bed_target? ? "Allowed" : "Not offered") : "No policy" %></td>
+          <td>Off</td>
+          <td><%= policy&.pricing_table&.name || "Resolver default" %></td>
+          <td>
+            <% if policy %>
+              <%= admin_date(policy.valid_from) %>
+              <% if policy.valid_to %> to <%= admin_date(policy.valid_to) %><% end %>
+            <% else %>
+              Not set
+            <% end %>
+          </td>
+          <td><%= policy ? (policy.active? ? "Yes" : "No") : "No" %></td>
+          <td>
+            <% if policy %>
+              <%= link_to "Edit", edit_admin_policy_path(policy), class: "button small secondary" %>
+            <% else %>
+              <%= link_to "Set up", new_admin_policy_path(lodge_id: lodge.id), class: "button small" %>
+            <% end %>
+          </td>
+        </tr>
+      <% end %>
+      <% if @lodges.empty? %>
+        <tr><td colspan="7" class="muted">Create a lodge first.</td></tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>

@@ -1,0 +1,26 @@
+<% content_for :title, "Edit contact details" %>
+
+<div class="admin-page-head">
+  <div>
+    <h1>Edit contact details</h1>
+    <p><%= @booking.reference %> · changes are audited.</p>
+  </div>
+  <div class="admin-actions">
+    <%= link_to "Back to booking", admin_booking_path(@booking), class: "button secondary" %>
+  </div>
+</div>
+
+<div class="panel"><div class="panel-body">
+  <%= form_with url: update_contact_admin_booking_path(@booking), method: :patch, class: "admin-form", data: { turbo: false } do |f| %>
+    <% if @contact_error %>
+      <div class="warning"><%= @contact_error %></div>
+    <% end %>
+
+    <div class="field"><%= f.label :contact_name %> <%= f.text_field :contact_name, value: @booking.contact_name, required: true %></div>
+    <div class="field"><%= f.label :contact_email %> <%= f.email_field :contact_email, value: @booking.contact_email, required: true %></div>
+    <div class="field"><%= f.label :contact_phone %> <%= f.telephone_field :contact_phone, value: @booking.contact_phone, required: true %></div>
+    <div class="field"><%= f.label :special_notes %> <%= f.text_area :special_notes, value: @booking.special_notes, rows: 3 %></div>
+
+    <div class="admin-actions"><%= f.submit "Save contact details" %></div>
+  <% end %>
+</div></div>

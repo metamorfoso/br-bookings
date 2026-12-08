@@ -1,0 +1,48 @@
+<% content_for :title, "Beds" %>
+
+<div class="admin-page-head">
+  <div>
+    <h1>Beds</h1>
+    <p><%= @beds.size %> bed<%= "s" unless @beds.size == 1 %><%= " at #{@lodge.name}" if @lodge %>.</p>
+  </div>
+  <div class="admin-actions">
+    <%= link_to "New bed", new_admin_bed_path(lodge_id: @lodge&.id), class: "button" %>
+    <%= link_to "Lodges", admin_lodges_path, class: "button secondary" %>
+  </div>
+</div>
+
+<%= form_with url: admin_beds_path, method: :get, class: "filters" do |f| %>
+  <div class="field">
+    <%= f.label :lodge_id, "Lodge" %>
+    <%= f.select :lodge_id, options_from_collection_for_select(@lodges, :id, :name, @lodge&.id), include_blank: "All lodges" %>
+  </div>
+  <div class="field"><%= f.submit "Filter", class: "button" %></div>
+<% end %>
+
+<div class="panel table-wrap">
+  <table class="admin-table">
+    <thead>
+      <tr><th>Label</th><th>Lodge</th><th>Kind</th><th class="numeric">Capacity</th><th>Active</th><th></th></tr>
+    </thead>
+    <tbody>
+      <% @beds.each do |bed| %>
+        <tr>
+          <td><%= bed.label.presence || "Unlabelled" %></td>
+          <td><%= bed.lodge.name %></td>
+          <td><%= bed.kind.humanize %></td>
+          <td class="numeric"><%= bed.capacity %></td>
+          <td><%= bed.active? ? "Yes" : "No" %></td>
+          <td class="admin-actions">
+            <%= link_to "Edit", edit_admin_bed_path(bed), class: "button small secondary" %>
+            <%= button_to "Delete", admin_bed_path(bed), method: :delete,
+                  class: "button small danger",
+                  form: { data: { turbo: false, confirm: "Delete this bed?" } } %>
+          </td>
+        </tr>
+      <% end %>
+      <% if @beds.empty? %>
+        <tr><td colspan="6" class="muted">No beds yet.</td></tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>

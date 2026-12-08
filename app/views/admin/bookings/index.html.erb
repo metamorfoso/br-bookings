@@ -1,0 +1,100 @@
+<% content_for :title, "Bookings" %>
+
+<div class="admin-page-head">
+  <div>
+    <h1>Bookings</h1>
+    <p><%= @total %> booking<%= "s" unless @total == 1 %> in this view.</p>
+  </div>
+  <div class="admin-actions">
+    <%= link_to "Day sheet", admin_day_sheet_path, class: "button secondary" %>
+  </div>
+</div>
+
+<nav class="admin-actions" aria-label="Booking scopes">
+  <% Admin::BookingSearch::SCOPES.each do |key, label| %>
+    <%= link_to label, admin_bookings_path(request.query_parameters.merge(scope: key, page: nil)),
+          class: "button small #{'secondary' unless key == @scope}" %>
+  <% end %>
+</nav>
+
+<%= form_with url: admin_bookings_path, method: :get, class: "filters" do |f| %>
+  <%= hidden_field_tag :scope, @scope %>
+
+  <div class="field">
+    <%= f.label :q, "Search" %>
+    <%= f.search_field :q, value: params[:q], placeholder: "Reference, name, email, phone" %>
+  </div>
+
+  <div class="field">
+    <%= f.label :lodge_id, "Lodge" %>
+    <%= f.select :lodge_id, options_from_collection_for_select(@lodges, :id, :name, params[:lodge_id]), include_blank: "All" %>
+  </div>
+
+  <div class="field">
+    <%= f.label :status, "Status" %>
+    <%= f.select :status, options_for_select(Booking.statuses.keys.map { |s| [ s.humanize, s ] }, params[:status]), include_blank: "Any" %>
+  </div>
+
+  <div class="field">
+    <%= f.label :from, "From" %>
+    <%= f.date_field :from, value: params[:from] %>
+  </div>
+
+  <div class="field">
+    <%= f.label :to, "To" %>
+    <%= f.date_field :to, value: params[:to] %>
+  </div>
+
+  <div class="field">
+    <%= f.submit "Filter", class: "button" %>
+  </div>
+<% end %>
+
+<div class="panel table-wrap">
+  <table class="admin-table">
+    <thead>
+      <tr>
+        <th>Reference</th>
+        <th>Status</th>
+        <th>Lodge</th>
+        <th>Stay</th>
+        <th>Beds</th>
+        <th>Guest</th>
+        <th class="numeric">Total</th>
+        <th>Hold ends</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% @bookings.each do |booking| %>
+        <tr>
+          <td><%= link_to booking.reference, admin_booking_path(booking) %></td>
+          <td><%= admin_status_badge(booking.status) %></td>
+          <td><%= booking.lodge.name %></td>
+          <td><%= admin_nights(booking.start_date, booking.end_date) %></td>
+          <td><%= booking.bed_count %></td>
+          <td><%= booking.contact_name %><br><span class="muted small"><%= booking.contact_email %></span></td>
+          <td class="numeric"><%= admin_money(booking.total, booking.currency) %></td>
+          <td><%= booking.pending_payment? ? admin_datetime(booking.pending_expires_at) : "—" %></td>
+        </tr>
+      <% end %>
+      <% if @bookings.empty? %>
+        <tr><td colspan="8" class="muted">No bookings match this view.</td></tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>
+
+<% pages = [ (@total.to_f / @search.per_page).ceil, 1 ].max %>
+<% if pages > 1 %>
+  <div class="pagination">
+    <span>Page <%= @search.page %> of <%= pages %></span>
+    <span class="admin-actions">
+      <% if @search.page > 1 %>
+        <%= link_to "Previous", admin_bookings_path(request.query_parameters.merge(page: @search.page - 1)), class: "button small secondary" %>
+      <% end %>
+      <% if @search.page < pages %>
+        <%= link_to "Next", admin_bookings_path(request.query_parameters.merge(page: @search.page + 1)), class: "button small secondary" %>
+      <% end %>
+    </span>
+  </div>
+<% end %>

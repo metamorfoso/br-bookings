@@ -241,7 +241,7 @@ class PaymentTest < ActiveSupport::TestCase
         "refunded" => 3, "partially_refunded" => 4 },
       Payment.statuses
     )
-    assert_equal({ "stub" => 0, "stripe" => 1 }, Payment.processors)
+    assert_equal({ "stub" => 0, "stripe" => 1, "manual" => 2 }, Payment.processors)
   end
 
   test "a charge is positive and a refund is negative" do

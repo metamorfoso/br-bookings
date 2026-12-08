@@ -1,0 +1,9 @@
+<% content_for :title, "Edit lodge" %>
+
+<div class="admin-page-head">
+  <div><h1>Edit <%= @lodge.name %></h1><p>Deactivate the lodge to stop new bookings.</p></div>
+</div>
+
+<div class="panel"><div class="panel-body">
+  <%= render "form", lodge: @lodge %>
+</div></div>

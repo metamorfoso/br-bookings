@@ -38,6 +38,11 @@ class Booking < ApplicationRecord
   # window is deliberately longer than the self-service hold.
   APPROVED_PAYMENT_WINDOW = 24.hours
 
+  # A bank transfer takes days, not minutes. When no online payment provider
+  # is configured, the submitter uses this window instead of the 32-minute
+  # card hold (architecture/13 section 5.3).
+  MANUAL_PAYMENT_WINDOW = 7.days
+
   enum :status, {
     draft: 0,
     pending_payment: 1,

@@ -1,0 +1,54 @@
+<%= form_with model: [:admin, policy], class: "admin-form" do |f| %>
+  <% if policy.errors.any? %>
+    <div class="warning">
+      <strong>Could not save.</strong>
+      <ul>
+        <% policy.errors.full_messages.each do |message| %>
+          <li><%= message %></li>
+        <% end %>
+      </ul>
+    </div>
+  <% end %>
+
+  <div class="field">
+    <%= f.label :target_id, "Lodge" %>
+    <% if policy.persisted? %>
+      <%= f.hidden_field :target_id %>
+      <p><%= policy.target&.name %></p>
+    <% else %>
+      <%= f.collection_select :target_id, @lodges, :id, :name, {}, required: true %>
+    <% end %>
+  </div>
+
+  <label class="check">
+    <%= f.check_box :allows_bed_target %>
+    Sell individual beds at this lodge
+  </label>
+
+  <div class="notice small muted">Whole-lodge bookings are disabled for now and will return in a later slice.</div>
+
+  <div class="field">
+    <%= f.label :pricing_table_id, "Rate table pin" %>
+    <%= f.collection_select :pricing_table_id, @pricing_tables, :id, :name, include_blank: "Use the resolver default" %>
+  </div>
+
+  <div class="field">
+    <%= f.label :valid_from, "Valid from" %>
+    <%= f.date_field :valid_from, required: true %>
+  </div>
+
+  <div class="field">
+    <%= f.label :valid_to, "Valid to" %>
+    <%= f.date_field :valid_to %>
+  </div>
+
+  <label class="check">
+    <%= f.check_box :active %>
+    Active
+  </label>
+
+  <div class="admin-actions">
+    <%= f.submit %>
+    <%= link_to "Cancel", admin_policies_path, class: "button secondary" %>
+  </div>
+<% end %>

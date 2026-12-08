@@ -12,10 +12,18 @@ class LodgeClosure < ApplicationRecord
 
   belongs_to :lodge
   belongs_to :bed, optional: true
+  belongs_to :created_by_admin, class_name: "AdminUser", optional: true
 
   validates :date, presence: true
+  validates :reason, presence: true
   validates :date, uniqueness: { scope: [ :lodge_id, :bed_id ] }
   validate :bed_belongs_to_lodge
+
+  scope :for_batch, ->(batch_id) { where(closure_batch_id: batch_id) }
+
+  def whole_lodge?
+    bed_id.nil?
+  end
 
   private
 

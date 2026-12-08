@@ -1,0 +1,9 @@
+<% content_for :title, "Edit rate table" %>
+
+<div class="admin-page-head">
+  <div><h1>Edit rate table</h1><p><%= @table.name %></p></div>
+</div>
+
+<div class="panel"><div class="panel-body">
+  <%= render "form", table: @table %>
+</div></div>

@@ -1,0 +1,60 @@
+<% content_for :title, "#{admin_date(@date)} at #{@lodge.name}" %>
+
+<div class="admin-page-head">
+  <div>
+    <h1><%= admin_date(@date) %></h1>
+    <p><%= @lodge.name %> · <%= @day ? "#{@day.free_total} of #{@day.total} beds free" : "No beds" %></p>
+  </div>
+  <div class="admin-actions">
+    <%= link_to "Back to calendar", admin_availability_index_path(lodge_id: @lodge.id, month: @month.strftime("%Y-%m")), class: "button secondary" %>
+    <%= link_to "Block whole lodge", new_admin_closure_path(lodge_id: @lodge.id, scope: "whole_lodge", first_night: @date, last_night: @date), class: "button secondary" %>
+    <%= link_to "Block beds", new_admin_closure_path(lodge_id: @lodge.id, scope: "beds", first_night: @date, last_night: @date), class: "button" %>
+  </div>
+</div>
+
+<div class="admin-grid two">
+  <section class="panel">
+    <div class="panel-head"><h2>Bookings holding beds</h2></div>
+    <div class="panel-body">
+      <% if @assignments.any? %>
+        <table class="admin-table">
+          <thead><tr><th>Booking</th><th>Guest</th><th>Bed</th><th>Stay</th></tr></thead>
+          <tbody>
+            <% @assignments.group_by(&:booking).each do |booking, rows| %>
+              <tr>
+                <td><%= link_to booking.reference, admin_booking_path(booking) %></td>
+                <td><%= booking.contact_name %></td>
+                <td><%= rows.map { |row| row.bed.label.presence || row.bed.kind.humanize }.join(", ") %></td>
+                <td><%= admin_nights(booking.start_date, booking.end_date) %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      <% else %>
+        <p class="muted">No beds held on this night.</p>
+      <% end %>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Closures</h2></div>
+    <div class="panel-body">
+      <% if @closures.any? %>
+        <table class="admin-table">
+          <thead><tr><th>Scope</th><th>Reason</th><th>Notes</th></tr></thead>
+          <tbody>
+            <% @closures.each do |closure| %>
+              <tr>
+                <td><%= closure.bed ? (closure.bed.label.presence || closure.bed.kind.humanize) : "Whole lodge" %></td>
+                <td><%= closure.reason.humanize %></td>
+                <td><%= closure.notes %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      <% else %>
+        <p class="muted">No closures on this night.</p>
+      <% end %>
+    </div>
+  </section>
+</div>

@@ -475,3 +475,13 @@ module ActiveSupport
     end
   end
 end
+
+# Admin request helpers. Only integration tests have `post` and friends, so
+# the helper lives on that class rather than on every test case.
+class ActionDispatch::IntegrationTest
+  def sign_in_admin(admin = nil)
+    admin ||= build_admin_user
+    post admin_login_path, params: { email: admin.email, password: admin.password }
+    admin
+  end
+end

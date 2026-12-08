@@ -1,0 +1,169 @@
+<% content_for :title, "Dashboard" %>
+
+<div class="admin-page-head">
+  <div>
+    <h1>Dashboard</h1>
+    <p>What needs attention today.</p>
+  </div>
+  <div class="admin-actions">
+    <%= link_to "Open day sheet", admin_day_sheet_path, class: "button secondary" %>
+    <%= link_to "Block dates", new_admin_closure_path, class: "button" %>
+  </div>
+</div>
+
+<div class="admin-grid two">
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Awaiting payment</h2>
+      <span class="muted small"><%= @dashboard.awaiting_payment_count %> total</span>
+    </div>
+    <div class="panel-body">
+      <% if @dashboard.awaiting_payment.any? %>
+        <table class="admin-table">
+          <thead>
+            <tr><th>Reference</th><th>Guest</th><th>Stay</th><th>Total</th><th>Hold ends</th></tr>
+          </thead>
+          <tbody>
+            <% @dashboard.awaiting_payment.each do |booking| %>
+              <tr>
+                <td><%= link_to booking.reference, admin_booking_path(booking) %></td>
+                <td><%= booking.contact_name %><br><span class="muted small"><%= booking.contact_email %></span></td>
+                <td><%= admin_nights(booking.start_date, booking.end_date) %></td>
+                <td class="numeric"><%= admin_money(booking.total, booking.currency) %></td>
+                <td><%= admin_datetime(booking.pending_expires_at) %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      <% else %>
+        <p class="muted">Nothing waiting for payment.</p>
+      <% end %>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Arrivals in the next 7 days</h2>
+      <span class="muted small"><%= @dashboard.arrivals_count %> total</span>
+    </div>
+    <div class="panel-body">
+      <% if @dashboard.arrivals.any? %>
+        <table class="admin-table">
+          <thead>
+            <tr><th>Arrival</th><th>Lodge</th><th>Guest</th><th>Beds</th></tr>
+          </thead>
+          <tbody>
+            <% @dashboard.arrivals.each do |booking| %>
+              <tr>
+                <td><%= admin_date(booking.start_date) %></td>
+                <td><%= link_to booking.lodge.name, admin_booking_path(booking) %></td>
+                <td><%= booking.contact_name %></td>
+                <td><%= booking.bed_count %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      <% else %>
+        <p class="muted">No confirmed arrivals yet.</p>
+      <% end %>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Holds expiring within the hour</h2>
+    </div>
+    <div class="panel-body">
+      <% if @dashboard.holds_expiring.any? %>
+        <table class="admin-table">
+          <thead><tr><th>Reference</th><th>Guest</th><th>Ends</th></tr></thead>
+          <tbody>
+            <% @dashboard.holds_expiring.each do |booking| %>
+              <tr>
+                <td><%= link_to booking.reference, admin_booking_path(booking) %></td>
+                <td><%= booking.contact_name %></td>
+                <td><%= admin_datetime(booking.pending_expires_at) %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      <% else %>
+        <p class="muted">No holds about to lapse.</p>
+      <% end %>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Unapplied charges</h2>
+      <span class="muted small"><%= @dashboard.unapplied_count %> total</span>
+    </div>
+    <div class="panel-body">
+      <% if @dashboard.unapplied_attempts.any? %>
+        <table class="admin-table">
+          <thead><tr><th>Reference</th><th>Reason</th><th>Attempt</th></tr></thead>
+          <tbody>
+            <% @dashboard.unapplied_attempts.each do |attempt| %>
+              <tr>
+                <td><%= link_to attempt.booking.reference, admin_booking_path(attempt.booking) %></td>
+                <td><%= attempt.application_reason.to_s.humanize %></td>
+                <td class="muted small"><%= admin_datetime(attempt.updated_at) %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      <% else %>
+        <p class="muted">No unapplied charges.</p>
+      <% end %>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Closures starting soon</h2>
+      <%= link_to "All closures", admin_closures_path, class: "small" %>
+    </div>
+    <div class="panel-body">
+      <% if @dashboard.closures_starting.any? %>
+        <table class="admin-table">
+          <thead><tr><th>Date</th><th>Lodge</th><th>Scope</th><th>Reason</th></tr></thead>
+          <tbody>
+            <% @dashboard.closures_starting.each do |closure| %>
+              <tr>
+                <td><%= admin_date(closure.date) %></td>
+                <td><%= closure.lodge.name %></td>
+                <td><%= closure.bed ? closure.bed.label.presence || "Bed" : "Whole lodge" %></td>
+                <td><%= closure.reason.to_s.humanize %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      <% else %>
+        <p class="muted">No closures in the next week.</p>
+      <% end %>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Recent activity</h2>
+      <%= link_to "Full audit", admin_booking_events_path, class: "small" %>
+    </div>
+    <div class="panel-body">
+      <% if @dashboard.recent_events.any? %>
+        <ul class="timeline">
+          <% @dashboard.recent_events.each do |event| %>
+            <li>
+              <div><strong><%= admin_event_label(event) %></strong>
+                <span class="muted small">on <%= link_to event.booking.reference, admin_booking_path(event.booking) %></span>
+              </div>
+              <div class="when"><%= admin_datetime(event.created_at) %> · <%= event.actor_kind.to_s.humanize %></div>
+            </li>
+          <% end %>
+        </ul>
+      <% else %>
+        <p class="muted">No activity yet.</p>
+      <% end %>
+    </div>
+  </section>
+</div>

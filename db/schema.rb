@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_07_000000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_07_000002) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -241,8 +241,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_000000) do
     t.datetime "updated_at", null: false
     t.uuid "lodge_id", null: false
     t.uuid "bed_id"
+    t.uuid "closure_batch_id"
+    t.uuid "created_by_admin_id"
     t.index ["bed_id"], name: "index_lodge_closures_on_bed_id"
+    t.index ["closure_batch_id"], name: "index_lodge_closures_on_closure_batch_id"
+    t.index ["created_by_admin_id"], name: "index_lodge_closures_on_created_by_admin_id"
     t.index ["lodge_id", "bed_id", "date"], name: "index_lodge_closures_on_lodge_and_bed_and_date", unique: true
+    t.index ["lodge_id", "date"], name: "index_lodge_closures_on_whole_lodge_night", unique: true, where: "(bed_id IS NULL)"
   end
 
   create_table "lodges", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -395,6 +400,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_000000) do
   add_foreign_key "line_items", "bookings"
   add_foreign_key "lodge_accommodation_types", "accommodation_types"
   add_foreign_key "lodge_accommodation_types", "lodges"
+  add_foreign_key "lodge_closures", "admin_users", column: "created_by_admin_id"
   add_foreign_key "lodge_closures", "beds"
   add_foreign_key "lodge_closures", "lodges"
   add_foreign_key "member_discounts", "accommodation_types"

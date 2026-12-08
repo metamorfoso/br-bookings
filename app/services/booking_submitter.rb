@@ -143,8 +143,9 @@ class BookingSubmitter
     else
       booking.submit!
       # The hold window runs from entering `pending_payment`, not from
-      # last activity (domain §4.4).
-      booking.update!(pending_expires_at: Time.current + Booking::PENDING_HOLD_WINDOW)
+      # last activity (domain §4.4). It follows the payment mode: card
+      # checkout is short, a bank transfer is days.
+      booking.update!(pending_expires_at: Time.current + Payments.pending_hold_window)
     end
   end
 

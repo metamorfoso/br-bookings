@@ -1,0 +1,104 @@
+# Admin access
+
+The admin surface is at `/admin`. It uses a normal email and password
+session, not the shared member credential.
+
+There is no seeded admin. A password in the repository would be a
+credential leak and would return on every fresh environment, so the first
+account is created with a rake task. The task is idempotent: running it
+again for the same email updates the name and password.
+
+The password must be at least 12 characters. A session lasts 12 hours.
+
+## Local development
+
+From the repository root:
+
+```bash
+ADMIN_PASSWORD='at least twelve characters' \
+  bin/rails 'admin:create[you@example.com,Your Name]'
+```
+
+Sign in at <http://localhost:3000/admin>.
+
+To generate a password instead of choosing one:
+
+```bash
+ADMIN_PASSWORD="$(openssl rand -hex 16)" \
+  bin/rails 'admin:create[you@example.com,Your Name]'
+```
+
+## Deployed environment
+
+The rake task must exist in the running image, so deploy this code first.
+Then run the task inside the app container:
+
+```bash
+kamal deploy
+
+kamal app exec --reuse --primary \
+  -e ADMIN_PASSWORD:'at least twelve characters' \
+  "bin/rails 'admin:create[you@example.com,Your Name]'"
+```
+
+Sign in at <https://45.63.28.238.sslip.io/admin>.
+
+`-e key:value` breaks if the password contains a colon. For a password
+like that, or to keep it out of your shell history, use the interactive
+form:
+
+```bash
+kamal app exec --interactive --reuse "bash"
+
+# Inside the container:
+read -s ADMIN_PASSWORD && export ADMIN_PASSWORD
+bin/rails 'admin:create[you@example.com,Your Name]'
+```
+
+## Reset a password
+
+Local:
+
+```bash
+ADMIN_PASSWORD='at least twelve characters' \
+  bin/rails 'admin:set_password[you@example.com]'
+```
+
+Remote:
+
+```bash
+kamal app exec --reuse --primary \
+  -e ADMIN_PASSWORD:'at least twelve characters' \
+  "bin/rails 'admin:set_password[you@example.com]'"
+```
+
+## Demo accounts
+
+A demo account on a publicly reachable deployment is an open door. Use one
+only for a short demonstration, and use a generated password rather than a
+memorable one.
+
+```bash
+DEMO_PASSWORD="$(openssl rand -hex 16)"
+printf 'Demo password: %s\n' "$DEMO_PASSWORD"
+
+kamal app exec --reuse --primary \
+  -e ADMIN_PASSWORD:"$DEMO_PASSWORD" \
+  "bin/rails 'admin:create[demo@example.com,Demo Admin]'"
+```
+
+Deactivate it when the demonstration ends:
+
+```bash
+kamal app exec --reuse --primary \
+  "bin/rails runner 'AdminUser.find_by(email: \"demo@example.com\")&.update!(active: false)'"
+```
+
+Do not delete an admin who appears in the booking audit trail. Deactivate
+the account instead.
+
+## Current product scope
+
+Whole-lodge bookings are turned off in every policy in the current slice.
+The admin can manage per-bed bookings, closures, lodges, beds, policies,
+rate tables, and prices. Whole-lodge approval returns in a later slice.

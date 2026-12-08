@@ -1,0 +1,102 @@
+<% content_for :title, "Day sheet" %>
+
+<div class="admin-page-head">
+  <div>
+    <h1>Day sheet</h1>
+    <p><%= admin_date(@date) %><%= " · #{@lodge.name}" if @lodge %></p>
+  </div>
+</div>
+
+<%= form_with url: admin_day_sheet_path, method: :get, class: "filters" do |f| %>
+  <div class="field">
+    <%= f.label :date, "Date" %>
+    <%= f.date_field :date, value: @date %>
+  </div>
+  <div class="field">
+    <%= f.label :lodge_id, "Lodge" %>
+    <%= f.select :lodge_id, options_from_collection_for_select(@lodges, :id, :name, @lodge&.id), include_blank: "All lodges" %>
+  </div>
+  <div class="field"><%= f.submit "Show", class: "button" %></div>
+<% end %>
+
+<div class="admin-grid">
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Arriving</h2>
+      <span class="muted small"><%= @arrivals.size %></span>
+    </div>
+    <div class="panel-body">
+      <% if @arrivals.any? %>
+        <table class="admin-table">
+          <thead><tr><th>Reference</th><th>Lodge</th><th>Guest</th><th>Phone</th><th>Beds</th></tr></thead>
+          <tbody>
+            <% @arrivals.each do |booking| %>
+              <tr>
+                <td><%= link_to booking.reference, admin_booking_path(booking) %></td>
+                <td><%= booking.lodge.name %></td>
+                <td><%= booking.contact_name %></td>
+                <td><%= booking.contact_phone %></td>
+                <td><%= booking.bed_count %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      <% else %>
+        <p class="muted">No arrivals.</p>
+      <% end %>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Departing</h2>
+      <span class="muted small"><%= @departures.size %></span>
+    </div>
+    <div class="panel-body">
+      <% if @departures.any? %>
+        <table class="admin-table">
+          <thead><tr><th>Reference</th><th>Lodge</th><th>Guest</th><th>Phone</th></tr></thead>
+          <tbody>
+            <% @departures.each do |booking| %>
+              <tr>
+                <td><%= link_to booking.reference, admin_booking_path(booking) %></td>
+                <td><%= booking.lodge.name %></td>
+                <td><%= booking.contact_name %></td>
+                <td><%= booking.contact_phone %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      <% else %>
+        <p class="muted">No departures.</p>
+      <% end %>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>In house</h2>
+      <span class="muted small"><%= @in_house.size %></span>
+    </div>
+    <div class="panel-body">
+      <% if @in_house.any? %>
+        <table class="admin-table">
+          <thead><tr><th>Reference</th><th>Lodge</th><th>Guest</th><th>Stay</th><th>Beds</th></tr></thead>
+          <tbody>
+            <% @in_house.each do |booking| %>
+              <tr>
+                <td><%= link_to booking.reference, admin_booking_path(booking) %></td>
+                <td><%= booking.lodge.name %></td>
+                <td><%= booking.contact_name %></td>
+                <td><%= admin_nights(booking.start_date, booking.end_date) %></td>
+                <td><%= booking.bed_count %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      <% else %>
+        <p class="muted">No one in house.</p>
+      <% end %>
+    </div>
+  </section>
+</div>

@@ -1,0 +1,33 @@
+<%= form_with model: [:admin, lodge], class: "admin-form" do |f| %>
+  <% if lodge.errors.any? %>
+    <div class="warning">
+      <strong>Could not save.</strong>
+      <ul>
+        <% lodge.errors.full_messages.each do |message| %>
+          <li><%= message %></li>
+        <% end %>
+      </ul>
+    </div>
+  <% end %>
+
+  <div class="field"><%= f.label :name %> <%= f.text_field :name, required: true %></div>
+  <div class="field"><%= f.label :description %> <%= f.text_area :description, rows: 3 %></div>
+  <div class="field"><%= f.label :street %> <%= f.text_field :street %></div>
+  <div class="field"><%= f.label :city %> <%= f.text_field :city %></div>
+  <div class="field"><%= f.label :postcode %> <%= f.text_field :postcode %></div>
+  <div class="field"><%= f.label :region %> <%= f.text_field :region %></div>
+  <div class="field"><%= f.label :country %> <%= f.text_field :country %></div>
+  <div class="field"><%= f.label :contact_name %> <%= f.text_field :contact_name %></div>
+  <div class="field"><%= f.label :contact_phone %> <%= f.telephone_field :contact_phone %></div>
+  <div class="field"><%= f.label :contact_email %> <%= f.email_field :contact_email %></div>
+
+  <label class="check">
+    <%= f.check_box :active %>
+    Active (new bookings allowed)
+  </label>
+
+  <div class="admin-actions">
+    <%= f.submit %>
+    <%= link_to "Cancel", admin_lodges_path, class: "button secondary" %>
+  </div>
+<% end %>

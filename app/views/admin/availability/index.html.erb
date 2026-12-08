@@ -1,0 +1,65 @@
+<% content_for :title, "Calendar" %>
+
+<div class="admin-page-head">
+  <div>
+    <h1>Availability</h1>
+    <p><%= @lodge ? "#{@lodge.name} · #{@month.strftime('%B %Y')}" : "No lodges yet." %></p>
+  </div>
+  <div class="admin-actions">
+    <%= link_to "Block whole lodge", new_admin_closure_path(lodge_id: @lodge&.id, scope: "whole_lodge"), class: "button secondary" %>
+    <%= link_to "Block beds", new_admin_closure_path(lodge_id: @lodge&.id, scope: "beds"), class: "button" %>
+  </div>
+</div>
+
+<% if @lodges.any? %>
+  <div class="filters">
+    <%= form_with url: admin_availability_index_path, method: :get, class: "admin-actions" do |f| %>
+      <%= f.select :lodge_id, options_from_collection_for_select(@lodges, :id, :name, @lodge.id), {}, onchange: "this.form.requestSubmit()" %>
+      <%= f.month_field :month, value: @month.strftime("%Y-%m") %>
+      <%= f.submit "Show", class: "button small" %>
+    <% end %>
+    <div class="admin-actions">
+      <%= link_to "Previous month", admin_availability_index_path(lodge_id: @lodge.id, month: @month.prev_month.strftime("%Y-%m")), class: "button small secondary" %>
+      <%= link_to "Next month", admin_availability_index_path(lodge_id: @lodge.id, month: @month.next_month.strftime("%Y-%m")), class: "button small secondary" %>
+    </div>
+  </div>
+
+  <div class="panel table-wrap">
+    <table class="admin-table calendar-table">
+      <thead>
+        <tr>
+          <th>Night</th>
+          <% @grid.bed_kinds.each do |kind, total| %>
+            <th><%= kind.humanize %> free / <%= total %></th>
+          <% end %>
+          <th>Held</th>
+          <th>Closed</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% @grid.days.each do |day| %>
+          <tr class="<%= 'conflict' if day.conflict %>">
+            <td><%= link_to day.date.strftime("%a %d %b"), admin_availability_path(day.date, lodge_id: @lodge.id) %></td>
+            <% @grid.bed_kinds.each_key do |kind| %>
+              <td class="free"><%= day.free_by_kind.fetch(kind, 0) %></td>
+            <% end %>
+            <td><%= day.held %></td>
+            <td><%= day.closed %></td>
+            <td>
+              <% if day.whole_lodge_closed %>
+                <span class="closed">Closed</span>
+              <% elsif day.conflict %>
+                <span class="danger">Conflict</span>
+              <% else %>
+                <span class="muted">Open</span>
+              <% end %>
+            </td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+<% else %>
+  <div class="panel"><div class="panel-body"><p class="muted">Create a lodge first.</p></div></div>
+<% end %>

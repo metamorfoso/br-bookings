@@ -85,6 +85,20 @@ To roll back, pass a version from `kamal app containers`:
 kamal rollback <version>
 ```
 
+## Admin account
+
+Create an admin in the deployed container after the image that contains
+the task is running:
+
+```bash
+kamal app exec --reuse --primary \
+  -e ADMIN_PASSWORD:'at least twelve characters' \
+  "bin/rails 'admin:create[you@example.com,Your Name]'"
+```
+
+Passwords, resets, the safer interactive form, and demo-account cleanup
+are in [`admin.md`](admin.md).
+
 ## Persistent data
 
 Postgres data and uploaded files live in Docker volumes on the VPS. A deploy does not remove them. Back up both, because production stores uploads on local disk rather than S3.

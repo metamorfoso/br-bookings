@@ -1,0 +1,41 @@
+<% content_for :title, "Lodges" %>
+
+<div class="admin-page-head">
+  <div>
+    <h1>Lodges</h1>
+    <p><%= @lodges.size %> lodge<%= "s" unless @lodges.size == 1 %>.</p>
+  </div>
+  <div class="admin-actions">
+    <%= link_to "New lodge", new_admin_lodge_path, class: "button" %>
+    <%= link_to "Beds", admin_beds_path, class: "button secondary" %>
+  </div>
+</div>
+
+<div class="panel table-wrap">
+  <table class="admin-table">
+    <thead>
+      <tr><th>Name</th><th>Location</th><th>Contact</th><th>Beds</th><th>Active</th><th></th></tr>
+    </thead>
+    <tbody>
+      <% @lodges.each do |lodge| %>
+        <tr>
+          <td><%= lodge.name %></td>
+          <td><%= [ lodge.city, lodge.region ].compact_blank.join(", ").presence || "Not set" %></td>
+          <td><%= lodge.contact_name %><br><span class="muted small"><%= lodge.contact_email %></span></td>
+          <td><%= lodge.beds.count %></td>
+          <td><%= lodge.active? ? "Yes" : "No" %></td>
+          <td class="admin-actions">
+            <%= link_to "Edit", edit_admin_lodge_path(lodge), class: "button small secondary" %>
+            <%= link_to "Beds", admin_beds_path(lodge_id: lodge.id), class: "button small secondary" %>
+            <%= button_to "Delete", admin_lodge_path(lodge), method: :delete,
+                  class: "button small danger",
+                  form: { data: { turbo: false, confirm: "Delete this lodge?" } } %>
+          </td>
+        </tr>
+      <% end %>
+      <% if @lodges.empty? %>
+        <tr><td colspan="6" class="muted">No lodges yet.</td></tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>
