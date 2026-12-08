@@ -10,10 +10,8 @@
     },
     {
       "name": "Dev",
-      "command": "bin/rails server",
-      "icon": "play",
-      "previewUrl": "http://localhost:3000",
-      "autoOpenPreview": true
+      "command": "bin/dev",
+      "icon": "play"
     },
     {
       "name": "Reload",
@@ -22,7 +20,7 @@
     },
     {
       "name": "Stop",
-      "command": "lsof -ti tcp:3000 -sTCP:LISTEN | xargs kill 2>/dev/null || true"
+      "command": "kill \"$(cat tmp/pids/server.pid 2>/dev/null)\" 2>/dev/null || true"
     }
   ]
 }

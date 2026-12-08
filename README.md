@@ -104,10 +104,13 @@ bundle install
 bin/rails db:prepare
 
 # 4. Run
-bin/rails server
+#    bin/dev picks the first free port from 3000 upward, so several
+#    worktrees can run at once. It prints the URL it chose.
+bin/dev
 ```
 
-The app is then on http://localhost:3000, with a health check at `/up`.
+The app is then on the URL `bin/dev` prints (http://localhost:3000 when
+the port is free), with a health check at `/up`.
 
 If PostgreSQL is on the default port, omit `PGPORT`.
 
