@@ -51,17 +51,18 @@ Then run the task inside the app container:
 ```bash
 kamal deploy
 
-kamal app exec --reuse --primary \
-  -e ADMIN_EMAIL:'you@example.com' \
-  -e ADMIN_NAME:'Your Name' \
-  -e ADMIN_PASSWORD:'at least twelve characters' \
-  "bin/rails admin:bootstrap"
+kamal app exec --reuse --primary "bin/rails admin:bootstrap" -e ADMIN_EMAIL:'you@example.com' ADMIN_NAME:'Your Name' ADMIN_PASSWORD:'at least twelve characters'
 ```
 
 Sign in at <https://45.63.28.238.sslip.io/admin>.
 
-`-e key:value` breaks if the value contains a colon. For a password like
-that, or to keep it out of your shell history, use the interactive form:
+The command goes before `-e`, and one `-e` carries every pair. Kamal's `-e`
+is a hash option, and Thor keeps consuming later arguments that contain a
+colon. A rake task name like `admin:bootstrap` contains one, so putting the
+task after `-e` leaves `exec` with no command. Repeating `-e` is also wrong
+here; only the last one survives.
+
+To keep the password out of your shell history, use the interactive form:
 
 ```bash
 kamal app exec --interactive --reuse "bash"
@@ -86,10 +87,7 @@ bin/rails admin:set_password
 Remote:
 
 ```bash
-kamal app exec --reuse --primary \
-  -e ADMIN_EMAIL:'you@example.com' \
-  -e ADMIN_PASSWORD:'at least twelve characters' \
-  "bin/rails admin:set_password"
+kamal app exec --reuse --primary "bin/rails admin:set_password" -e ADMIN_EMAIL:'you@example.com' ADMIN_PASSWORD:'at least twelve characters'
 ```
 
 The bracket form also works: `admin:set_password[email]`.
@@ -104,18 +102,13 @@ memorable one.
 DEMO_PASSWORD="$(openssl rand -hex 16)"
 printf 'Demo password: %s\n' "$DEMO_PASSWORD"
 
-kamal app exec --reuse --primary \
-  -e ADMIN_EMAIL:'demo@example.com' \
-  -e ADMIN_NAME:'Demo Admin' \
-  -e ADMIN_PASSWORD:"$DEMO_PASSWORD" \
-  "bin/rails admin:bootstrap"
+kamal app exec --reuse --primary "bin/rails admin:bootstrap" -e ADMIN_EMAIL:'demo@example.com' ADMIN_NAME:'Demo Admin' ADMIN_PASSWORD:"$DEMO_PASSWORD"
 ```
 
 Deactivate it when the demonstration ends:
 
 ```bash
-kamal app exec --reuse --primary \
-  "bin/rails runner 'AdminUser.find_by(email: \"demo@example.com\")&.update!(active: false)'"
+kamal app exec --reuse --primary "bin/rails runner 'AdminUser.find_by(email: \"demo@example.com\")&.update!(active: false)'"
 ```
 
 Do not delete an admin who appears in the booking audit trail. Deactivate

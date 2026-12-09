@@ -91,11 +91,7 @@ Create an admin in the deployed container after the image that contains
 the task is running:
 
 ```bash
-kamal app exec --reuse --primary \
-  -e ADMIN_EMAIL:'you@example.com' \
-  -e ADMIN_NAME:'Your Name' \
-  -e ADMIN_PASSWORD:'at least twelve characters' \
-  "bin/rails admin:bootstrap"
+kamal app exec --reuse --primary "bin/rails admin:bootstrap" -e ADMIN_EMAIL:'you@example.com' ADMIN_NAME:'Your Name' ADMIN_PASSWORD:'at least twelve characters'
 ```
 
 Passwords, resets, the safer interactive form, and demo-account cleanup
