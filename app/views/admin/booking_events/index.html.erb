@@ -1,0 +1,66 @@
+<% content_for :title, "Audit" %>
+
+<div class="admin-page-head">
+  <div>
+    <h1>Audit trail</h1>
+    <p><%= @total %> event<%= "s" unless @total == 1 %>. Append-only and read-only.</p>
+  </div>
+</div>
+
+<%= form_with url: admin_booking_events_path, method: :get, class: "filters" do |f| %>
+  <div class="field">
+    <%= f.label :q, "Booking reference" %>
+    <%= f.search_field :q, value: params[:q] %>
+  </div>
+  <div class="field">
+    <%= f.label :event_type, "Event" %>
+    <%= f.select :event_type, options_for_select(@event_types.map { |type| [ type.humanize, type ] }, params[:event_type]), include_blank: "Any" %>
+  </div>
+  <div class="field">
+    <%= f.label :actor_kind, "Actor" %>
+    <%= f.select :actor_kind, options_for_select(@actor_kinds.map { |kind| [ kind.humanize, kind ] }, params[:actor_kind]), include_blank: "Any" %>
+  </div>
+  <div class="field"><%= f.submit "Filter", class: "button" %></div>
+<% end %>
+
+<div class="panel table-wrap">
+  <table class="admin-table">
+    <thead>
+      <tr><th>When</th><th>Booking</th><th>Event</th><th>Actor</th><th>Notes</th><th>Diff</th></tr>
+    </thead>
+    <tbody>
+      <% @events.each do |event| %>
+        <tr>
+          <td><%= admin_datetime(event.created_at) %></td>
+          <td><%= link_to event.booking.reference, admin_booking_path(event.booking) %></td>
+          <td><%= admin_event_label(event) %></td>
+          <td><%= event.actor_kind.humanize %><br><span class="muted small"><%= event.actor_identifier %></span></td>
+          <td><%= event.notes %></td>
+          <td class="small muted">
+            <% event.diff_snapshot.each do |field, value| %>
+              <div><%= field %>: <%= admin_diff_value(value) %></div>
+            <% end %>
+          </td>
+        </tr>
+      <% end %>
+      <% if @events.empty? %>
+        <tr><td colspan="6" class="muted">No events match.</td></tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>
+
+<% pages = [ (@total.to_f / 50).ceil, 1 ].max %>
+<% if pages > 1 %>
+  <div class="pagination">
+    <span>Page <%= @page %> of <%= pages %></span>
+    <span class="admin-actions">
+      <% if @page > 1 %>
+        <%= link_to "Previous", admin_booking_events_path(request.query_parameters.merge(page: @page - 1)), class: "button small secondary" %>
+      <% end %>
+      <% if @page < pages %>
+        <%= link_to "Next", admin_booking_events_path(request.query_parameters.merge(page: @page + 1)), class: "button small secondary" %>
+      <% end %>
+    </span>
+  </div>
+<% end %>

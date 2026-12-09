@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title><%= content_for(:title) || "Admin" %> · Br Bookings</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="robots" content="noindex,nofollow">
+    <%= csrf_meta_tags %>
+    <%= csp_meta_tag %>
+    <%= stylesheet_link_tag :app %>
+    <%= stylesheet_link_tag "admin" %>
+  </head>
+
+  <body class="admin-body">
+    <header class="admin-header">
+      <div class="admin-header-inner">
+        <%= link_to "Br Bookings Admin", admin_root_path, class: "admin-brand" %>
+
+        <% if current_admin %>
+          <nav class="admin-nav" aria-label="Admin">
+            <%= link_to "Dashboard", admin_root_path, class: admin_nav_class(admin_root_path) %>
+            <%= link_to "Bookings", admin_bookings_path, class: admin_nav_class(admin_bookings_path) %>
+            <%= link_to "Calendar", admin_availability_index_path, class: admin_nav_class(admin_availability_index_path) %>
+            <%= link_to "Closures", admin_closures_path, class: admin_nav_class(admin_closures_path) %>
+            <%= link_to "Lodges", admin_lodges_path, class: admin_nav_class(admin_lodges_path) %>
+            <%= link_to "Beds", admin_beds_path, class: admin_nav_class(admin_beds_path) %>
+            <%= link_to "Rates", admin_pricing_tables_path, class: admin_nav_class(admin_pricing_tables_path) %>
+            <%= link_to "Policies", admin_policies_path, class: admin_nav_class(admin_policies_path) %>
+            <%= link_to "Audit", admin_booking_events_path, class: admin_nav_class(admin_booking_events_path) %>
+          </nav>
+
+          <div class="admin-account">
+            <span class="admin-who"><%= current_admin.name %></span>
+            <%= button_to "Sign out", admin_logout_path, method: :delete,
+                  class: "admin-signout", data: { turbo: false } %>
+          </div>
+        <% end %>
+      </div>
+    </header>
+
+    <% flash.each do |type, message| %>
+      <p class="flash flash-<%= type %>"><%= message %></p>
+    <% end %>
+
+    <main class="admin-container">
+      <%= yield %>
+    </main>
+  </body>
+</html>

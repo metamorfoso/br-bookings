@@ -28,6 +28,7 @@ Tracks decisions made and work remaining across the architecture docs.
 - `08-booking-creation-plan.md` — the booking-creation slice: draft creation, the request rows, the `bed_count` invariant, and the 24-hour hold expiry on submit and approval (built)
 - `09-public-booking-flow-plan.md` — the public flow: availability, live quote, guarded submit, access link, cancellation, Hotwire, token redaction, and rate limits (built; D7 and the tokenless confirmation page superseded by `10-payments-plan.md`)
 - `10-payments-plan.md` — the payment seam: `Payments::Capture`, the stub processor, the tokenless payment screen, the token-bearing confirmation page, one-charge enforcement, and redirect-log redaction (built)
+- `13-admin-ui-workflow-plan.md`: the admin workflow and UI design: the daily loop, approval queue, manual payments, cancellation overrides, link re-send, safe edits, configuration CRUD, availability calendar, and the phased implementation plan (proposed)
 
 ---
 
@@ -573,9 +574,16 @@ relevant.
    `bed_count`, and the 24-hour sweep.~~
    — **done**: see the Booking creation section above and
    `08-booking-creation-plan.md`.
-10. **Admin UI design** — ActiveAdmin registrations; the workflows the
-    model implies (`Policy`, `Bed`, availability calendar, pricing
-    editors, approval queue) — stack doc §4.11
+10. **Admin UI design** — done in `13-admin-ui-workflow-plan.md`:
+    the workflow, screens, services, guardrails, decisions, and a phased
+    implementation plan (Phase 0-5). The per-bed first slice is built
+    through Phase 3 plus policies, rate tables, and the price checker.
+    Whole lodge is off in every policy. Remaining: member discounts,
+    pricing overrides, cancellation rules, refund tracking, and hardening.
+    The admin is a custom surface on the existing Hotwire stack instead of
+    ActiveAdmin (asset pipeline incompatibility, and booking writes are
+    service-backed anyway); `03-stack.md` §4.11 is superseded where it
+    conflicts.
 11. **Email templates** — §8 enumerates ten transactional emails
 12. **Privacy policy** — must exist before launch
 

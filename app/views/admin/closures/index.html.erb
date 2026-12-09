@@ -1,0 +1,62 @@
+<% content_for :title, "Closures" %>
+
+<div class="admin-page-head">
+  <div>
+    <h1>Closures</h1>
+    <p>Dates the club has taken off sale.</p>
+  </div>
+  <div class="admin-actions">
+    <%= link_to "Block whole lodge", new_admin_closure_path(lodge_id: @lodge&.id, scope: "whole_lodge"), class: "button secondary" %>
+    <%= link_to "Block beds", new_admin_closure_path(lodge_id: @lodge&.id, scope: "beds"), class: "button" %>
+  </div>
+</div>
+
+<%= form_with url: admin_closures_path, method: :get, class: "filters" do |f| %>
+  <div class="field">
+    <%= f.label :lodge_id, "Lodge" %>
+    <%= f.select :lodge_id, options_from_collection_for_select(@lodges, :id, :name, @lodge&.id), include_blank: "All lodges" %>
+  </div>
+  <div class="field"><%= f.submit "Filter", class: "button" %></div>
+<% end %>
+
+<div class="panel table-wrap">
+  <table class="admin-table">
+    <thead>
+      <tr><th>Lodge</th><th>Nights</th><th>Scope</th><th>Reason</th><th>Notes</th><th>Created by</th><th></th></tr>
+    </thead>
+    <tbody>
+      <% @batches.each do |batch| %>
+        <tr>
+          <td><%= batch.lodge.name %></td>
+          <td>
+            <%= admin_date(batch.first_night) %>
+            <% if batch.last_night != batch.first_night %>
+              to <%= admin_date(batch.last_night) %>
+            <% end %>
+            <br><span class="muted small"><%= batch.nights %> night<%= "s" unless batch.nights == 1 %></span>
+          </td>
+          <td>
+            <% if batch.whole_lodge %>
+              Whole lodge
+            <% else %>
+              <%= batch.bed_count %> bed<%= "s" unless batch.bed_count == 1 %>
+              <br><span class="muted small"><%= batch.bed_labels.join(", ") %></span>
+            <% end %>
+          </td>
+          <td><%= batch.reason.humanize %></td>
+          <td><%= batch.notes %></td>
+          <td><%= admin_person(batch.created_by) %><br><span class="muted small"><%= admin_datetime(batch.created_at) %></span></td>
+          <td>
+            <%= button_to "Reopen", admin_closure_path(batch.batch_id.sub(/\Arow-/, ""), lodge_id: batch.lodge.id),
+                  method: :delete,
+                  class: "button small danger",
+                  form: { data: { turbo: false, confirm: "Reopen every night in this block?" } } %>
+          </td>
+        </tr>
+      <% end %>
+      <% if @batches.empty? %>
+        <tr><td colspan="7" class="muted">No closures yet.</td></tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>

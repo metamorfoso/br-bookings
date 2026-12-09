@@ -752,6 +752,14 @@ preprocessing via `image_processing`.
 
 ### 4.11 Admin UI
 
+> **Superseded in part by `13-admin-ui-workflow-plan.md` (proposed).**
+> The workflow and screens there stand. The framework choice here does not:
+> ActiveAdmin 3.5.2 still cannot load its CSS under Rails 8.1 + Propshaft
+> (activeadmin/activeadmin#8860), and the booking actions must be
+> service-backed rather than generic CRUD. The plan recommends a custom
+> `/admin` surface on the existing Hotwire stack. Read that plan before
+> installing anything from this section.
+
 ActiveAdmin, one registration per entity in §4.1.
 
 Key registrations and their non-obvious requirements:

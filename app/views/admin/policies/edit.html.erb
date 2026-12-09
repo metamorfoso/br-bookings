@@ -1,0 +1,9 @@
+<% content_for :title, "Edit policy" %>
+
+<div class="admin-page-head">
+  <div><h1>Edit policy</h1><p><%= @policy.target&.name %></p></div>
+</div>
+
+<div class="panel"><div class="panel-body">
+  <%= render "form", policy: @policy %>
+</div></div>

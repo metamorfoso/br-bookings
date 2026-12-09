@@ -1,0 +1,9 @@
+<% content_for :title, "Edit bed" %>
+
+<div class="admin-page-head">
+  <div><h1>Edit <%= @bed.label.presence || @bed.kind.humanize %></h1><p>Deactivate the bed to remove it from the offer.</p></div>
+</div>
+
+<div class="panel"><div class="panel-body">
+  <%= render "form", bed: @bed %>
+</div></div>

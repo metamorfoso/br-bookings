@@ -21,6 +21,12 @@ module ActiveSupport
       ReferenceDataSeeder.call
     end
 
+    # `parallelize_setup` only runs when the suite actually forks. Seed once
+    # at load time so a single test file, which runs in one process, sees the
+    # reference rows. A per-test `setup` would run inside the test
+    # transaction and roll the seed back with the first test.
+    ReferenceDataSeeder.call
+
     # --- Test builders -----------------------------------------------------
     #
     # The domain model has 19 entities with several required associations and
@@ -473,5 +479,15 @@ module ActiveSupport
         "override_reason" => nil
       }.merge(overrides.transform_keys(&:to_s))
     end
+  end
+end
+
+# Admin request helpers. Only integration tests have `post` and friends, so
+# the helper lives on that class rather than on every test case.
+class ActionDispatch::IntegrationTest
+  def sign_in_admin(admin = nil)
+    admin ||= build_admin_user
+    post admin_login_path, params: { email: admin.email, password: admin.password }
+    admin
   end
 end

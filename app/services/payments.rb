@@ -13,6 +13,19 @@ module Payments
   mattr_accessor :provider_override, default: nil
 
   class << self
+    # How long a booking may sit in `pending_payment` before the sweep
+    # abandons it. A hosted card session gets the 32-minute window; a bank
+    # transfer gets days (architecture/13 section 5.3).
+    def pending_hold_window
+      manual? ? Booking::MANUAL_PAYMENT_WINDOW : Booking::PENDING_HOLD_WINDOW
+    end
+
+    # True when payment is not configured, so the club confirms money by
+    # hand. The stub is still an online flow, so it keeps the card window.
+    def manual?
+      provider.is_a?(Providers::Unavailable) || provider_name == "manual"
+    end
+
     # True while the booking can still start a fresh provider session.
     def session_window_open?(booking)
       booking.pending_payment? &&

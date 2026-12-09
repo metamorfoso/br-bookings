@@ -1,0 +1,67 @@
+<%= form_with model: [:admin, table], class: "admin-form" do |f| %>
+  <% if table.errors.any? %>
+    <div class="warning">
+      <strong>Could not save.</strong>
+      <ul>
+        <% table.errors.full_messages.each do |message| %>
+          <li><%= message %></li>
+        <% end %>
+      </ul>
+    </div>
+  <% end %>
+
+  <div class="field"><%= f.label :name %> <%= f.text_field :name, required: true %></div>
+
+  <div class="field">
+    <%= f.label :scope, "Scope" %>
+    <%= f.select :scope,
+          grouped_options_for_select(
+            [
+              [ "Lodges", @lodges.map { |lodge| [ lodge.name, "lodge:#{lodge.id}" ] } ],
+              [ "Accommodation types", @accommodation_types.map { |type| [ type.label, "accommodation_type:#{type.id}" ] } ]
+            ],
+            "#{table.scope_kind}:#{table.scope_id}"
+          ),
+          { include_blank: "Choose a scope" }, required: true %>
+  </div>
+
+  <div class="field"><%= f.label :valid_from %> <%= f.date_field :valid_from, required: true %></div>
+  <div class="field"><%= f.label :valid_to %> <%= f.date_field :valid_to %></div>
+
+  <fieldset class="field">
+    <legend>Bed rates</legend>
+    <div class="admin-grid two">
+      <div class="field">
+        <%= f.label :bed_weekday, "Weekday" %>
+        <%= f.number_field :bed_weekday, value: table.rate_for("bed", "weekday"), min: 0, step: "0.01" %>
+      </div>
+      <div class="field">
+        <%= f.label :bed_saturday, "Saturday" %>
+        <%= f.number_field :bed_saturday, value: table.rate_for("bed", "saturday"), min: 0, step: "0.01" %>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="field">
+    <legend>Lodge rates</legend>
+    <div class="admin-grid two">
+      <div class="field">
+        <%= f.label :lodge_weekday, "Weekday" %>
+        <%= f.number_field :lodge_weekday, value: table.rate_for("lodge", "weekday"), min: 0, step: "0.01" %>
+      </div>
+      <div class="field">
+        <%= f.label :lodge_saturday, "Saturday" %>
+        <%= f.number_field :lodge_saturday, value: table.rate_for("lodge", "saturday"), min: 0, step: "0.01" %>
+      </div>
+    </div>
+  </fieldset>
+
+  <div class="field"><%= f.label :notes %> <%= f.text_area :notes, rows: 2 %></div>
+
+  <label class="check"><%= f.check_box :active %> Active</label>
+
+  <div class="admin-actions">
+    <%= f.submit %>
+    <%= link_to "Cancel", admin_pricing_tables_path, class: "button secondary" %>
+  </div>
+<% end %>

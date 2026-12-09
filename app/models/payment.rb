@@ -19,7 +19,8 @@ class Payment < ApplicationRecord
 
   enum :processor, {
     stub: 0,
-    stripe: 1
+    stripe: 1,
+    manual: 2
   }, prefix: true
 
   belongs_to :booking

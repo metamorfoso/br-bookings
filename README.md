@@ -21,8 +21,9 @@ trail, the snapshot value objects, seeds, and model tests (per
 holds the beds in one lodge-locked transaction. `BookingCanceller`
 resolves the cancellation policy, computes and freezes the refund,
 releases the beds, and records the audit trail; a draft is discarded
-rather than cancelled. There is no public booking flow, admin UI, or
-transactional email yet.
+rather than cancelled. The public booking flow, payments seam, and the
+per-bed admin slice are built; the admin UI is still in progress and there
+is no transactional email yet.
 
 A booking records **what was requested**: `booking_kind` (the kind of
 booking), `lodge_id` (where), and a mix of `BookingBedRequest` rows
@@ -39,7 +40,7 @@ saying which bed kinds and how many of each, rather than a polymorphic
 | Database | PostgreSQL 17 |
 | Web server | Puma via Thruster |
 | Reverse proxy | nginx (in front of Thruster) |
-| Admin UI | ActiveAdmin |
+| Admin UI | Custom `/admin` (Rails + Hotwire) |
 | State machine | AASM |
 | Background jobs | Solid Queue (in-Puma) |
 | Asset pipeline | Propshaft |
@@ -125,6 +126,22 @@ bin/rubocop
 
 The system tests use Cuprite. Set `BROWSER_PATH` if Chrome is not found
 automatically.
+
+## Admin
+
+The admin surface is at `/admin`. There is no seeded admin. Create one
+locally with:
+
+```bash
+ADMIN_EMAIL='you@example.com' \
+ADMIN_NAME='Your Name' \
+ADMIN_PASSWORD='at least twelve characters' \
+bin/rails admin:bootstrap
+```
+
+For the deployed environment, password resets, and demo-account guidance,
+see [`docs/admin.md`](docs/admin.md). The admin session lasts 12 hours.
+Whole-lodge bookings are off in every policy for the current slice.
 
 ## Background jobs
 

@@ -17,6 +17,10 @@ class AdminUser < ApplicationRecord
 
   validates :email, presence: true, uniqueness: { case_sensitive: false }
   validates :name, presence: true
+  # Admin accounts are the only accounts in the system, so the password is
+  # the whole gate (architecture/13 section 6). `has_secure_password`
+  # already requires a password on create; this sets the floor.
+  validates :password, length: { minimum: 12 }, if: -> { new_record? || password.present? }
 
   before_validation :normalize_email
 

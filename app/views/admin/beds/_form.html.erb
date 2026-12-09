@@ -1,0 +1,43 @@
+<%= form_with model: [:admin, bed], class: "admin-form" do |f| %>
+  <% if bed.errors.any? %>
+    <div class="warning">
+      <strong>Could not save.</strong>
+      <ul>
+        <% bed.errors.full_messages.each do |message| %>
+          <li><%= message %></li>
+        <% end %>
+      </ul>
+    </div>
+  <% end %>
+
+  <div class="field">
+    <%= f.label :lodge_id, "Lodge" %>
+    <%= f.collection_select :lodge_id, Lodge.order(:name), :id, :name, {}, required: true %>
+  </div>
+
+  <div class="field">
+    <%= f.label :kind, "Kind" %>
+    <%= f.select :kind, Bed::KINDS.map { |kind| [ kind.humanize, kind ] }, {}, required: true %>
+  </div>
+
+  <div class="field">
+    <%= f.label :label, "Label" %>
+    <%= f.text_field :label, placeholder: "Bunk 4" %>
+  </div>
+
+  <div class="field">
+    <%= f.label :capacity, "Capacity (people)" %>
+    <%= f.number_field :capacity, min: 1 %>
+    <span class="muted small">Suggested: bunk 1, double 2, triple 3. Capacity is authoritative for reporting.</span>
+  </div>
+
+  <label class="check">
+    <%= f.check_box :active %>
+    Active (offered for new bookings)
+  </label>
+
+  <div class="admin-actions">
+    <%= f.submit %>
+    <%= link_to "Cancel", admin_beds_path(lodge_id: bed.lodge_id), class: "button secondary" %>
+  </div>
+<% end %>

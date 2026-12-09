@@ -1,0 +1,107 @@
+<% content_for :title, "Block dates" %>
+
+<div class="admin-page-head">
+  <div>
+    <h1>Block dates</h1>
+    <p>Take the whole lodge, or a number of beds of one kind, off sale.</p>
+  </div>
+  <div class="admin-actions">
+    <%= link_to "Back to closures", admin_closures_path, class: "button secondary" %>
+  </div>
+</div>
+
+<div class="admin-grid two">
+  <section class="panel">
+    <div class="panel-head"><h2>New closure</h2></div>
+    <div class="panel-body">
+      <%= form_with url: admin_closures_path, method: :post, class: "admin-form", data: { turbo: false } do |f| %>
+        <div class="field">
+          <%= f.label :lodge_id, "Lodge" %>
+          <%= f.select :lodge_id, options_from_collection_for_select(@lodges, :id, :name, @lodge&.id), {}, required: true %>
+        </div>
+
+        <fieldset class="field">
+          <legend>Scope</legend>
+          <label class="check">
+            <%= f.radio_button :scope, "whole_lodge", checked: @scope == "whole_lodge" %>
+            Whole lodge
+          </label>
+          <label class="check">
+            <%= f.radio_button :scope, "beds", checked: @scope == "beds" %>
+            A number of beds of one kind
+          </label>
+        </fieldset>
+
+        <div class="field">
+          <%= f.label :bed_kind, "Bed kind (for the beds scope)" %>
+          <%= f.select :bed_kind, options_for_select(Bed::KINDS.map { |kind| [ kind.humanize, kind ] }, @bed_kind), include_blank: "Choose a kind" %>
+        </div>
+
+        <div class="field">
+          <%= f.label :count, "How many beds" %>
+          <%= f.number_field :count, value: @count, min: 1 %>
+        </div>
+
+        <div class="field">
+          <%= f.label :first_night, "First night" %>
+          <%= f.date_field :first_night, value: @first_night, required: true %>
+        </div>
+
+        <div class="field">
+          <%= f.label :last_night, "Last night (inclusive)" %>
+          <%= f.date_field :last_night, value: @last_night, required: true %>
+        </div>
+
+        <div class="field">
+          <%= f.label :reason, "Reason" %>
+          <%= f.select :reason, options_for_select(LodgeClosure.reasons.keys.map { |reason| [ reason.humanize, reason ] }, @reason) %>
+        </div>
+
+        <div class="field">
+          <%= f.label :notes, "Notes" %>
+          <%= f.text_area :notes, value: @notes, rows: 2 %>
+        </div>
+
+        <div class="admin-actions">
+          <%= f.submit "Block dates", class: "button" %>
+          <%= f.submit "Preview", class: "button secondary", formmethod: :get, formaction: new_admin_closure_path %>
+        </div>
+      <% end %>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Preview</h2></div>
+    <div class="panel-body">
+      <% if @plan.nil? %>
+        <p class="muted">Fill in the dates and press Preview to see the effect.</p>
+      <% elsif @plan.error %>
+        <div class="warning"><%= @plan.error %></div>
+      <% else %>
+        <dl class="definition-list">
+          <dt>Nights</dt><dd><%= @plan.nights.size %></dd>
+          <dt>Scope</dt><dd><%= @plan.whole_lodge? ? "Whole lodge" : "#{@plan.count} #{@plan.bed_kind} bed#{'s' unless @plan.count == 1}" %></dd>
+          <dt>Beds affected</dt><dd><%= @plan.whole_lodge? ? "Every active bed" : @plan.beds.map { |bed| bed.label.presence || bed.kind.humanize }.join(", ") %></dd>
+          <dt>People capacity</dt><dd><%= @plan.capacity %></dd>
+          <dt>Free beds for the range</dt>
+          <dd>
+            <span class="kind-counts">
+              <% @plan.free_by_kind.each do |kind, count| %>
+                <span class="kind-pill"><%= kind.humanize %>: <%= count %></span>
+              <% end %>
+            </span>
+          </dd>
+        </dl>
+
+        <% if @plan.conflicts.any? %>
+          <h3 class="small danger">Bookings in the way</h3>
+          <ul>
+            <% @plan.conflicts.each do |booking| %>
+              <li><%= link_to booking.reference, admin_booking_path(booking) %> · <%= booking.contact_name %> · <%= admin_nights(booking.start_date, booking.end_date) %></li>
+            <% end %>
+          </ul>
+        <% end %>
+      <% end %>
+    </div>
+  </section>
+</div>

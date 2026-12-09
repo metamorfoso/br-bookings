@@ -1,0 +1,56 @@
+<% content_for :title, "Rate tables" %>
+
+<div class="admin-page-head">
+  <div>
+    <h1>Rate tables</h1>
+    <p>Base rates before member discounts and specials.</p>
+  </div>
+  <div class="admin-actions">
+    <%= link_to "Price checker", admin_price_checker_path, class: "button secondary" %>
+    <%= link_to "New rate table", new_admin_pricing_table_path, class: "button" %>
+  </div>
+</div>
+
+<div class="panel table-wrap">
+  <table class="admin-table">
+    <thead>
+      <tr><th>Name</th><th>Scope</th><th>Bed rates</th><th>Lodge rates</th><th>Valid</th><th>Active</th><th></th></tr>
+    </thead>
+    <tbody>
+      <% @tables.each do |table| %>
+        <tr>
+          <td><%= table.name %></td>
+          <td><%= table.scope_entity&.try(:name) || table.scope_entity&.try(:label) || table.scope_kind.humanize %></td>
+          <td>
+            <% if table.cells_for("bed").any? %>
+              W: <%= table.rate_for("bed", "weekday") || "-" %> · S: <%= table.rate_for("bed", "saturday") || "-" %>
+            <% else %>
+              <span class="muted">Not priceable</span>
+            <% end %>
+          </td>
+          <td>
+            <% if table.cells_for("lodge").any? %>
+              W: <%= table.rate_for("lodge", "weekday") || "-" %> · S: <%= table.rate_for("lodge", "saturday") || "-" %>
+            <% else %>
+              <span class="muted">Not priceable</span>
+            <% end %>
+          </td>
+          <td>
+            <%= admin_date(table.valid_from) %>
+            <% if table.valid_to %> to <%= admin_date(table.valid_to) %><% end %>
+          </td>
+          <td><%= table.active? ? "Yes" : "No" %></td>
+          <td class="admin-actions">
+            <%= link_to "Edit", edit_admin_pricing_table_path(table), class: "button small secondary" %>
+            <%= button_to "Delete", admin_pricing_table_path(table), method: :delete,
+                  class: "button small danger",
+                  form: { data: { turbo: false, confirm: "Delete this rate table?" } } %>
+          </td>
+        </tr>
+      <% end %>
+      <% if @tables.empty? %>
+        <tr><td colspan="7" class="muted">No rate tables yet.</td></tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>

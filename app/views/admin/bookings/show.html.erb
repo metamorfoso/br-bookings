@@ -1,0 +1,277 @@
+<% content_for :title, "Booking #{@booking.reference}" %>
+
+<div class="admin-page-head">
+  <div>
+    <h1><%= @booking.reference %> <%= admin_status_badge(@booking.status) %></h1>
+    <p><%= @booking.lodge.name %> · <%= admin_nights(@booking.start_date, @booking.end_date) %> · <%= @booking.bed_count %> bed<%= "s" unless @booking.bed_count == 1 %></p>
+  </div>
+  <div class="admin-actions">
+    <%= link_to "Back to bookings", admin_bookings_path, class: "button secondary" %>
+    <%= link_to "Day sheet", admin_day_sheet_path(date: @booking.start_date), class: "button secondary" %>
+  </div>
+</div>
+
+<div class="admin-grid two">
+  <div class="admin-grid">
+    <section class="panel">
+      <div class="panel-head"><h2>Booking</h2></div>
+      <div class="panel-body">
+        <dl class="definition-list">
+          <dt>Booking kind</dt><dd><%= @booking.booking_kind.humanize %></dd>
+          <dt>Price basis</dt><dd><%= @booking.price_basis.humanize %></dd>
+          <dt>Created</dt><dd><%= admin_datetime(@booking.created_at) %></dd>
+          <dt>Hold ends</dt><dd><%= admin_datetime(@booking.pending_expires_at) %></dd>
+          <dt>Approved by</dt><dd><%= admin_person(@booking.approved_by_admin) %> at <%= admin_datetime(@booking.approved_at) %></dd>
+          <dt>Member booking</dt><dd><%= @booking.is_member_booking? ? "Yes" : "No" %></dd>
+          <dt>Work-party claims</dt>
+          <dd>
+            <% if @credit_claims.any? %>
+              <%= @credit_claims.map { |claim| "#{claim.bed_count} bed#{'s' unless claim.bed_count == 1} at #{claim.credits} credit#{'s' unless claim.credits == 1}" }.join(", ") %>
+            <% else %>
+              None
+            <% end %>
+          </dd>
+          <dt>Requires approval</dt><dd><%= @booking.requires_admin_approval? ? "Yes" : "No" %></dd>
+          <dt>Special notes</dt><dd><%= simple_format(@booking.special_notes.presence || "None") %></dd>
+        </dl>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Guest</h2>
+        <%= link_to "Edit contact details", edit_contact_admin_booking_path(@booking), class: "small" %>
+      </div>
+      <div class="panel-body">
+        <dl class="definition-list">
+          <dt>Name</dt><dd><%= @booking.contact_name %></dd>
+          <dt>Email</dt><dd><%= mail_to @booking.contact_email %></dd>
+          <dt>Phone</dt><dd><%= link_to @booking.contact_phone, "tel:#{@booking.contact_phone}" %></dd>
+          <dt>Accommodation type</dt><dd><%= @booking.accommodation_type&.label || "No preference" %></dd>
+        </dl>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Request</h2></div>
+      <div class="panel-body">
+        <% if @bed_requests.any? %>
+          <table class="admin-table">
+            <thead><tr><th>Bed kind</th><th class="numeric">Beds</th></tr></thead>
+            <tbody>
+              <% @bed_requests.each do |request| %>
+                <tr><td><%= request.bed_kind.humanize %></td><td class="numeric"><%= request.bed_count %></td></tr>
+              <% end %>
+            </tbody>
+          </table>
+        <% else %>
+          <p class="muted">No request rows. This is a whole-lodge booking.</p>
+        <% end %>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Allocation</h2></div>
+      <div class="panel-body">
+        <% if @assignments.any? %>
+          <table class="admin-table">
+            <thead><tr><th>Bed</th><th>Kind</th><th>Nights</th></tr></thead>
+            <tbody>
+              <% @assignments.group_by(&:bed).each do |bed, rows| %>
+                <tr>
+                  <td><%= bed.label.presence || bed.id %></td>
+                  <td><%= bed.kind.humanize %></td>
+                  <td><%= rows.map(&:night_date).sort.map { |d| d.strftime("%d %b") }.join(", ") %></td>
+                </tr>
+              <% end %>
+            </tbody>
+          </table>
+        <% else %>
+          <p class="muted">No beds held.</p>
+        <% end %>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Pricing</h2></div>
+      <div class="panel-body">
+        <% if @pricing_snapshot %>
+          <dl class="definition-list">
+            <dt>Base price</dt><dd><%= admin_money(@booking.base_price, @booking.currency) %></dd>
+            <dt>Discount</dt><dd><%= admin_money(@booking.discount_amount, @booking.currency) %></dd>
+            <dt>Total</dt><dd><strong><%= admin_money(@booking.total, @booking.currency) %></strong></dd>
+            <dt>Snapshot version</dt><dd><%= @booking.pricing_snapshot_version %></dd>
+            <dt>Member tier</dt><dd><%= @discount_snapshot&.tier_display_name || "None" %></dd>
+          </dl>
+
+          <% if @pricing_snapshot.nights.any? %>
+            <table class="admin-table">
+              <thead><tr><th>Night</th><th>Type</th><th class="numeric">Base</th><th class="numeric">Discount</th><th class="numeric">Final</th></tr></thead>
+              <tbody>
+                <% @pricing_snapshot.nights.each do |night| %>
+                  <tr>
+                    <td><%= admin_date(night["date"]) %></td>
+                    <td><%= night["night_type"].to_s.humanize %></td>
+                    <td class="numeric"><%= admin_money(night["base_price"], @booking.currency) %></td>
+                    <td class="numeric"><%= admin_money(night["member_discount_amount"], @booking.currency) %></td>
+                    <td class="numeric"><%= admin_money(night["final_price"], @booking.currency) %></td>
+                  </tr>
+                <% end %>
+              </tbody>
+            </table>
+          <% end %>
+        <% else %>
+          <p class="muted">This booking has no pricing snapshot.</p>
+        <% end %>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Payments</h2></div>
+      <div class="panel-body">
+        <% if @payments.any? %>
+          <table class="admin-table">
+            <thead><tr><th>Kind</th><th>Status</th><th>Processor</th><th class="numeric">Amount</th><th>Applied</th><th>Reference</th></tr></thead>
+            <tbody>
+              <% @payments.each do |payment| %>
+                <tr>
+                  <td><%= payment.kind.humanize %></td>
+                  <td><%= payment.status.humanize %></td>
+                  <td><%= payment.processor.humanize %></td>
+                  <td class="numeric"><%= admin_money(payment.amount, payment.currency) %></td>
+                  <td><%= admin_datetime(payment.applied_at || payment.processed_at) %></td>
+                  <td class="muted small"><%= payment.external_id %></td>
+                </tr>
+              <% end %>
+            </tbody>
+          </table>
+        <% else %>
+          <p class="muted">No payments recorded.</p>
+        <% end %>
+
+        <% if @attempts.any? %>
+          <h3 class="small">Checkout attempts</h3>
+          <table class="admin-table">
+            <thead><tr><th>Outcome</th><th>Application</th><th>Reason</th><th>Created</th></tr></thead>
+            <tbody>
+              <% @attempts.each do |attempt| %>
+                <tr>
+                  <td><%= attempt.outcome.humanize %></td>
+                  <td><%= attempt.application.humanize %></td>
+                  <td><%= attempt.application_reason&.humanize || "None" %></td>
+                  <td class="muted small"><%= admin_datetime(attempt.created_at) %></td>
+                </tr>
+              <% end %>
+            </tbody>
+          </table>
+        <% end %>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Cancellation</h2></div>
+      <div class="panel-body">
+        <% if @cancellation %>
+          <dl class="definition-list">
+            <dt>Reason</dt><dd><%= @cancellation.reason.humanize %></dd>
+            <dt>Cancelled by</dt><dd><%= @cancellation.cancelled_by_kind.humanize %><%= " (#{admin_person(@cancellation.cancelled_by_admin)})" if @cancellation.cancelled_by_admin %></dd>
+            <dt>Cancelled at</dt><dd><%= admin_datetime(@cancellation.cancelled_at) %></dd>
+            <dt>Refund</dt><dd><%= @cancellation.actual_refund_pct %>% · <%= admin_money(@cancellation.actual_refund_amount, @booking.currency) %></dd>
+            <dt>Explanation</dt><dd><%= simple_format(@cancellation.explanation.presence || "None") %></dd>
+          </dl>
+        <% else %>
+          <p class="muted">Not cancelled.</p>
+        <% end %>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Audit trail</h2></div>
+      <div class="panel-body">
+        <% if @events.any? %>
+          <ul class="timeline">
+            <% @events.reverse_each do |event| %>
+              <li>
+                <div><strong><%= admin_event_label(event) %></strong> · <%= event.actor_kind.humanize %></div>
+                <div class="when"><%= admin_datetime(event.created_at) %> <% if event.notes.present? %>· <%= event.notes %><% end %></div>
+                <% if event.diff_snapshot.present? %>
+                  <div class="diff">
+                    <% event.diff_snapshot.each do |field, value| %>
+                      <div><%= field %>: <%= admin_diff_value(value) %></div>
+                    <% end %>
+                  </div>
+                <% end %>
+              </li>
+            <% end %>
+          </ul>
+        <% else %>
+          <p class="muted">No events.</p>
+        <% end %>
+      </div>
+    </section>
+  </div>
+
+  <aside class="admin-grid">
+    <section class="panel">
+      <div class="panel-head"><h2>Actions</h2></div>
+      <div class="panel-body admin-actions">
+        <% if @booking.pending_payment? %>
+          <%= link_to "Cancel booking", cancel_form_admin_booking_path(@booking), class: "button danger" %>
+        <% elsif @booking.confirmed? %>
+          <%= link_to "Cancel booking", cancel_form_admin_booking_path(@booking), class: "button danger" %>
+        <% end %>
+
+        <% if @booking.pending_payment? || @booking.confirmed? %>
+          <%= button_to "Re-send access link", resend_link_admin_booking_path(@booking), method: :post,
+                class: "button secondary", form: { data: { turbo: false } } %>
+        <% end %>
+
+        <% if @booking.confirmed? && @booking.end_date <= Time.zone.today %>
+          <%= button_to "Mark completed", complete_admin_booking_path(@booking), method: :post,
+                class: "button secondary", form: { data: { turbo: false } } %>
+        <% end %>
+      </div>
+    </section>
+
+    <% if @booking.pending_payment? %>
+      <section class="panel">
+        <div class="panel-head"><h2>Record payment</h2></div>
+        <div class="panel-body">
+          <p class="small muted">The club received the money. This writes one manual charge and confirms the booking.</p>
+          <%= form_with url: record_payment_admin_booking_path(@booking), method: :post, class: "admin-form", data: { turbo: false } do |f| %>
+            <div class="field">
+              <%= f.label :amount, "Amount" %>
+              <%= f.text_field :amount, value: number_with_precision(@booking.total, precision: 2), readonly: true %>
+            </div>
+            <div class="field">
+              <%= f.label :received_on, "Received on" %>
+              <%= f.date_field :received_on, value: Time.zone.today %>
+            </div>
+            <div class="field">
+              <%= f.label :bank_reference, "Bank reference" %>
+              <%= f.text_field :bank_reference %>
+            </div>
+            <div class="admin-actions"><%= f.submit "Record payment" %></div>
+          <% end %>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>Mark not received</h2></div>
+        <div class="panel-body">
+          <%= form_with url: mark_unpaid_admin_booking_path(@booking), method: :post, class: "admin-form", data: { turbo: false } do |f| %>
+            <div class="field">
+              <%= f.label :reason, "Reason" %>
+              <%= f.select :reason, [ "No payment received", "Double booking", "Other" ] %>
+            </div>
+            <div class="field">
+              <%= f.label :notes, "Note" %>
+              <%= f.text_area :notes, rows: 2 %>
+            </div>
+            <div class="admin-actions"><%= f.submit "Release the beds", class: "button danger" %></div>
+          <% end %>
+        </div>
+      </section>
+    <% end %>
+  </aside>
+</div>

@@ -1,0 +1,29 @@
+<% content_for :title, "Sign in" %>
+
+<div class="login-wrap">
+  <div class="panel">
+    <div class="panel-head">
+      <h1>Admin sign in</h1>
+    </div>
+
+    <div class="panel-body">
+      <%= form_with url: admin_login_path, method: :post, class: "admin-form", data: { turbo: false } do |f| %>
+        <div class="field">
+          <%= f.label :email, "Email" %>
+          <%= f.email_field :email, value: @admin&.email, autocomplete: "username", required: true, autofocus: true %>
+        </div>
+
+        <div class="field">
+          <%= f.label :password, "Password" %>
+          <%= f.password_field :password, autocomplete: "current-password", required: true %>
+        </div>
+
+        <div class="admin-actions">
+          <%= f.submit "Sign in" %>
+        </div>
+      <% end %>
+
+      <p class="small muted">Forgot the password? Ask the developer to run the admin password task.</p>
+    </div>
+  </div>
+</div>

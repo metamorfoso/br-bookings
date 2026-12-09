@@ -1,0 +1,78 @@
+<% content_for :title, "Price checker" %>
+
+<div class="admin-page-head">
+  <div>
+    <h1>Price checker</h1>
+    <p>Quote a sample stay with the current rate card and discounts.</p>
+  </div>
+  <div class="admin-actions">
+    <%= link_to "Rate tables", admin_pricing_tables_path, class: "button secondary" %>
+  </div>
+</div>
+
+<%= form_with url: admin_price_checker_path, method: :get, class: "filters" do |f| %>
+  <div class="field">
+    <%= f.label :lodge_id, "Lodge" %>
+    <%= f.select :lodge_id, options_from_collection_for_select(@lodges, :id, :name, @lodge&.id) %>
+  </div>
+  <div class="field"><%= f.label :start_date, "Check-in" %><%= f.date_field :start_date, value: @start_date %></div>
+  <div class="field"><%= f.label :end_date, "Check-out" %><%= f.date_field :end_date, value: @end_date %></div>
+  <div class="field"><%= f.label :bed_count, "Beds" %><%= f.number_field :bed_count, value: @bed_count, min: 1 %></div>
+  <div class="field">
+    <%= f.label :accommodation_type_id, "Type" %>
+    <%= f.select :accommodation_type_id, options_from_collection_for_select(@accommodation_types, :id, :label, @accommodation_type&.id), include_blank: "No preference" %>
+  </div>
+  <div class="field">
+    <label class="check"><%= f.check_box :member, checked: @member %> Member</label>
+  </div>
+  <div class="field"><%= f.label :credits, "Work-party credits" %><%= f.number_field :credits, value: @credits, min: 0 %></div>
+  <div class="field"><%= f.submit "Quote", class: "button" %></div>
+<% end %>
+
+<% if @error %>
+  <div class="warning"><%= @error %></div>
+<% elsif @quote %>
+  <div class="admin-grid two">
+    <section class="panel">
+      <div class="panel-head"><h2>Totals</h2></div>
+      <div class="panel-body">
+        <dl class="definition-list">
+          <dt>Base price</dt><dd><%= admin_money(@quote.base_price, "NZD") %></dd>
+          <dt>Member discount</dt><dd><%= admin_money(@quote.member_discount_amount, "NZD") %></dd>
+          <dt>Specials</dt><dd><%= admin_money(@quote.override_discount_amount, "NZD") %></dd>
+          <dt>Total</dt><dd><strong><%= admin_money(@quote.total, "NZD") %></strong></dd>
+          <dt>Credit claims</dt>
+          <dd>
+            <% if @quote.credit_claims.any? %>
+              <%= @quote.credit_claims.map { |claim| "#{claim.display_name} (#{claim.beds} bed#{'s' unless claim.beds == 1}, #{claim.percentage}%)" }.join(", ") %>
+            <% else %>
+              None
+            <% end %>
+          </dd>
+          <dt>Nights</dt><dd><%= @quote.nights.size %></dd>
+        </dl>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Nights</h2></div>
+      <div class="panel-body table-wrap">
+        <table class="admin-table">
+          <thead><tr><th>Night</th><th>Type</th><th class="numeric">Base</th><th class="numeric">Member</th><th class="numeric">Specials</th><th class="numeric">Final</th></tr></thead>
+          <tbody>
+            <% @quote.nights.each do |night| %>
+              <tr>
+                <td><%= admin_date(night.date) %></td>
+                <td><%= night.night_type.humanize %></td>
+                <td class="numeric"><%= admin_money(night.base_price, "NZD") %></td>
+                <td class="numeric"><%= admin_money(night.member_discount_amount, "NZD") %></td>
+                <td class="numeric"><%= admin_money(night.override_discount_amount, "NZD") %></td>
+                <td class="numeric"><%= admin_money(night.final_price, "NZD") %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+<% end %>

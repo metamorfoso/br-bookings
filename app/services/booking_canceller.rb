@@ -172,15 +172,17 @@ class BookingCanceller
   def create_refund_payment!(refund)
     return nil unless refund.refund_due?
 
+    processor = booking.applied_charge&.processor || "stub"
+
     Payment.create!(
       booking: booking,
       kind: :refund,
       status: :succeeded,
-      processor: :stub,
+      processor: processor,
       amount: -refund.actual_refund_amount,
       currency: booking.currency,
-      stub_reason: "cancellation refund (stub)",
-      raw_response: { "stub" => true, "reason" => "cancellation refund" },
+      stub_reason: processor == "stub" ? "cancellation refund (stub)" : nil,
+      raw_response: { "reason" => "cancellation refund", "processor" => processor },
       processed_at: Time.current
     )
   end

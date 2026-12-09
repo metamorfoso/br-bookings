@@ -11,6 +11,41 @@ Rails.application.routes.draw do
 
   root "public/lodges#index"
 
+  namespace :admin do
+    get "login", to: "sessions#new", as: :login
+    post "login", to: "sessions#create"
+    delete "logout", to: "sessions#destroy", as: :logout
+
+    root "dashboard#show"
+
+    resources :bookings, only: %i[index show] do
+      member do
+        get  :cancel_form
+        post :cancel
+        post :record_payment
+        post :mark_unpaid
+        post :resend_link
+        get  :edit_contact
+        patch :update_contact
+        post :complete
+      end
+    end
+
+    resources :booking_events, only: :index
+    resources :availability, only: %i[index show]
+    resources :closures, only: %i[index new create destroy]
+
+    resources :lodges, except: :show
+    resources :beds, except: :show
+
+    resources :policies, only: %i[index new create edit update]
+    resources :pricing_tables, except: :show
+    get "price_checker", to: "price_checker#show", as: :price_checker
+
+    get "day_sheet", to: "day_sheet#show", as: :day_sheet
+  end
+
+
   scope module: "public" do
     resources :lodges, only: [] do
       get :availability, on: :member
