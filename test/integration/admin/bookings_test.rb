@@ -42,6 +42,87 @@ class Admin::BookingsTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "6 credits"
   end
 
+  # A priced booking carries a version-2 discount snapshot, which is the shape
+  # the unpriced bookings above never exercise. This is the case that 500ed in
+  # production.
+  test "the show page renders a priced member booking" do
+    build_pricing_table(lodge: @lodge)
+    bed = build_bed(lodge: @lodge, kind: "bunk", label: "Bunk 2")
+    booking = build_priced_booking(
+      lodge: @lodge,
+      beds: [ bed ],
+      is_member_booking: true,
+      member_work_party_credits: 6,
+      start_date: Time.zone.today + 30,
+      end_date: Time.zone.today + 32
+    )
+
+    get admin_booking_path(booking)
+
+    assert_response :success
+    assert_includes response.body, "Member tier"
+    assert_includes response.body, "6 days work party"
+  end
+
+  # An unreadable snapshot degrades the panel instead of the page. The data is
+  # still wrong, so it is logged at error level, but the admin can keep working.
+  test "the show page degrades when the pricing snapshot cannot be read" do
+    booking = build_booking(
+      lodge: @lodge,
+      pricing_snapshot: pricing_snapshot_payload,
+      pricing_snapshot_version: 99,
+      discount_snapshot: discount_snapshot_v2_payload,
+      discount_snapshot_version: 2
+    )
+
+    get admin_booking_path(booking)
+
+    assert_response :success
+    assert_includes response.body, "pricing details could not be read"
+  end
+
+  test "the show page degrades when the discount snapshot cannot be read" do
+    booking = build_booking(
+      lodge: @lodge,
+      pricing_snapshot: pricing_snapshot_payload,
+      pricing_snapshot_version: 1,
+      discount_snapshot: discount_snapshot_v2_payload,
+      discount_snapshot_version: 99
+    )
+
+    get admin_booking_path(booking)
+
+    assert_response :success
+    assert_includes response.body, "pricing details could not be read"
+  end
+
+  # A reader that raises mid-render, the way the missing tier reader did, is
+  # caught at the panel boundary. The page still loads and the log names it.
+  test "a snapshot that raises while rendering does not take down the page" do
+    broken = Class.new(Snapshots::PricingSnapshotV1) do
+      def nights
+        raise NoMethodError, "undefined method 'tier_display_name'"
+      end
+    end
+
+    original = Snapshots::PricingSnapshot.method(:versions)
+    Snapshots::PricingSnapshot.define_singleton_method(:versions) { { 1 => broken } }
+    begin
+      booking = build_booking(
+        lodge: @lodge,
+        pricing_snapshot: pricing_snapshot_payload,
+        pricing_snapshot_version: 1
+      )
+
+      get admin_booking_path(booking)
+
+      assert_response :success
+      assert_includes response.body, "pricing details could not be read"
+    ensure
+      Snapshots::PricingSnapshot.define_singleton_method(:versions, original)
+    end
+  end
+
   test "recording a manual payment confirms the booking" do
     booking = pending_booking
 

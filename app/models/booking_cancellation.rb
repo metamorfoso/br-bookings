@@ -31,7 +31,13 @@ class BookingCancellation < ApplicationRecord
 
   # The parsed policy snapshot (domain §6.3).
   def policy_snapshot!
-    Snapshots::CancellationPolicySnapshot.from_h(policy_snapshot, version: policy_snapshot_version)
+    Snapshots::Guard.call(
+      label: "policy_snapshot",
+      version: policy_snapshot_version,
+      context: { booking_cancellation_id: id, booking_id: booking_id }
+    ) do
+      Snapshots::CancellationPolicySnapshot.from_h(policy_snapshot, version: policy_snapshot_version)
+    end
   end
 
   private

@@ -487,12 +487,14 @@ class BookingTest < ActiveSupport::TestCase
     assert_equal "182.00", snapshot.raw["total"]
   end
 
-  test "an unknown snapshot version raises rather than yielding nil fields" do
+  test "an unknown snapshot version degrades to a null reader instead of nil fields" do
     booking = build_booking(lodge: @lodge, pricing_snapshot: pricing_snapshot_payload, pricing_snapshot_version: 99)
 
-    assert_raises Snapshots::Snapshot::ShapeError do
-      booking.pricing_snapshot!
-    end
+    snapshot = booking.pricing_snapshot!
+
+    assert_predicate snapshot, :unreadable?
+    assert_nil snapshot.total
+    assert_equal [], snapshot.nights
   end
 
   test "the discount snapshot is parsed against its recorded version" do

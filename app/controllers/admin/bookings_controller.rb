@@ -27,8 +27,6 @@ module Admin
       @bed_requests = @booking.bed_requests.order(:bed_kind)
       @credit_claims = @booking.credit_claims.order(:created_at)
       @assignments = @booking.bed_assignments.includes(:bed).order(:night_date, :bed_id)
-      @pricing_snapshot = read_snapshot { @booking.pricing_snapshot! if @booking.priced? }
-      @discount_snapshot = read_snapshot { @booking.discount_snapshot! if @booking.priced? }
     end
 
     def cancel_form
@@ -131,13 +129,6 @@ module Admin
 
     def contact_params
       params.permit(:contact_name, :contact_email, :contact_phone, :special_notes)
-    end
-
-    def read_snapshot
-      yield
-    rescue Snapshots::Snapshot::ShapeError => e
-      Rails.logger.warn("admin_snapshot_read_failed #{e.message}")
-      nil
     end
   end
 end

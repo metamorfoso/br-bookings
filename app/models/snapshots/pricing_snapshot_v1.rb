@@ -113,6 +113,13 @@ module Snapshots
       raw["member_discount"]
     end
 
+    # The tier names inside `member_discount`. Version 1 keeps a single tier
+    # there; version 2 overrides this to read its per-claim rows, so callers
+    # do not need to know which shape they hold.
+    def member_discount_tier_display_names
+      [ member_discount&.dig("tier_display_name") ].compact
+    end
+
     def overrides_applied
       raw["overrides_applied"] || []
     end

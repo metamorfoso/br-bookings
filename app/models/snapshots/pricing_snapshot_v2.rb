@@ -12,5 +12,10 @@ module Snapshots
     # Same top-level and per-night keys as version 1; the reader for those
     # is inherited unchanged. Only the `member_discount` payload differs,
     # and it is opaque to this reader.
+    def member_discount_tier_display_names
+      Array(member_discount&.dig("claims"))
+        .filter_map { |claim| claim["tier_display_name"] }
+        .uniq
+    end
   end
 end

@@ -67,6 +67,20 @@ module Snapshots
       raw["claims"] || []
     end
 
+    # Version 1 stored one tier on the snapshot, so `tier_display_name` was a
+    # single string. Version 2 keeps one name per claim, so this reader
+    # rebuilds the version 1 answer: the shared name, the distinct names joined
+    # for a mixed party, or nil when nothing was claimed. Callers stay unaware
+    # of the version they hold.
+    def tier_display_names
+      claim_breakdown.filter_map { |claim| claim["tier_display_name"] }.uniq
+    end
+
+    def tier_display_name
+      names = tier_display_names
+      names.empty? ? nil : names.join(", ")
+    end
+
     # Each claim row, checked against the shape written by the builder.
     def claim_breakdown
       claims.map do |claim|

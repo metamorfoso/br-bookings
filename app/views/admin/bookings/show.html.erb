@@ -95,31 +95,8 @@
     <section class="panel">
       <div class="panel-head"><h2>Pricing</h2></div>
       <div class="panel-body">
-        <% if @pricing_snapshot %>
-          <dl class="definition-list">
-            <dt>Base price</dt><dd><%= admin_money(@booking.base_price, @booking.currency) %></dd>
-            <dt>Discount</dt><dd><%= admin_money(@booking.discount_amount, @booking.currency) %></dd>
-            <dt>Total</dt><dd><strong><%= admin_money(@booking.total, @booking.currency) %></strong></dd>
-            <dt>Snapshot version</dt><dd><%= @booking.pricing_snapshot_version %></dd>
-            <dt>Member tier</dt><dd><%= @discount_snapshot&.tier_display_name || "None" %></dd>
-          </dl>
-
-          <% if @pricing_snapshot.nights.any? %>
-            <table class="admin-table">
-              <thead><tr><th>Night</th><th>Type</th><th class="numeric">Base</th><th class="numeric">Discount</th><th class="numeric">Final</th></tr></thead>
-              <tbody>
-                <% @pricing_snapshot.nights.each do |night| %>
-                  <tr>
-                    <td><%= admin_date(night["date"]) %></td>
-                    <td><%= night["night_type"].to_s.humanize %></td>
-                    <td class="numeric"><%= admin_money(night["base_price"], @booking.currency) %></td>
-                    <td class="numeric"><%= admin_money(night["member_discount_amount"], @booking.currency) %></td>
-                    <td class="numeric"><%= admin_money(night["final_price"], @booking.currency) %></td>
-                  </tr>
-                <% end %>
-              </tbody>
-            </table>
-          <% end %>
+        <% if @booking.priced? %>
+          <%= render_snapshot_panel(:pricing, "admin/bookings/pricing_panel") %>
         <% else %>
           <p class="muted">This booking has no pricing snapshot.</p>
         <% end %>

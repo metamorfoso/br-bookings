@@ -35,6 +35,11 @@ module Snapshots
     # Raised when a snapshot's shape does not match its registered version.
     class ShapeError < StandardError; end
 
+    # Raised when a registered reader does not answer the shared interface.
+    # A subclass of ShapeError so the boundary that already degrades an
+    # unreadable snapshot also degrades an incomplete reader.
+    class InterfaceError < ShapeError; end
+
     class << self
       # Parses a stored snapshot hash against a specific version.
       #
@@ -47,6 +52,21 @@ module Snapshots
       def from_h(hash, version: 1)
         raise NotImplementedError, "#{name} must define its own version registry"
       end
+    end
+
+    # Verifies that this reader answers each shared reader name. The version
+    # dispatchers call this, so a reader that dropped a method the interface
+    # promised fails at the boundary, where the caller can degrade one panel,
+    # instead of raising NoMethodError deep inside a view.
+    #
+    # @param readers [Array<Symbol>] reader names every version must answer
+    # @return [Snapshot] self, so dispatch can chain
+    # @raise [InterfaceError] when a name is missing
+    def assert_interface!(readers)
+      missing = readers.reject { |name| respond_to?(name) }
+      return self if missing.empty?
+
+      raise InterfaceError, "#{self.class.name} does not answer #{missing.join(', ')}"
     end
 
     # Required keys — every one must be present in the stored payload.
@@ -85,6 +105,11 @@ module Snapshots
     def initialize(payload)
       @raw = payload
     end
+
+    # True when this is a real, parsed snapshot. `Unreadable` overrides it, so
+    # a caller can tell "empty data" from "could not be read".
+    def unreadable? = false
+    def readable? = true
 
     # The canonical JSON-ready hash. Amounts are strings.
     def to_h

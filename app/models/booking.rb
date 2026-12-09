@@ -285,11 +285,23 @@ class Booking < ApplicationRecord
   # ---------------------------------------------------------------------
 
   def pricing_snapshot!
-    Snapshots::PricingSnapshot.from_h(pricing_snapshot, version: pricing_snapshot_version)
+    Snapshots::Guard.call(
+      label: "pricing_snapshot",
+      version: pricing_snapshot_version,
+      context: { booking_id: id }
+    ) do
+      Snapshots::PricingSnapshot.from_h(pricing_snapshot, version: pricing_snapshot_version)
+    end
   end
 
   def discount_snapshot!
-    Snapshots::DiscountSnapshot.from_h(discount_snapshot, version: discount_snapshot_version)
+    Snapshots::Guard.call(
+      label: "discount_snapshot",
+      version: discount_snapshot_version,
+      context: { booking_id: id }
+    ) do
+      Snapshots::DiscountSnapshot.from_h(discount_snapshot, version: discount_snapshot_version)
+    end
   end
 
   # Whether the pricing engine has written its frozen record (domain §6.2).

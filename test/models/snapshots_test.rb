@@ -99,6 +99,89 @@ class SnapshotsTest < ActiveSupport::TestCase
     end
   end
 
+  test "a well formed version 2 discount snapshot parses" do
+    snapshot = Snapshots::DiscountSnapshot.from_h(discount_snapshot_v2_payload, version: 2)
+
+    assert_equal 1, snapshot.claims.size
+    assert_equal "6 days work party", snapshot.tier_display_name
+  end
+
+  test "version 2 reports every tier when a party is mixed" do
+    payload = discount_snapshot_v2_payload(claims: [
+      discount_claim_payload,
+      discount_claim_payload(
+        "credits" => 3,
+        "tier_code" => "RM40",
+        "tier_display_name" => "3 days work party"
+      )
+    ])
+
+    snapshot = Snapshots::DiscountSnapshot.from_h(payload, version: 2)
+
+    assert_equal [ "6 days work party", "3 days work party" ], snapshot.tier_display_names
+    assert_equal "6 days work party, 3 days work party", snapshot.tier_display_name
+  end
+
+  test "version 2 without claims reports no tier" do
+    snapshot = Snapshots::DiscountSnapshot.from_h(discount_snapshot_v2_payload(claims: []), version: 2)
+
+    assert_nil snapshot.tier_display_name
+  end
+
+  # The guard the admin page needed: whatever version a record was written
+  # with, a reader the UI calls must exist and answer. Add a payload here when
+  # a version is registered, so a new reader cannot silently drop a method the
+  # interface promised.
+  test "every discount snapshot version answers the reader the admin view uses" do
+    payloads = { 1 => discount_snapshot_payload, 2 => discount_snapshot_v2_payload }
+
+    Snapshots::DiscountSnapshot.versions.each_key do |version|
+      snapshot = Snapshots::DiscountSnapshot.from_h(payloads.fetch(version), version: version)
+
+      assert_respond_to snapshot, :tier_display_name, "version #{version} must answer tier_display_name"
+      assert_equal "6 days work party", snapshot.tier_display_name
+    end
+  end
+
+  test "every pricing snapshot version answers the member discount reader" do
+    payloads = { 1 => pricing_snapshot_payload, 2 => pricing_snapshot_v2_payload }
+
+    Snapshots::PricingSnapshot.versions.each_key do |version|
+      snapshot = Snapshots::PricingSnapshot.from_h(payloads.fetch(version), version: version)
+
+      assert_respond_to snapshot, :member_discount_tier_display_names
+      assert_equal [ "6 days work party" ], snapshot.member_discount_tier_display_names
+    end
+  end
+
+  test "a reader that drops a shared method fails at the dispatch boundary" do
+    reader = Snapshots::PricingSnapshotV1.from_h(pricing_snapshot_payload)
+
+    error = assert_raises Snapshots::Snapshot::InterfaceError do
+      reader.assert_interface!([ :member_discount_tier_display_names, :missing_reader ])
+    end
+
+    assert_match "missing_reader", error.message
+    assert_same reader, reader.assert_interface!([ :member_discount_tier_display_names ])
+  end
+
+  test "the discount dispatcher rejects a registered reader without the shared reader" do
+    bare_reader = Class.new(Snapshots::Snapshot) do
+      def self.required_keys = %w[computed_at claims]
+      def self.optional_keys = []
+    end
+
+    original = Snapshots::DiscountSnapshot.method(:versions)
+    Snapshots::DiscountSnapshot.define_singleton_method(:versions) { { 99 => bare_reader } }
+    begin
+      assert_raises Snapshots::Snapshot::InterfaceError do
+        Snapshots::DiscountSnapshot.from_h(discount_snapshot_v2_payload, version: 99)
+      end
+    ensure
+      Snapshots::DiscountSnapshot.define_singleton_method(:versions, original)
+    end
+  end
+
   # --- CancellationPolicySnapshot (domain §6.3) ---------------------------
 
   test "a well formed cancellation policy snapshot parses" do
@@ -140,12 +223,25 @@ class SnapshotsTest < ActiveSupport::TestCase
     assert_equal "bed", booking.pricing_snapshot!.price_basis
   end
 
-  test "a booking raises when its snapshot version has no reader" do
-    booking = build_booking(lodge: @lodge, pricing_snapshot: pricing_snapshot_payload, pricing_snapshot_version: 42)
+  test "a booking reports an unreadable snapshot and degrades to a null reader" do
+    reports = []
+    subscriber = Object.new
+    subscriber.define_singleton_method(:report) { |error, **options| reports << [ error, options ] }
+    Rails.error.subscribe(subscriber)
 
-    assert_raises Snapshots::Snapshot::ShapeError do
-      booking.pricing_snapshot!
-    end
+    booking = build_booking(lodge: @lodge, pricing_snapshot: pricing_snapshot_payload, pricing_snapshot_version: 42)
+    snapshot = booking.pricing_snapshot!
+
+    assert_predicate snapshot, :unreadable?
+    assert_equal [], snapshot.nights
+    assert_equal 1, reports.size
+    error, options = reports.first
+    assert_kind_of Snapshots::Snapshot::ShapeError, error
+    assert_equal "pricing_snapshot", options[:context][:snapshot]
+    assert_equal 42, options[:context][:snapshot_version]
+    assert_equal booking.id, options[:context][:booking_id]
+  ensure
+    Rails.error.unsubscribe(subscriber) if subscriber
   end
 
   test "a cancellation reads its policy snapshot by the recorded version" do

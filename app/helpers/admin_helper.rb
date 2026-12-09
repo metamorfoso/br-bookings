@@ -67,4 +67,22 @@ module AdminHelper
       value.inspect
     end
   end
+
+  # Renders a panel that reads a stored snapshot. A failure to read or render
+  # the snapshot, including a reader that does not exist, is reported and
+  # replaced with a notice, so one bad record cannot take down the rest of the
+  # booking page. The error log is the signal that a bug still exists; this is
+  # not a silent fallback.
+  def render_snapshot_panel(name, partial)
+    render(partial)
+  rescue StandardError => e
+    Rails.logger.error(
+      "admin_snapshot_render_failed booking_id=#{@booking&.id} snapshot=#{name} " \
+      "error=#{e.class}: #{e.message}"
+    )
+    tag.p(
+      "This booking's pricing details could not be read. The server log has the details.",
+      class: "muted"
+    )
+  end
 end

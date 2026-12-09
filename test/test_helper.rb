@@ -466,6 +466,42 @@ module ActiveSupport
       }.merge(overrides.transform_keys(&:to_s))
     end
 
+    # A complete, valid version-2 `discount_snapshot` payload (domain §6.1).
+    # Version 2 keeps one claim row per group of beds instead of one tier on
+    # the snapshot.
+    def discount_snapshot_v2_payload(claims: nil, **overrides)
+      {
+        "computed_at" => "2025-11-15T10:30:00Z",
+        "claims" => claims || [ discount_claim_payload ]
+      }.merge(overrides.transform_keys(&:to_s))
+    end
+
+    def discount_claim_payload(**overrides)
+      {
+        "credits" => 6,
+        "beds" => 2,
+        "tier_code" => "RM60",
+        "tier_display_name" => "6 days work party",
+        "tier_description" => "You've done 6 working bee days this year, so you qualify for a 30% discount.",
+        "percentage" => 30,
+        "rule_id" => SecureRandom.uuid,
+        "rule_was_default" => true,
+        "discount_amount" => "60.00"
+      }.merge(overrides.transform_keys(&:to_s))
+    end
+
+    # A version-2 `pricing_snapshot` payload: the version 1 top-level keys, with
+    # `member_discount` carrying per-claim rows (domain §6.2).
+    def pricing_snapshot_v2_payload(**overrides)
+      pricing_snapshot_payload(
+        "member_discount" => {
+          "effective_percentage" => 30.0,
+          "claims" => [ discount_claim_payload("discount_amount" => "90.00") ]
+        },
+        **overrides
+      )
+    end
+
     def policy_snapshot_payload(**overrides)
       {
         "applied_rule_id" => SecureRandom.uuid,
