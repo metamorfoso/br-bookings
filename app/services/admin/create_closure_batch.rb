@@ -26,37 +26,41 @@ module Admin
 
       result = nil
 
-      Booking.with_advisory_lock!("lodge:#{lodge.id}", transaction: true) do
-        plan = planner.call
-        raise ClosureError, plan.error unless plan.valid?
+      # The lock is transaction-scoped, so it needs a transaction even when
+      # this runs outside an outer one (the admin controller does).
+      Booking.transaction do
+        Booking.with_advisory_lock!("lodge:#{lodge.id}", transaction: true) do
+          plan = planner.call
+          raise ClosureError, plan.error unless plan.valid?
 
-        batch_id = SecureRandom.uuid
-        created = 0
-        skipped = 0
+          batch_id = SecureRandom.uuid
+          created = 0
+          skipped = 0
 
-        if plan.whole_lodge?
-          plan.nights.each do |night|
-            if existing_closure?(night, nil)
-              skipped += 1
-            else
-              create_closure!(batch_id, night, nil)
-              created += 1
-            end
-          end
-        else
-          plan.beds.each do |bed|
+          if plan.whole_lodge?
             plan.nights.each do |night|
-              if existing_closure?(night, bed.id)
+              if existing_closure?(night, nil)
                 skipped += 1
               else
-                create_closure!(batch_id, night, bed.id)
+                create_closure!(batch_id, night, nil)
                 created += 1
               end
             end
+          else
+            plan.beds.each do |bed|
+              plan.nights.each do |night|
+                if existing_closure?(night, bed.id)
+                  skipped += 1
+                else
+                  create_closure!(batch_id, night, bed.id)
+                  created += 1
+                end
+              end
+            end
           end
-        end
 
-        result = Result.new(batch_id: batch_id, plan: plan, created: created, skipped: skipped)
+          result = Result.new(batch_id: batch_id, plan: plan, created: created, skipped: skipped)
+        end
       end
 
       result
