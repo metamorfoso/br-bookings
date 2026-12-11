@@ -439,3 +439,35 @@
     margin-bottom: 0.55rem;
   }
 }
+
+/* Two-factor setup and recovery codes (Admin::MfaController). */
+.admin-mfa-qr {
+  display: inline-block;
+  padding: 0.75rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.admin-mfa-qr svg {
+  display: block;
+  width: 200px;
+  height: 200px;
+}
+
+.admin-recovery-codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.4rem 1rem;
+  padding: 0.9rem 1rem;
+  margin: 1rem 0;
+  list-style: none;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+}
+
+.admin-recovery-codes code {
+  font-size: 1rem;
+  letter-spacing: 0.04em;
+}

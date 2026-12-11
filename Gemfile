@@ -77,3 +77,7 @@ group :test do
 end
 
 gem "stripe", "~> 21.1"
+
+gem "rotp", "~> 6.3"
+
+gem "rqrcode", "~> 3.2"

@@ -16,6 +16,16 @@ Rails.application.routes.draw do
     post "login", to: "sessions#create"
     delete "logout", to: "sessions#destroy", as: :logout
 
+    # Two-factor sign-in and self-service enrollment (architecture/13
+    # section 6). The routes exist whether or not ADMIN_MFA_ENABLED is on, so
+    # admins can enroll before the switch is flipped.
+    get    "mfa",                to: "mfa#show",           as: :mfa
+    post   "mfa",                to: "mfa#verify",         as: :verify_mfa
+    get    "mfa/setup",          to: "mfa#setup",          as: :setup_mfa
+    post   "mfa/setup",          to: "mfa#enable",         as: :enable_mfa
+    get    "mfa/recovery_codes", to: "mfa#recovery_codes", as: :recovery_codes_mfa
+    delete "mfa",                to: "mfa#destroy",        as: :disable_mfa
+
     root "dashboard#show"
 
     resources :bookings, only: %i[index show] do

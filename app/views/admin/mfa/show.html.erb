@@ -1,0 +1,30 @@
+<% content_for :title, "Two-factor authentication" %>
+
+<div class="login-wrap">
+  <div class="panel">
+    <div class="panel-head">
+      <h1>Two-factor authentication</h1>
+    </div>
+
+    <div class="panel-body">
+      <p>Enter the 6-digit code from your authenticator app. You can also enter one of your recovery codes.</p>
+
+      <%= form_with url: admin_verify_mfa_path, method: :post, class: "admin-form", data: { turbo: false } do |f| %>
+        <div class="field">
+          <%= f.label :code, "Code" %>
+          <%= f.text_field :code, autocomplete: "one-time-code", inputmode: "numeric",
+                autofocus: true, required: true, maxlength: 14, spellcheck: false %>
+        </div>
+
+        <div class="admin-actions">
+          <%= f.submit "Verify" %>
+        </div>
+      <% end %>
+
+      <p class="small muted">
+        Lost your app and your recovery codes?
+        <%= link_to "Start over", admin_login_path %>.
+      </p>
+    </div>
+  </div>
+</div>

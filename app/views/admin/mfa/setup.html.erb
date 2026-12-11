@@ -1,0 +1,38 @@
+<% content_for :title, "Set up two-factor authentication" %>
+
+<div class="login-wrap">
+  <div class="panel">
+    <div class="panel-head">
+      <h1>Set up two-factor authentication</h1>
+    </div>
+
+    <div class="panel-body">
+      <p>Scan this code with an authenticator app such as 1Password, Google Authenticator, or Authy.</p>
+
+      <div class="admin-mfa-qr">
+        <%= raw @qr_svg %>
+      </div>
+
+      <p class="small muted">
+        Cannot scan? Enter this key by hand:
+        <code><%= @admin.otp_secret.scan(/.{1,4}/).join(" ") %></code>
+      </p>
+
+      <%= form_with url: admin_enable_mfa_path, method: :post, class: "admin-form", data: { turbo: false } do |f| %>
+        <div class="field">
+          <%= f.label :code, "Code from the app" %>
+          <%= f.text_field :code, autocomplete: "one-time-code", inputmode: "numeric",
+                autofocus: true, required: true, maxlength: 6, spellcheck: false %>
+        </div>
+
+        <div class="admin-actions">
+          <%= f.submit "Turn on two-factor authentication" %>
+        </div>
+      <% end %>
+
+      <p class="small muted">
+        You will see recovery codes once. Keep them somewhere safe.
+      </p>
+    </div>
+  </div>
+</div>

@@ -55,5 +55,12 @@ module BrBookings
     # The admin surface is an English-only, server-rendered app.
     config.i18n.available_locales = [ :en ]
     config.i18n.default_locale = :en
+
+    # Two-factor authentication for admin sign-in (architecture/13 section 6).
+    # The code ships off. Set ADMIN_MFA_ENABLED=true on the host to require a
+    # TOTP code after the password. Enrollment stays available while the flag
+    # is off, so every admin can enroll before the switch is flipped.
+    config.x.admin_mfa_enabled =
+      ActiveModel::Type::Boolean.new.cast(ENV.fetch("ADMIN_MFA_ENABLED", false))
   end
 end

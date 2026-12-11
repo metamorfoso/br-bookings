@@ -50,6 +50,10 @@ env:
   clear:
     DB_HOST: br-bookings-db
     SOLID_QUEUE_IN_PUMA: true
+    # Two-factor authentication ships off. Set this to "true" after every
+    # admin has enrolled from Admin -> Security. Unenrolled admins are walked
+    # through setup at their next sign-in.
+    ADMIN_MFA_ENABLED: "false"
     # Temporary: take test payments until Stripe is configured. Remove this
     # line and set PAYMENT_PROCESSOR=stripe once Stripe keys are available.
     PAYMENT_PROCESSOR: stub

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_11_000000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_12_000000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -34,6 +34,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_000000) do
     t.datetime "last_login_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.text "otp_secret_ciphertext"
+    t.datetime "otp_enabled_at"
+    t.jsonb "otp_recovery_code_digests", default: [], null: false
+    t.datetime "otp_last_used_at"
     t.index ["email"], name: "index_admin_users_on_email", unique: true
   end
 
