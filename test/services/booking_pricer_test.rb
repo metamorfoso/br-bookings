@@ -84,7 +84,7 @@ class BookingPricerTest < ActiveSupport::TestCase
   end
 
   test "the audit event records the three totals" do
-    draft = build_booking(lodge: @lodge, start_date: START_DATE, end_date: END_DATE, is_member_booking: true, member_work_party_credits: 6)
+    draft = build_booking(lodge: @lodge, start_date: START_DATE, end_date: END_DATE, bed_count: 2, is_member_booking: true, member_work_party_credits: 6)
     booking = BookingPricer.new(draft, beds: @beds).call
     event = booking.booking_events.ordered.reload.last
 
@@ -146,6 +146,6 @@ class BookingPricerTest < ActiveSupport::TestCase
   end
 
   def draft_booking
-    build_booking(lodge: @lodge, start_date: START_DATE, end_date: END_DATE)
+    build_booking(lodge: @lodge, start_date: START_DATE, end_date: END_DATE, bed_count: 2)
   end
 end

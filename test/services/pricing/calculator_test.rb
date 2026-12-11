@@ -232,6 +232,62 @@ class Pricing::CalculatorTest < ActiveSupport::TestCase
     assert_equal [ BigDecimal("21.00"), BigDecimal("3.50") ], night.credit_discounts
   end
 
+  test "a zero-credit claim leaves its beds undiscounted" do
+    mixed = booking(bed_count: 2, is_member_booking: true, credit_claims: [
+      { credits: 6, bed_count: 1 },
+      { credits: 0, bed_count: 1 }
+    ])
+    night = calculate(mixed).nights.first
+
+    # 140 base. RM60 gets 30% of its 70 share (21), member-zero gets 0.
+    assert_equal BigDecimal("21.00"), night.member_discount_amount
+    assert_equal BigDecimal("119.00"), night.final_price
+    assert_equal [ BigDecimal("21.00"), BigDecimal("0.00") ], night.credit_discounts
+  end
+
+  test "member-zero and non-member stay separate in price and snapshot" do
+    MemberDiscount.find_by!(code: MemberDiscount::MEMBER_ZERO_CODE).update!(percentage: 10)
+
+    member = booking(bed_count: 2, is_member_booking: true, credit_claims: [
+      { credits: 6, bed_count: 1 },
+      { credits: 0, bed_count: 1 }
+    ])
+    guest = booking(bed_count: 2, is_member_booking: false)
+
+    member_result = calculate(member)
+    guest_result = calculate(guest)
+
+    # 140 base. RM60 gets 21, member-zero gets 10% of its 70 share (7).
+    assert_equal BigDecimal("28.00"), member_result.member_discount_amount
+    assert_equal BigDecimal("112.00"), member_result.total
+    assert_equal BigDecimal("0.00"), guest_result.member_discount_amount
+    assert_equal BigDecimal("140.00"), guest_result.total
+    assert_operator member_result.total, :<, guest_result.total
+
+    member_claims = member_result.discount_snapshot.fetch("claims")
+    assert_equal %w[RM60 member_zero], member_claims.map { |claim| claim.fetch("tier_code") }
+    assert_equal %w[21.00 7.00], member_claims.map { |claim| claim.fetch("discount_amount") }
+    assert_equal "non_member",
+                 guest_result.discount_snapshot.fetch("claims").first.fetch("tier_code")
+  end
+
+  test "a bed booking with partial claims raises instead of underquoting" do
+    partial = build_booking_record(
+      lodge: @lodge,
+      start_date: MONDAY,
+      end_date: Date.new(2025, 12, 2),
+      bed_count: 2,
+      is_member_booking: true,
+      credit_claims: [ { credits: 6, bed_count: 1 } ]
+    )
+
+    error = assert_raises(PricingServiceError) do
+      Pricing::Calculator.new(partial, beds: @beds).call
+    end
+
+    assert_match(/claim coverage/i, error.message)
+  end
+
   test "a tier-restricted override needs every claim in its filter" do
     build_pricing_override(lodge: @lodge, effect_type: "percentage_off", effect_value: 10,
                            applies_to_member_tiers: [ "RM60" ])
@@ -264,6 +320,7 @@ class Pricing::CalculatorTest < ActiveSupport::TestCase
       lodge: @lodge,
       start_date: MONDAY,
       end_date: Date.new(2025, 12, 2),
+      bed_count: @beds.size,
       **attributes
     )
   end

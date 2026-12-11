@@ -72,13 +72,15 @@ class Public::BookingFormTest < ActiveSupport::TestCase
     assert_equal [ 4 ], review.booking.credit_claims.map(&:credits)
   end
 
-  test "a blank code claims no credits" do
+  test "a blank code claims the zero-credit member tier for every bed" do
     form = build_form(member_verified: true, member_work_party_code: "")
 
     review = form.review
 
     assert review.booking.is_member_booking?
-    assert_empty review.booking.credit_claims
+    claims = review.booking.credit_claims
+    assert_equal [ 0 ], claims.map(&:credits)
+    assert_equal [ 2 ], claims.map(&:bed_count)
   end
 
   test "per-bunk codes aggregate into one claim per tier" do
@@ -128,8 +130,41 @@ class Public::BookingFormTest < ActiveSupport::TestCase
     review = form.review
 
     claims = review.booking.credit_claims
-    assert_equal [ 6 ], claims.map(&:credits)
-    assert_equal [ 1 ], claims.map(&:bed_count)
+    assert_equal [ 6, 0 ], claims.map(&:credits)
+    assert_equal [ 1, 1 ], claims.map(&:bed_count)
+  end
+
+  test "all blank per-bunk codes aggregate into one zero-credit claim" do
+    form = build_form(
+      member_verified: true,
+      per_bunk_codes: { "bunk-0" => "", "double-0" => "" }
+    )
+
+    review = form.review
+
+    claims = review.booking.credit_claims
+    assert_equal [ 0 ], claims.map(&:credits)
+    assert_equal [ 2 ], claims.map(&:bed_count)
+  end
+
+  test "a member bed with no work party credits is priced and submitted" do
+    start = (Time.zone.today + 30).next_occurring(:friday)
+    params = {
+      member_verified: true,
+      start_date: start.iso8601,
+      end_date: (start + 2).iso8601,
+      per_bunk_codes: { "bunk-0" => "RM60", "double-0" => "" }
+    }
+
+    review = build_form(**params).review
+    assert_not_nil review
+    assert_equal BigDecimal("255.00"), review.quote.total
+
+    result = build_form(quoted_total: "255.00", **params).submit
+    assert_not_nil result
+    assert_equal BigDecimal("255.00"), result.booking.total
+    assert_equal result.booking.total,
+                 result.booking.line_items.sum(BigDecimal("0"), &:amount)
   end
 
   test "an unknown per-bunk code is refused" do
@@ -151,11 +186,12 @@ class Public::BookingFormTest < ActiveSupport::TestCase
     assert_includes form.errors, "That work party code is not recognised."
   end
 
-  test "the offered codes are the active member tiers, without non_member" do
+  test "the offered codes exclude the zero-credit tiers" do
     codes = build_form(member_verified: true).member_tier_options.map(&:last)
 
     assert_includes codes, "RM60"
     refute_includes codes, "non_member"
+    refute_includes codes, "member_zero"
   end
 
   test "an active offered accommodation type is accepted" do
@@ -209,6 +245,27 @@ class Public::BookingFormTest < ActiveSupport::TestCase
       assert_equal 2, review.booking.bed_count
       assert_operator review.quote.total, :>, 0
     end
+  end
+
+  test "review surfaces a claim coverage error instead of quoting" do
+    partial = build_booking_record(
+      lodge: @lodge,
+      start_date: START,
+      end_date: START + 2,
+      bed_count: 2,
+      is_member_booking: true,
+      credit_claims: [ { credits: 6, bed_count: 1 } ]
+    )
+    creator = Object.new
+    creator.define_singleton_method(:build) { partial }
+
+    form = build_form(member_verified: true)
+    form.define_singleton_method(:creator) { creator }
+
+    assert_nil form.review
+    assert_nil form.quote
+    assert_equal :invalid, form.outcome
+    assert_includes form.errors, "Credit claims must cover every bed in the booking"
   end
 
   # --- Submit ------------------------------------------------------------

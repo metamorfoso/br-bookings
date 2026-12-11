@@ -31,12 +31,16 @@ class DraftDiscarder
     id = nil
     lodge_id = booking.lodge_id
 
-    Booking.with_advisory_lock!("lodge:#{lodge_id}", transaction: true) do
-      booking.with_lock do
-        guard_draft!
-        guard_children!
-        id = booking.id
-        booking.destroy!
+    # The lock is transaction-scoped, so it needs a transaction even when this
+    # runs outside an outer one (the public form's failure path does).
+    Booking.transaction do
+      Booking.with_advisory_lock!("lodge:#{lodge_id}", transaction: true) do
+        booking.with_lock do
+          guard_draft!
+          guard_children!
+          id = booking.id
+          booking.destroy!
+        end
       end
     end
 

@@ -544,4 +544,42 @@ class BookingTest < ActiveSupport::TestCase
       assert_not diff.key?(field), "#{field} must not be copied into the audit diff"
     end
   end
+
+  # --- Credit claims (domain §3.14a) --------------------------------------
+
+  test "a member booking's claims must cover exactly its beds" do
+    under = new_booking(
+      lodge: @lodge, bed_count: 2, is_member_booking: true,
+      credit_claims: [ { credits: 6, bed_count: 1 } ]
+    )
+    over = new_booking(
+      lodge: @lodge, bed_count: 2, is_member_booking: true,
+      credit_claims: [ { credits: 6, bed_count: 3 } ]
+    )
+
+    [ under, over ].each do |booking|
+      assert_not booking.valid?
+      assert_includes booking.errors[:credit_claims], "must cover every bed in the booking"
+    end
+  end
+
+  test "zero-credit member claims are valid and cover a bed" do
+    booking = build_booking(
+      lodge: @lodge, bed_count: 2, is_member_booking: true,
+      credit_claims: [ { credits: 6, bed_count: 1 }, { credits: 0, bed_count: 1 } ]
+    )
+
+    assert_predicate booking, :persisted?
+    assert_equal [ 6, 0 ], booking.credit_claims.map(&:credits)
+  end
+
+  test "a non-member booking cannot carry credit claims" do
+    booking = new_booking(
+      lodge: @lodge, bed_count: 1, is_member_booking: false,
+      credit_claims: [ { credits: 6, bed_count: 1 } ]
+    )
+
+    assert_not booking.valid?
+    assert_includes booking.errors[:credit_claims], "can only belong to a member booking"
+  end
 end

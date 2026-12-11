@@ -105,7 +105,7 @@ class Pricing::OverrideResolverTest < ActiveSupport::TestCase
   test "a member-tier filter never applies to a guest" do
     build_pricing_override(lodge: @lodge, effect_type: "percentage_off", effect_value: 10,
                            applies_to_member_tiers: [ "RM60" ])
-    guest = member_booking(is_member_booking: false, member_work_party_credits: 6)
+    guest = member_booking(is_member_booking: false, member_work_party_credits: nil)
 
     assert_empty candidates(guest)
     assert_equal BigDecimal("70.00"), nights(guest).first.final_price
@@ -113,7 +113,7 @@ class Pricing::OverrideResolverTest < ActiveSupport::TestCase
 
   test "a null member-tier filter applies to guests" do
     build_pricing_override(lodge: @lodge, effect_type: "percentage_off", effect_value: 10)
-    guest = member_booking(is_member_booking: false, member_work_party_credits: 6)
+    guest = member_booking(is_member_booking: false, member_work_party_credits: nil)
 
     assert_equal BigDecimal("63.00"), nights(guest).first.final_price
   end

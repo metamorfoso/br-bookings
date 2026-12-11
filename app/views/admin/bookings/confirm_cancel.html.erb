@@ -1,0 +1,68 @@
+<% content_for :title, "Confirm cancellation of #{@booking.reference}" %>
+
+<div class="admin-page-head">
+  <div>
+    <h1>Confirm cancellation of <%= @booking.reference %></h1>
+    <p><%= @booking.contact_name %> · <%= admin_nights(@booking.start_date, @booking.end_date) %></p>
+  </div>
+  <div class="admin-actions">
+    <%= link_to "Back to booking", admin_booking_path(@booking), class: "button secondary" %>
+  </div>
+</div>
+
+<% if @cancellation_error.present? %>
+  <div class="warning"><%= @cancellation_error %></div>
+<% end %>
+
+<div class="admin-grid two">
+  <section class="panel">
+    <div class="panel-head"><h2>Refund to apply</h2></div>
+    <div class="panel-body">
+      <dl class="definition-list">
+        <dt>Matched rule</dt><dd><%= @preview.rule&.name || "No rule matched" %></dd>
+        <dt>Days before check-in</dt><dd><%= @preview.days_until_check_in %></dd>
+        <dt>Rule refund</dt><dd><%= @preview.computed_refund_pct %>% · <%= admin_money(@preview.computed_refund_amount, @booking.currency) %></dd>
+        <% if @preview.overridden? %>
+          <dt>Override</dt><dd><%= @preview.actual_refund_pct %>%</dd>
+          <dt>Override reason</dt><dd><%= @cancellation_form[:override_reason].presence || "None" %></dd>
+        <% end %>
+        <dt>Payment taken</dt><dd><%= @preview.no_payment_taken? ? "No" : "Yes" %></dd>
+        <dt>Refund now</dt>
+        <dd><strong><%= admin_money(@preview.actual_refund_amount, @booking.currency) %></strong></dd>
+      </dl>
+
+      <p class="small muted"><%= @preview.explanation %></p>
+      <p class="small muted">
+        This is the amount that will be recorded when you confirm. The cancellation
+        is recomputed under the booking lock and this figure is checked again.
+      </p>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Confirm</h2></div>
+    <div class="panel-body">
+      <dl class="definition-list">
+        <dt>Reason</dt><dd><%= @cancellation_form[:reason].to_s.humanize %></dd>
+        <dt>Explanation</dt><dd><%= @cancellation_form[:explanation].presence || "None" %></dd>
+      </dl>
+
+      <%= form_with url: cancel_admin_booking_path(@booking), method: :post, class: "admin-form", data: { turbo: false } do |f| %>
+        <%= hidden_field_tag :reason, @cancellation_form[:reason] %>
+        <%= hidden_field_tag :explanation, @cancellation_form[:explanation] %>
+        <%= hidden_field_tag :actual_refund_pct, @cancellation_form[:actual_refund_pct] %>
+        <%= hidden_field_tag :override_reason, @cancellation_form[:override_reason] %>
+        <%= hidden_field_tag :expected_refund_amount, @preview.actual_refund_amount.to_s("F") %>
+
+        <div class="admin-actions">
+          <%= f.submit "Cancel booking and refund #{admin_money(@preview.actual_refund_amount, @booking.currency)}",
+                class: "button danger" %>
+        </div>
+      <% end %>
+
+      <p class="small muted">
+        <%= link_to "Change refund details", cancel_form_admin_booking_path(@booking, @cancellation_form) %>
+      </p>
+    </div>
+  </section>
+</div>

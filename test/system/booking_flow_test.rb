@@ -184,6 +184,46 @@ class BookingFlowTest < ApplicationSystemTestCase
     ENV["MEMBER_BOOKING_CREDENTIAL"] = previous
   end
 
+  test "a member leaves one bunk without work-party credits" do
+    previous = ENV["MEMBER_BOOKING_CREDENTIAL"]
+    ENV["MEMBER_BOOKING_CREDENTIAL"] = "s3cret"
+
+    visit availability_lodge_path(
+      @lodge,
+      start_date: START.iso8601,
+      end_date: (START + 1).iso8601
+    )
+
+    find("summary", text: "Member sign in").click
+    fill_in "Member credential", with: "s3cret"
+    click_button "Enter member mode"
+
+    fill_in "Name", with: "E2E Zero Credit"
+    fill_in "Email", with: "zero@example.com"
+    fill_in "Phone", with: "021 555 0103"
+
+    find("input[name='bed_counts[bunk]']").set("2")
+    click_button "Use a specific code for each bed"
+
+    find("select[name='per_bunk_codes[bunk-0]']").select("RM60 — 6 days work party")
+    # The second bunk keeps its blank choice, which means no work-party
+    # credits. It must still submit and price as the zero-credit member tier.
+
+    assert_text "Member discount (RM60)"
+    assert_selector "[data-booking-quote-target='confirm']:not([disabled])"
+
+    click_button "Go to payment"
+
+    assert_current_path stub_booking_payment_path, ignore_query: true
+    booking = Booking.order(:created_at).last
+    assert_equal [ 6, 0 ], booking.credit_claims.map(&:credits)
+    assert_equal [ 1, 1 ], booking.credit_claims.map(&:bed_count)
+    assert_equal %w[RM60 member_zero],
+                 booking.discount_snapshot["claims"].map { |claim| claim["tier_code"] }
+  ensure
+    ENV["MEMBER_BOOKING_CREDENTIAL"] = previous
+  end
+
   test "a split falls back to one code when the party shrinks to one bed" do
     previous = ENV["MEMBER_BOOKING_CREDENTIAL"]
     ENV["MEMBER_BOOKING_CREDENTIAL"] = "s3cret"

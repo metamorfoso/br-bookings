@@ -3,7 +3,8 @@
 # Credit ranges are half-open: a tier covers [min_credits, max_credits).
 # `min_credits` is inclusive and `max_credits` is exclusive, so:
 #
-#   non_member  [0, 0)   — no claimed credits at all
+#   non_member  [0, 0)   — a guest or non-member, not a claimed tier
+#   member_zero [0, 1)   — a member bed with no work-party credits
 #   RM30        [1, 2)
 #   RM40        [2, 4)
 #   RM50        [4, 6)
@@ -11,10 +12,11 @@
 #   RM70        [8, 10)
 #   RM80        [10, ∞)
 #
-# The ranges must not overlap. `non_member` covers an empty range and
-# `RM30` therefore starts at 1, not 0 — otherwise a member claiming zero
-# credits would match both `non_member` (0%) and `RM30` (5%), and the
-# `min_credits DESC` tie-break would not separate them.
+# The ranges must not overlap. `non_member` covers an empty range, so a
+# normal `covering(0)` lookup finds `member_zero` and never the sentinel.
+# `RM30` starts at 1 so a member claiming zero credits cannot match it.
+# The two zero-credit tiers are deliberately separate so a future rule can
+# price members and non-members differently.
 #
 # Every field, including the prose descriptions, stays fully admin-editable.
 # The descriptions are sample text, not system constants.
@@ -27,6 +29,15 @@ module Seeds
       description: "Not a member of the club, so no member discount applies.",
       min_credits: 0,
       max_credits: 0,
+      percentage: 0,
+      priority: 0
+    },
+    {
+      code: "member_zero",
+      display_name: "Member, no work party",
+      description: "You're a member but have not claimed any work-party credits.",
+      min_credits: 0,
+      max_credits: 1,
       percentage: 0,
       priority: 0
     },

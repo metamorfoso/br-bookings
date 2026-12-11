@@ -41,7 +41,8 @@ module Pricing
     def call
       policy = TargetResolver.new(booking).permitted_policy!
       table = TableResolver.new(booking, policy: policy).call
-      groups = ClaimsResolver.new(booking).call
+      groups = ClaimsResolver.new(booking, bed_count: bed_count).call
+      guard_claim_coverage!(groups)
       resolver = OverrideResolver.new(booking, groups: groups)
       overrides = resolver.candidates
 
@@ -100,6 +101,19 @@ module Pricing
         final_price: running,
         override_discounts: applied
       )
+    end
+
+    # Every bed being priced must appear in exactly one claim group. Without
+    # this, a dropped claim silently discounts only part of the base while
+    # still producing a plausible total.
+    def guard_claim_coverage!(groups)
+      return unless booking.price_basis == "bed"
+
+      covered = groups.sum { |group| group.beds.to_i }
+      return if covered == bed_count
+
+      raise PricingServiceError,
+            "Claim coverage #{covered} does not match the #{bed_count} bed(s) being priced."
     end
 
     def base_price(table, night_type)

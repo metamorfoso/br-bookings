@@ -4,9 +4,9 @@ module Pricing
   #
   # A booking carries one claim per group of beds at the same credit code,
   # so a family with mixed work-party days prices each group at its own
-  # tier. A booking with no claims (a guest, or a member who claimed
-  # nothing) gets a single zero-percent group covering the whole price, so
-  # the calculator never has to special-case "no discount".
+  # tier. A member booking with no claims gets the zero-credit member tier,
+  # while a guest or non-member booking gets the non-member sentinel. They
+  # price the same today but stay separate so a future rule can diverge.
   class ClaimsResolver
     # One claim's tier plus how many beds it covers.
     Group = Struct.new(:credits, :tier, :beds, keyword_init: true) do
@@ -29,8 +29,11 @@ module Pricing
     end
 
     # @param booking [Booking]
-    def initialize(booking)
+    # @param bed_count [Integer, nil] the beds being priced, when the caller
+    #   knows them before allocation (a quote). Defaults to `booking.bed_count`.
+    def initialize(booking, bed_count: nil)
       @booking = booking
+      @bed_count = bed_count
     end
 
     attr_reader :booking
@@ -39,12 +42,12 @@ module Pricing
     # @return [Array<Group>] at least one group
     def call
       # A guest is never in a member tier, whatever was submitted (domain
-      # §3.14). The form already drops a guest's claims; this guard keeps
-      # the pricing engine honest on its own.
-      return [ no_claim_group ] unless booking.is_member_booking?
+      # §3.14). The model forbids storing claims for a non-member booking;
+      # this guard keeps the pricing engine honest on its own.
+      return [ non_member_group ] unless booking.is_member_booking?
 
       claims = booking.credit_claims.to_a
-      return [ no_claim_group ] if claims.empty?
+      return [ member_zero_group ] if claims.empty?
 
       claims.map do |claim|
         Group.new(credits: claim.credits, tier: tier_for(claim.credits), beds: claim.bed_count)
@@ -53,17 +56,37 @@ module Pricing
 
     private
 
-    # The 0% row is mandatory reference data: it is what both a guest and a
-    # zero-credit member receive (domain §3.14, decision D2). One bed is
-    # enough because the calculator weights groups by their share.
-    def no_claim_group
-      record = MemberDiscount.find_by(code: "non_member")
+    # A guest or non-member booking has no member tier. The group covers the
+    # beds being priced so the calculator can assert exact coverage.
+    def non_member_group
+      Group.new(
+        credits: 0,
+        tier: named_tier(MemberDiscount::NON_MEMBER_CODE),
+        beds: coverage_beds
+      )
+    end
+
+    # A member who submitted no claims is still a member on zero credits.
+    def member_zero_group
+      Group.new(
+        credits: 0,
+        tier: named_tier(MemberDiscount::MEMBER_ZERO_CODE),
+        beds: coverage_beds
+      )
+    end
+
+    def coverage_beds
+      (@bed_count.nil? ? booking.bed_count : @bed_count).to_i
+    end
+
+    def named_tier(code)
+      record = MemberDiscount.find_by(code: code)
 
       if record.nil?
-        raise DiscountTierNotFound.new(reason: "The non-member discount tier is missing.")
+        raise DiscountTierNotFound.new(reason: "The #{code} discount tier is missing.")
       end
 
-      Group.new(credits: 0, tier: Tier.new(record: record, claimed_credits: 0), beds: 1)
+      Tier.new(record: record, claimed_credits: 0)
     end
 
     def tier_for(credits)

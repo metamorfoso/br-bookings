@@ -104,6 +104,7 @@ class Booking < ApplicationRecord
   validates :booking_kind, inclusion: { in: BOOKING_KINDS }
   validates :currency, presence: true
   validate :end_date_after_start_date
+  validate :credit_claims_require_membership
   validate :credit_claims_cover_bed_count
 
   before_validation :normalize_contact_email
@@ -458,6 +459,15 @@ class Booking < ApplicationRecord
     return if end_date > start_date
 
     errors.add(:end_date, "must be after start_date")
+  end
+
+  # A claim is a member-tier fact. A guest or non-member booking must not
+  # carry one, or it could enter the member-zero pricing path.
+  def credit_claims_require_membership
+    return if credit_claims.empty?
+    return if is_member_booking?
+
+    errors.add(:credit_claims, "can only belong to a member booking")
   end
 
   # Claims describe a split of the beds the booking requests, so together

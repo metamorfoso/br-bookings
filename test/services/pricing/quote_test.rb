@@ -47,8 +47,8 @@ class Pricing::QuoteTest < ActiveSupport::TestCase
     assert_equal 2, quote.nights.first.beds
   end
 
-  test "a guest ignores credits and a member applies the tier" do
-    guest = draft_booking(is_member_booking: false, member_work_party_credits: 6)
+  test "a guest pays full price and a member applies the tier" do
+    guest = draft_booking(is_member_booking: false)
     member = draft_booking(is_member_booking: true, member_work_party_credits: 6)
 
     guest_quote = Pricing::Quote.new(guest).call

@@ -21,6 +21,7 @@ Rails.application.routes.draw do
     resources :bookings, only: %i[index show] do
       member do
         get  :cancel_form
+        post :preview_cancel
         post :cancel
         post :record_payment
         post :mark_unpaid
