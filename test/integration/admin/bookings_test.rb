@@ -154,6 +154,16 @@ class Admin::BookingsTest < ActionDispatch::IntegrationTest
     booking = build_confirmed_booking(lodge: @lodge, total: BigDecimal("100.00"))
     preview = Cancellation::Preview.new(booking).call
 
+    post preview_cancel_admin_booking_path(booking),
+         params: {
+           reason: "admin_cancelled",
+           explanation: "Club maintenance"
+         }
+
+    assert_response :success
+    assert_includes response.body, "Confirm cancellation"
+    assert booking.reload.confirmed?
+
     post cancel_admin_booking_path(booking),
          params: {
            reason: "admin_cancelled",
@@ -166,6 +176,68 @@ class Admin::BookingsTest < ActionDispatch::IntegrationTest
     assert booking.booking_cancellation.present?
     assert_equal "admin", booking.booking_cancellation.cancelled_by_kind
     assert booking.payments.refunds.exists?
+  end
+
+  test "an admin override is recalculated and then confirmed with the override-aware amount" do
+    booking = build_confirmed_booking(lodge: @lodge, total: BigDecimal("100.00"))
+
+    post preview_cancel_admin_booking_path(booking),
+         params: {
+           reason: "admin_cancelled",
+           explanation: "Goodwill",
+           actual_refund_pct: "75",
+           override_reason: "Goodwill"
+         }
+
+    assert_response :success
+    assert_includes response.body, "Refund now"
+    expected = css_select("input[name='expected_refund_amount']").first["value"]
+    assert_equal BigDecimal("75.00"), BigDecimal(expected)
+    assert booking.reload.confirmed?
+
+    post cancel_admin_booking_path(booking),
+         params: {
+           reason: "admin_cancelled",
+           explanation: "Goodwill",
+           actual_refund_pct: "75",
+           override_reason: "Goodwill",
+           expected_refund_amount: expected
+         }
+
+    assert_redirected_to admin_booking_path(booking)
+    booking.reload
+    assert booking.cancelled?
+    assert_equal BigDecimal("75"), booking.booking_cancellation.actual_refund_pct
+    assert_equal BigDecimal("-75.00"), booking.payments.refunds.last.amount
+  end
+
+  test "an override without a reason is refused before confirmation" do
+    booking = build_confirmed_booking(lodge: @lodge, total: BigDecimal("100.00"))
+
+    post preview_cancel_admin_booking_path(booking),
+         params: { reason: "admin_cancelled", actual_refund_pct: "75" }
+
+    assert_response :unprocessable_entity
+    assert_includes response.body, "An override reason is required"
+    assert booking.reload.confirmed?
+  end
+
+  test "a stale expected amount re-renders confirmation with the current figure" do
+    booking = build_confirmed_booking(lodge: @lodge, total: BigDecimal("100.00"))
+
+    post cancel_admin_booking_path(booking),
+         params: {
+           reason: "admin_cancelled",
+           actual_refund_pct: "75",
+           override_reason: "Goodwill",
+           expected_refund_amount: "100.00"
+         }
+
+    assert_response :unprocessable_entity
+    assert_includes response.body, "Confirm cancellation"
+    expected = css_select("input[name='expected_refund_amount']").first["value"]
+    assert_equal BigDecimal("75.00"), BigDecimal(expected)
+    assert booking.reload.confirmed?
   end
 
   test "re-sending the access link rotates the token" do

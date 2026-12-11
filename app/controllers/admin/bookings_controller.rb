@@ -3,7 +3,7 @@ module Admin
     layout "admin"
 
     before_action :set_booking, only: %i[
-      show cancel_form cancel record_payment mark_unpaid resend_link
+      show cancel_form preview_cancel cancel record_payment mark_unpaid resend_link
       edit_contact update_contact complete
     ]
 
@@ -30,29 +30,63 @@ module Admin
     end
 
     def cancel_form
+      @cancellation_form = cancellation_form_attributes
       @preview = Cancellation::Preview.new(@booking).call
     rescue CancellationServiceError => e
       redirect_to admin_booking_path(@booking), alert: e.message
     end
 
+    # Phase 1. Recompute with the admin's override and show the exact amount
+    # that the next submit will apply.
+    def preview_cancel
+      @cancellation_form = cancellation_form_attributes
+      @preview = override_preview
+
+      if @preview.overridden? && @cancellation_form[:override_reason].blank?
+        raise RefundOverrideReasonRequired.new(booking: @booking)
+      end
+
+      render :confirm_cancel
+    rescue CancellationServiceError => e
+      @booking.reload
+      @preview = safe_preview
+      @cancellation_error = e.message
+      flash.now[:alert] = e.message
+      render :cancel_form, status: :unprocessable_entity
+    end
+
+    # Phase 2. The hidden expected amount comes from the confirmation page,
+    # so it already includes any override.
     def cancel
+      @cancellation_form = cancellation_form_attributes
+
       BookingCanceller.new(
         @booking,
         actor: current_admin,
-        reason: params[:reason],
-        explanation: params[:explanation],
-        actual_refund_pct: params[:actual_refund_pct].presence,
-        override_reason: params[:override_reason],
+        reason: @cancellation_form[:reason],
+        explanation: @cancellation_form[:explanation],
+        actual_refund_pct: @cancellation_form[:actual_refund_pct],
+        override_reason: @cancellation_form[:override_reason],
         expected_refund_amount: params[:expected_refund_amount].presence
       ).call
 
       redirect_to admin_booking_path(@booking), notice: "Booking cancelled."
     rescue CancellationServiceError, ActiveRecord::RecordInvalid => e
       @booking.reload
-      @preview = safe_preview
       @cancellation_error = e.message
       flash.now[:alert] = e.message
-      render :cancel_form, status: :unprocessable_entity
+
+      if e.is_a?(RefundChanged)
+        @preview = safe_override_preview
+        if @preview
+          render :confirm_cancel, status: :unprocessable_entity
+        else
+          redirect_to admin_booking_path(@booking), alert: e.message
+        end
+      else
+        @preview = safe_preview
+        render :cancel_form, status: :unprocessable_entity
+      end
     end
 
     def record_payment
@@ -119,6 +153,29 @@ module Admin
 
     def set_booking
       @booking = Booking.includes(:lodge, :accommodation_type).find(params[:id])
+    end
+
+    def cancellation_form_attributes
+      {
+        reason: params[:reason].presence || "admin_cancelled",
+        explanation: params[:explanation].to_s,
+        actual_refund_pct: params[:actual_refund_pct].presence,
+        override_reason: params[:override_reason].to_s
+      }
+    end
+
+    def override_preview
+      Cancellation::Preview.new(
+        @booking,
+        actual_refund_pct: @cancellation_form[:actual_refund_pct],
+        override_reason: @cancellation_form[:override_reason]
+      ).call
+    end
+
+    def safe_override_preview
+      override_preview
+    rescue CancellationServiceError
+      nil
     end
 
     def safe_preview
