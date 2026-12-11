@@ -41,7 +41,7 @@ class RuleOrderingTest < ActiveSupport::TestCase
   end
 
   test "the seeded tiers do not overlap" do
-    tiers = MemberDiscount.where(is_default: true).order(:min_credits).to_a
+    tiers = MemberDiscount.where(is_default: true).order(:min_credits, :max_credits).to_a
 
     tiers.each_cons(2) do |lower, higher|
       assert_operator lower.max_credits, :<=, higher.min_credits,
@@ -50,13 +50,15 @@ class RuleOrderingTest < ActiveSupport::TestCase
     end
   end
 
-  test "non member covers no claimed credits and RM30 starts at one" do
+  test "non member is the empty range and member zero owns zero credits" do
     non_member = MemberDiscount.find_by!(code: "non_member")
+    member_zero = MemberDiscount.find_by!(code: "member_zero")
     rm30 = MemberDiscount.find_by!(code: "RM30")
 
-    assert_equal 0, non_member.min_credits
-    assert_equal 0, non_member.max_credits
+    assert_equal [ 0, 0 ], [ non_member.min_credits, non_member.max_credits ]
+    assert_equal [ 0, 1 ], [ member_zero.min_credits, member_zero.max_credits ]
     assert_equal 1, rm30.min_credits
+    assert_equal member_zero, MemberDiscount.covering(0).by_specificity.first
   end
 
   test "a tier covers credits in the half open range" do

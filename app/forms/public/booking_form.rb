@@ -13,10 +13,10 @@ module Public
   class BookingForm
     Review = Struct.new(:booking, :quote, keyword_init: true)
 
-    # The validation keys that matter for a quote. Contact details are
-    # deliberately absent: the live quote never needs them. The booking is
-    # for beds, so there is no party-size field to validate.
-    PRICING_ATTRIBUTES = %i[start_date end_date booking_kind bed_count].freeze
+    # The quote is built before contact details are needed, so those errors
+    # are the only ones a live price may ignore. Every claim, date, kind, or
+    # bed-count error must surface at review exactly as it would at submit.
+    CONTACT_ATTRIBUTES = %i[contact_name contact_email contact_phone].freeze
 
     # Failures the member can fix by changing the form.
     FORM_ERRORS = [
@@ -273,13 +273,15 @@ module Public
       end
     end
 
-    # @return [Hash{Integer => Integer}] claimed beds keyed by tier credits
+    # @return [Hash{Integer => Integer}] claimed beds keyed by tier credits.
+    #   A blank code is a real choice: those beds claim no credits and belong
+    #   to the zero-credit member tier.
     def claimed_beds_by_tier
       codes = claimed_codes
       return {} if codes.empty?
 
-      codes.reject(&:blank?).each_with_object({}) do |code, counts|
-        credits = tier_credits_for(code)
+      codes.each_with_object({}) do |code, counts|
+        credits = code.blank? ? 0 : tier_credits_for(code)
         counts[credits] = counts.fetch(credits, 0) + 1
       end
     end
@@ -297,7 +299,7 @@ module Public
         slots.map { |slot| per_bunk_selections[slot].to_s.strip }
       else
         code = params[:member_work_party_code].to_s.strip
-        code.blank? ? [] : [ code ] * total_beds
+        [ code ] * total_beds
       end
     end
 
@@ -327,7 +329,8 @@ module Public
     def member_tiers
       @member_tiers ||= MemberDiscount
                         .active_on(parsed_start_date || Time.zone.today)
-                        .where.not(code: "non_member")
+                        .where.not(code: [ MemberDiscount::NON_MEMBER_CODE,
+                                           MemberDiscount::MEMBER_ZERO_CODE ])
                         .order(:priority, :min_credits)
                         .to_a
     end
@@ -384,7 +387,7 @@ module Public
     def pricing_fields_valid?(booking)
       return true if booking.valid?
 
-      relevant = booking.errors.select { |error| PRICING_ATTRIBUTES.include?(error.attribute) }
+      relevant = booking.errors.reject { |error| CONTACT_ATTRIBUTES.include?(error.attribute) }
       return true if relevant.empty?
 
       @outcome = :invalid

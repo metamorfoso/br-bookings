@@ -4,6 +4,9 @@
 # Credit ranges are half-open: a tier covers [min_credits, max_credits).
 # `min_credits` is inclusive, `max_credits` is exclusive.
 class MemberDiscount < ApplicationRecord
+  NON_MEMBER_CODE = "non_member".freeze
+  MEMBER_ZERO_CODE = "member_zero".freeze
+
   belongs_to :lodge, optional: true
   belongs_to :accommodation_type, optional: true
 

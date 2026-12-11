@@ -18,8 +18,12 @@ class Pricing::ClaimsResolverTest < ActiveSupport::TestCase
     assert_equal 0, group.credits
   end
 
-  test "a guest's claims are ignored" do
-    group = resolve(booking(is_member_booking: false, member_work_party_credits: 10)).first
+  test "a guest is never placed in a member tier, even with a crafted claim" do
+    guest = build_booking_record(
+      lodge: @lodge, start_date: START_DATE, end_date: Date.new(2025, 12, 3),
+      is_member_booking: false, member_work_party_credits: 10
+    )
+    group = resolve(guest).first
 
     assert_equal "non_member", group.code
     assert_equal 0, group.percentage.to_i
@@ -48,18 +52,18 @@ class Pricing::ClaimsResolverTest < ActiveSupport::TestCase
     end
   end
 
-  test "a member with zero credits gets no discount" do
+  test "a member with zero credits resolves to the zero-credit member tier" do
     group = resolve(member_booking(credits: 0)).first
 
-    assert_equal "non_member", group.code
+    assert_equal "member_zero", group.code
     assert_equal 0, group.percentage.to_i
     assert_equal 0, group.credits
   end
 
-  test "a member with nil credits gets no discount" do
+  test "a member with nil credits resolves to the zero-credit member tier" do
     group = resolve(member_booking(credits: nil)).first
 
-    assert_equal "non_member", group.code
+    assert_equal "member_zero", group.code
     assert_equal 0, group.percentage.to_i
     assert_equal 0, group.credits
   end
@@ -78,6 +82,23 @@ class Pricing::ClaimsResolverTest < ActiveSupport::TestCase
 
     assert_equal %w[RM60 RM30], groups.map(&:code)
     assert_equal [ 2, 1 ], groups.map(&:beds)
+  end
+
+  test "a zero-credit claim resolves to the zero-credit member tier for its beds" do
+    booking = build_booking(
+      lodge: @lodge, start_date: START_DATE, end_date: Date.new(2025, 12, 3),
+      is_member_booking: true, bed_count: 2,
+      credit_claims: [
+        { credits: 6, bed_count: 1 },
+        { credits: 0, bed_count: 1 }
+      ]
+    )
+
+    groups = resolve(booking)
+
+    assert_equal %w[RM60 member_zero], groups.map(&:code)
+    assert_equal [ 1, 1 ], groups.map(&:beds)
+    assert_equal 0, groups.last.percentage.to_i
   end
 
   test "a lodge-specific tier beats the global tier" do
