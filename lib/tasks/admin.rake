@@ -53,4 +53,28 @@ namespace :admin do
 
     puts "Password updated for #{admin.email}."
   end
+
+  desc "Show which admins have enrolled in two-factor authentication"
+  task mfa_status: :environment do
+    required = Admin::Mfa.enabled? ? "required" : "not required"
+    puts "Two-factor authentication is #{required} (ADMIN_MFA_ENABLED)."
+    puts
+
+    AdminUser.order(:email).each do |admin|
+      state = admin.mfa_enrolled? ? "enrolled" : "not enrolled"
+      state += " (#{admin.otp_recovery_code_digests.size} recovery codes left)" if admin.mfa_enrolled?
+      puts format("%-40s %-8s %s", admin.email, admin.active? ? "active" : "inactive", state)
+    end
+  end
+
+  desc "Clear an admin's two-factor enrollment from ADMIN_EMAIL or an argument"
+  task :reset_mfa, %i[email] => :environment do |_task, args|
+    email = (args[:email].presence || ENV["ADMIN_EMAIL"]).to_s.strip.downcase
+    abort "Provide ADMIN_EMAIL or pass the email as an argument." if email.blank?
+
+    admin = AdminUser.find_by!(email: email)
+    admin.disable_mfa!
+
+    puts "Two-factor authentication cleared for #{admin.email}."
+  end
 end

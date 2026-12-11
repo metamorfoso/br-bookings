@@ -42,6 +42,14 @@ To switch to Stripe, set `PAYMENT_PROCESSOR=stripe`, add `STRIPE_SECRET_KEY` and
 
 The app connects to `br-bookings-db` because the deploy config sets `DB_HOST` to that name. The two password values must match because both configure the `br_bookings` role. Changing them after the first boot does not change the password stored in Postgres.
 
+## Two-factor authentication
+
+`config/deploy.yml` sets `ADMIN_MFA_ENABLED: "false"`. The code for TOTP
+sign-in is deployed either way; the flag decides whether a password alone
+signs an admin in. Enroll every admin from **Security** in the admin UI first,
+then set the flag to `"true"` and redeploy. See [admin.md](admin.md) for the
+enrollment and recovery steps.
+
 ## First deploy
 
 Before the first deploy, check these:

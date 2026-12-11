@@ -1,0 +1,56 @@
+<% content_for :title, "Security" %>
+
+<div class="panel">
+  <div class="panel-head">
+    <h1>Security</h1>
+  </div>
+
+  <div class="panel-body">
+    <% if @admin.mfa_enrolled? %>
+      <p>
+        Two-factor authentication is <strong>on</strong>.
+        It was turned on <%= l(@admin.otp_enabled_at, format: :long) %>.
+      </p>
+      <p>
+        <%= pluralize(@admin.otp_recovery_code_digests.size, "recovery code") %> remaining.
+        Each one works once.
+      </p>
+
+      <% if Admin::Mfa.enabled? %>
+        <p class="small muted">
+          Sign-in requires a code. Turning it off here means you must set it up again
+          the next time you sign in.
+        </p>
+      <% else %>
+        <p class="small muted">
+          Two-factor authentication is ready but not required yet. The server flag is off.
+        </p>
+      <% end %>
+
+      <%= form_with url: admin_disable_mfa_path, method: :delete, class: "admin-form", data: { turbo: false } do |f| %>
+        <div class="field">
+          <%= f.label :password, "Confirm your password to turn it off" %>
+          <%= f.password_field :password, autocomplete: "current-password", required: true %>
+        </div>
+
+        <div class="admin-actions">
+          <%= f.submit "Turn off two-factor authentication" %>
+        </div>
+      <% end %>
+    <% else %>
+      <p>Two-factor authentication is <strong>off</strong> for this account.</p>
+
+      <% if Admin::Mfa.enabled? %>
+        <p>Sign-in requires a code, so you will be asked to set it up after your next password sign-in.</p>
+      <% else %>
+        <p class="small muted">
+          You can set it up now. It only becomes required when the server flag is turned on.
+        </p>
+      <% end %>
+
+      <div class="admin-actions">
+        <%= link_to "Set up two-factor authentication", admin_setup_mfa_path, class: "button" %>
+      </div>
+    <% end %>
+  </div>
+</div>

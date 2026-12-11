@@ -31,6 +31,7 @@
 
           <div class="admin-account">
             <span class="admin-who"><%= current_admin.name %></span>
+            <%= link_to "Security", admin_mfa_path, class: "admin-signout" %>
             <%= button_to "Sign out", admin_logout_path, method: :delete,
                   class: "admin-signout", data: { turbo: false } %>
           </div>

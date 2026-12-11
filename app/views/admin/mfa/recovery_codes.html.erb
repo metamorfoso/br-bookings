@@ -1,0 +1,28 @@
+<% content_for :title, "Recovery codes" %>
+
+<div class="panel">
+  <div class="panel-head">
+    <h1>Save your recovery codes</h1>
+  </div>
+
+  <div class="panel-body">
+    <p>
+      Two-factor authentication is on. These codes are shown once. Each one lets you
+      sign in without your authenticator app, and each one works only once.
+    </p>
+
+    <ul class="admin-recovery-codes">
+      <% @codes.each do |code| %>
+        <li><code><%= code %></code></li>
+      <% end %>
+    </ul>
+
+    <p class="small muted">
+      Store them somewhere separate from this device, such as a password manager.
+    </p>
+
+    <div class="admin-actions">
+      <%= link_to "I have saved them", admin_root_path, class: "button" %>
+    </div>
+  </div>
+</div>

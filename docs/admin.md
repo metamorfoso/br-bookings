@@ -92,6 +92,42 @@ kamal app exec --reuse --primary "bin/rails admin:set_password" -e ADMIN_EMAIL:'
 
 The bracket form also works: `admin:set_password[email]`.
 
+## Two-factor authentication
+
+Admin sign-in can require a TOTP code from an authenticator app. The feature
+ships off, so it can be tested and enrolled before anyone depends on it.
+
+1. Sign in as each admin, open **Security** in the top right, and follow
+   **Set up two-factor authentication**. Save the recovery codes shown once.
+2. Check who is enrolled:
+
+   ```bash
+   bin/rails admin:mfa_status
+   ```
+
+   Remote:
+
+   ```bash
+   kamal app exec --reuse --primary "bin/rails admin:mfa_status"
+   ```
+
+3. Set `ADMIN_MFA_ENABLED: "true"` under `env.clear` in `config/deploy.yml`
+   and redeploy.
+
+From then on, a correct password only opens a five-minute window for the code.
+An admin who has not enrolled is walked through setup at their next sign-in,
+so everyone must keep an authenticator app available before the flag is turned
+on. Turning the flag back to `"false"` makes the next sign-in password-only
+again; enrollments are kept.
+
+Each recovery code works once. An admin who loses both the app and the codes
+can be reset from a shell on the server. Clearing the factor lets them sign in
+with their password and enroll again:
+
+```bash
+bin/rails 'admin:reset_mfa[email]'
+```
+
 ## Demo accounts
 
 A demo account on a publicly reachable deployment is an open door. Use one
