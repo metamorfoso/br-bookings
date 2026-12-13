@@ -9,7 +9,7 @@ class OpsMailer < ApplicationMailer
     @sent_at = Time.current
     @delivery_method = ActionMailer::Base.delivery_method
     @region = mailer_settings[:region]
-    @link_host = Rails.application.config.action_mailer.default_url_options[:host]
+    @link_host = ActionMailer::Base.default_url_options[:host]
 
     mail(to: to, subject: "SES probe - #{Rails.env} - #{@sent_at.iso8601}")
   end
@@ -17,6 +17,6 @@ class OpsMailer < ApplicationMailer
   private
 
   def mailer_settings
-    Rails.application.config.action_mailer.ses_v2_settings || {}
+    ActionMailer::Base.ses_v2_settings || {}
   end
 end

@@ -56,13 +56,9 @@ module BrBookings
     config.i18n.available_locales = [ :en ]
     config.i18n.default_locale = :en
 
-    # Booking email carries the raw confirmation token in a link. Active Job
-    # logs serialized arguments at info by default, which would write that
-    # token to the application log (domain §11.6).
-    config.active_job.log_arguments = false
-
     # Queue mail through the app's job so transient SES failures retry
-    # (app/jobs/mail_delivery_job.rb).
+    # (app/jobs/mail_delivery_job.rb). That job also keeps the raw
+    # confirmation token out of the log.
     config.action_mailer.delivery_job = "MailDeliveryJob"
   end
 end

@@ -118,10 +118,13 @@ MAIL_DELIVERY=ses_v2 bin/rails 'ses:queue[you@example.com]'
 ```
 
 `ses:check` prints the delivery method, region, sender and link host without
-secrets. `ses:send` prints the SES message id. `ses:queue` proves Solid Queue
-picked the job up. Development defaults to `:smtp` to localhost, so
-`MAIL_DELIVERY=ses_v2` is what selects the real transport there. Run the same
-commands in the container:
+secrets. `ses:send` prints the SES message id. `ses:queue` enqueues the job and
+prints its id and the queue adapter; inspect `solid_queue_jobs` or the logs to
+confirm pickup. Development defaults to `:smtp` to localhost, so
+`MAIL_DELIVERY=ses_v2` is what selects the real transport there. Both delivery
+tasks refuse to run unless the delivery method is `:ses_v2` and delivery errors
+are raised, so a swallowed send cannot read as success. Run the same commands
+in the container:
 
 ```sh
 kamal app exec --interactive --reuse "bin/rails ses:check"

@@ -63,7 +63,9 @@ Rails.application.configure do
   config.action_mailer.raise_delivery_errors = true
 
   # Links in email must carry the public host, and the proxy terminates TLS,
-  # so the scheme cannot be inferred from the request.
+  # so the scheme cannot be inferred from the request. The default keeps the
+  # Docker asset build working, which boots production without the Kamal env;
+  # `config/deploy.yml` sets the real value, and `ses:check` prints it.
   config.action_mailer.default_url_options = {
     host: ENV.fetch("APP_HOST", "45.63.28.238.sslip.io"),
     protocol: "https"

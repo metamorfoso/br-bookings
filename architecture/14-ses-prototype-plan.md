@@ -46,7 +46,7 @@ A domain is required before launch, not before the plumbing prototype.
 - [ ] **For launch: a real domain you control.** `45.63.28.238.sslip.io` is
       derived from an IP and cannot be the sender identity. It can still be
       the link host in a probe because it already serves valid TLS. The domain
-      should replace `config/environments/production.rb:62`
+      should replace `config/environments/production.rb`
       `default_url_options.host`, because every booking email carries a
       bearer-token link.
 - [ ] AWS account with MFA and a $5 budget alert. At tens of bookings per week
@@ -109,45 +109,29 @@ a launch gate rather than a prototype gate.
 
 ---
 
-## Prototype branch
+## What shipped
 
-Branch `t3/ses-prototype`, throwaway. Nothing below is meant to merge except the
-two config lines marked **durable**.
+The prototype branch was not kept throwaway. The probe is useful after every
+SES or DNS change, so it stayed as operational code. The implementation differs
+from the original sketch in four ways.
 
-- [ ] **Gemfile** — `gem "aws-sdk-rails", "~> 5"` and
-      `gem "aws-actionmailer-ses", "~> 1"`. The second supplies the `:ses` and
-      `:ses_v2` delivery methods; the first wires Rails credentials and the
-      Rails logger into the SDK.
-- [ ] **Production config (durable)** —
-
-      ```ruby
-      config.action_mailer.delivery_method = :ses_v2
-      config.action_mailer.ses_v2_settings = { region: "ap-southeast-2" }
-      config.action_mailer.raise_delivery_errors = true
-      config.action_mailer.default_url_options = {
-        host: ENV.fetch("APP_HOST"), protocol: "https"
-      }
-      ```
-
-      `raise_delivery_errors = true` is the point of the prototype: a rejected
-      send must raise, not vanish, so Solid Queue records it and the job can
-      retry or be inspected.
-- [ ] **Development config** — leave `:smtp` alone. Send test mail through the
-      production code path with `RAILS_ENV=production` in a console, or through
-      `kamal app exec`, so the prototype measures the deployed configuration
-      rather than a local one.
-- [ ] **Probe mailer** — `app/mailers/probe_mailer.rb` with one action,
-      `ping(to:)`, subject "SES probe <timestamp>", plain text plus a link back
-      to `default_url_options`. No layout, no styling.
-- [ ] **Rake tasks** — `lib/tasks/ses_prototype.rake`:
-      - `ses:probe[to]` sends synchronously and prints the SES message id.
-      - `ses:later[to]` sends with `deliver_later` and prints the job id.
-      - `ses:simulator[kind,to]` sends to `success`, `bounce` or `complaint`
-        at `@simulator.amazonses.com`. These addresses do not hurt sender
-        reputation.
-- [ ] **Job logging (durable)** — `config.active_job.log_arguments = false` in
-      `config/application.rb`. The real mailer will carry the raw confirmation
-      token, and ActiveJob logs serialized arguments at info by default.
+- **Gems** — `aws-sdk-rails ~> 5` and `aws-actionmailer-ses ~> 1`.
+- **Production config** —
+  `delivery_method = :ses_v2`, region from `AWS_REGION`,
+  `raise_delivery_errors = true`, link host from `APP_HOST` over https, and an
+  optional `SES_CONFIGURATION_SET`.
+- **Probe** — `OpsMailer#probe` instead of `ProbeMailer#ping`; it lives in
+  `app/mailers` and carries no booking data.
+- **Tasks** — `ses:check`, `ses:send[to]` and `ses:queue[to]` in
+  `lib/tasks/ses.rake`, instead of `ses:probe`, `ses:later` and
+  `ses:simulator`. Bounce and complaint tests use `ses:send` with
+  `bounce@simulator.amazonses.com` or `complaint@simulator.amazonses.com`.
+- **Job logging** — `self.log_arguments = false` on `MailDeliveryJob`, not
+  `config.active_job.log_arguments = false` globally, so payment and admin
+  jobs keep their arguments in the log.
+- **Delivery job** — `MailDeliveryJob` retries throttling, SES internal errors,
+  network errors and timeouts only. Permanent rejections fail on the first
+  attempt.
 
 ---
 
@@ -157,11 +141,11 @@ Run in this order. Each line is a pass predicate, not a "looks fine".
 
 | # | Check | How | Passes when |
 |---|---|---|---|
-| 1 | API auth works locally | `bin/rails 'ses:probe[you@example.com]'` | Prints a message id. With an address identity, use the verified address or a simulator address |
-| 2 | Same works in the container | `kamal app exec --interactive --reuse "bin/rails 'ses:probe[you@example.com]'"` | Same, with no credential or egress error |
+| 1 | API auth works locally | `bin/rails 'ses:send[you@example.com]'` | Prints a message id. With an address identity, use the verified address or a simulator address |
+| 2 | Same works in the container | `kamal app exec --interactive --reuse "bin/rails 'ses:send[you@example.com]'"` | Same, with no credential or egress error |
 | 3 | Authentication aligns **(domain only)** | Open the Gmail message, "Show original" | SPF pass, DKIM pass, DMARC pass, `mailed-by`/`signed-by` match the From domain |
-| 4 | Queue path works | `ses:later[to]`, then inspect `solid_queue_jobs` | Job reaches `finished`; mail arrives; no duplicate |
-| 5 | Bounce is visible | `ses:simulator[bounce,to]` with an SNS topic and an email subscription | Bounce in the inbox within a minute; SES dashboard shows the bounce |
+| 4 | Queue path works | `ses:queue[to]`, then inspect `solid_queue_jobs` | Job reaches `finished`; mail arrives; no duplicate |
+| 5 | Bounce is visible | `ses:send[bounce@simulator.amazonses.com]` with an SNS topic and an email subscription | Bounce in the inbox within a minute; SES dashboard shows the bounce |
 | 6 | Failure raises cleanly | Send from an unverified identity | `MessageRejected` or `AccessDenied` surfaces; job is failed, not silently dropped |
 | 7 | Latency is measured | Compare enqueue time with receipt time | Record the number. Expect 1 s of Solid Queue polling plus 1-3 s of SES |
 | 8 | Nothing sensitive is logged | `kamal app logs \| grep` for the key and the body | No access key, no message body, no token |

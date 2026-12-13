@@ -689,14 +689,17 @@ app/mailers/booking_mailer.rb
   new_booking_request_to_admins
 ```
 
-**Delivery.** Action Mailer + a transactional provider (Resend or
-Postmark — domain §8). Delivery is queued via Solid Queue
-(`deliver_later`), never synchronous inside a request. The email *is*
+**Delivery.** Action Mailer + Amazon SES v2 in `ap-southeast-2` (Sydney,
+the same region as the VPS). Delivery is queued via Solid Queue through
+`MailDeliveryJob`, never synchronous inside a request. That job retries
+transient SES failures and keeps the raw token out of the log. The email *is*
 the product here — it carries the bearer token — so delivery must not be
 lost if the web process dies mid-request.
 
 **Provider configuration** is `config.action_mailer.delivery_method =
-:postmark` (or `:resend`) with the API key read from the environment.
+:ses_v2` with `ses_v2_settings = { region: "ap-southeast-2" }`. The transport
+is implemented; the mailers are not. Domain verification, the IAM key, the
+sandbox exit and the DNS records are in `docs/deployment.md`.
 
 **Do not log email bodies** (domain §11.6 / `02-operations.md` §3.3) —
 they contain contact details and the bearer token.
@@ -1407,8 +1410,8 @@ each addition is a new thing that can fail.
 - **Privacy policy** — must exist before launch.
 - **VPS provider and data residency** — needs to support Docker (Kamal
   requires it) and disk encryption.
-- **Email provider** — Resend or Postmark; retention of message content
-  matters because emails carry tokens.
+- **Email provider** — Amazon SES v2 in `ap-southeast-2`; retention of
+  message content matters because emails carry tokens.
 - **Log access audience** — whether the forced-command SSH wrapper
   (ops §3.4) is warranted.
 - **Free-text guidance, children's data, erasure workflow, breach
