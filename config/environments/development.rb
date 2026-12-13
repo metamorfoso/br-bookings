@@ -44,6 +44,15 @@ Rails.application.configure do
   # Set localhost to be used by links generated in mailer templates.
   config.action_mailer.default_url_options = { host: "localhost", port: ENV.fetch("PORT", 3000).to_i }
 
+  # Development keeps the Rails default (:smtp to localhost) unless the real
+  # SES path is selected. `MAIL_DELIVERY=ses_v2 bin/rails ...` sends through
+  # the same transport as production, using credentials from the environment.
+  if ENV["MAIL_DELIVERY"] == "ses_v2"
+    config.action_mailer.delivery_method = :ses_v2
+    config.action_mailer.raise_delivery_errors = true
+    config.action_mailer.ses_v2_settings = { region: ENV.fetch("AWS_REGION", "ap-southeast-2") }
+  end
+
   # Print deprecation notices to the Rails logger.
   config.active_support.deprecation = :log
 

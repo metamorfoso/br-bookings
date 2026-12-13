@@ -54,21 +54,29 @@ Rails.application.configure do
   config.active_job.queue_adapter = :solid_queue
   config.solid_queue.connects_to = { database: { writing: :queue } }
 
-  # Ignore bad email addresses and do not raise email delivery errors.
-  # Set this to true and configure the email server for immediate delivery to raise delivery errors.
-  # config.action_mailer.raise_delivery_errors = false
+  # Transactional email is delivered through Amazon SES v2
+  # (architecture/03-stack.md §4.8). The identity is verified per region,
+  # and the delivery method reads AWS credentials from the environment that
+  # Kamal injects. Verification, DNS and the sandbox exit are documented in
+  # docs/deployment.md.
+  config.action_mailer.delivery_method = :ses_v2
+  config.action_mailer.raise_delivery_errors = true
 
-  # Set host to be used by links generated in mailer templates.
-  config.action_mailer.default_url_options = { host: "example.com" }
+  # Links in email must carry the public host, and the proxy terminates TLS,
+  # so the scheme cannot be inferred from the request.
+  config.action_mailer.default_url_options = {
+    host: ENV.fetch("APP_HOST", "45.63.28.238.sslip.io"),
+    protocol: "https"
+  }
 
-  # Specify outgoing SMTP server. Remember to add smtp/* credentials via bin/rails credentials:edit.
-  # config.action_mailer.smtp_settings = {
-  #   user_name: Rails.application.credentials.dig(:smtp, :user_name),
-  #   password: Rails.application.credentials.dig(:smtp, :password),
-  #   address: "smtp.example.com",
-  #   port: 587,
-  #   authentication: :plain
-  # }
+  # The configuration set is optional. When present it enables SES event
+  # destinations (bounce and complaint feedback) for every message.
+  config.action_mailer.ses_v2_settings = begin
+    settings = { region: ENV.fetch("AWS_REGION", "ap-southeast-2") }
+    configuration_set = ENV["SES_CONFIGURATION_SET"]
+    settings[:configuration_set_name] = configuration_set if configuration_set.present?
+    settings
+  end
 
   # Enable locale fallbacks for I18n (makes lookups for any locale fall back to
   # the I18n.default_locale when a translation cannot be found).

@@ -27,6 +27,13 @@ gem "fx", "~> 0.12"
 # assignment write (architecture/01-domain-model.md §4.5)
 gem "with_advisory_lock", "~> 7.6"
 
+# Transactional email delivery through Amazon SES
+# (architecture/03-stack.md §4.8). `aws-actionmailer-ses` supplies the
+# `:ses_v2` delivery method; `aws-sdk-rails` loads credentials and routes
+# SDK logging through Rails.
+gem "aws-sdk-rails", "~> 5"
+gem "aws-actionmailer-ses", "~> 1"
+
 # Windows does not include zoneinfo files, so bundle the tzinfo-data gem
 gem "tzinfo-data", platforms: %i[ windows jruby ]
 
