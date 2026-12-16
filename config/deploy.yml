@@ -50,6 +50,17 @@ env:
   clear:
     DB_HOST: br-bookings-db
     SOLID_QUEUE_IN_PUMA: true
+    # Amazon SES is regional. The VPS is in Sydney, so send from the same
+    # region. See docs/deployment.md.
+    AWS_REGION: ap-southeast-2
+    # Host used in emailed links. Replace with the real domain once DNS is
+    # available and the SES identity is verified.
+    APP_HOST: 45.63.28.238.sslip.io
+    # Sender address. Must belong to the verified SES identity.
+    # MAILER_FROM: bookings@example.com
+    # Optional: enables SES event destinations for bounce and complaint
+    # feedback. Create the configuration set in the SES console first.
+    # SES_CONFIGURATION_SET: br-bookings
     # Temporary: take test payments until Stripe is configured. Remove this
     # line and set PAYMENT_PROCESSOR=stripe once Stripe keys are available.
     PAYMENT_PROCESSOR: stub
@@ -57,6 +68,11 @@ env:
     - RAILS_MASTER_KEY
     - MEMBER_BOOKING_CREDENTIAL
     - BR_BOOKINGS_DATABASE_PASSWORD
+    # Uncomment once the SES IAM access key exists and both values are in
+    # .kamal/secrets (docs/deployment.md). Adding them before that makes
+    # `kamal deploy` fail on the missing secret.
+    # - AWS_ACCESS_KEY_ID
+    # - AWS_SECRET_ACCESS_KEY
 # env:
 #   clear:
 #     DB_HOST: 192.168.0.2
