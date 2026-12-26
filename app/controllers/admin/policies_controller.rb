@@ -20,6 +20,7 @@ module Admin
         target_kind: "lodge",
         target_id: lodge.id,
         allows_bed_target: true,
+        allows_room_target: false,
         allows_whole_target: false,
         valid_from: Time.zone.today,
         active: true
@@ -69,7 +70,7 @@ module Admin
 
     def policy_params
       params.require(:policy).permit(
-        :target_id, :allows_bed_target, :pricing_table_id,
+        :target_id, :allows_bed_target, :allows_room_target, :pricing_table_id,
         :valid_from, :valid_to, :active
       )
     end

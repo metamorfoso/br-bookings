@@ -86,7 +86,7 @@ module Admin
 
     def closures
       @closures ||= LodgeClosure.where(lodge_id: lodge.id, date: date_range)
-                                .pluck(:date, :bed_id)
+                                .pluck(:date, :bed_id, :room_id)
     end
 
     def closed_beds_by_date
@@ -94,11 +94,11 @@ module Admin
         result = Hash.new { |hash, key| hash[key] = Set.new }
         whole_lodge_dates = Set.new
 
-        closures.each do |date, bed_id|
-          if bed_id.nil?
+        closures.each do |date, bed_id, room_id|
+          if bed_id.nil? && room_id.nil?
             whole_lodge_dates << date
             result[date].merge(active_bed_ids)
-          else
+          elsif bed_id.present?
             result[date] << bed_id
           end
         end

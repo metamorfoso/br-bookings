@@ -28,10 +28,11 @@ module Pricing
     #   allocated beds. Used by the read-only quote, which prices the
     #   requested mix before anything is allocated
     #   (architecture/09-public-booking-flow-plan.md §7.2).
-    def initialize(booking, beds: nil, bed_count: nil)
+    def initialize(booking, beds: nil, bed_count: nil, rooms: nil)
       @booking = booking
       @beds = beds
       @bed_count = bed_count
+      @rooms = rooms
     end
 
     attr_reader :booking
@@ -53,6 +54,7 @@ module Pricing
       Result.new(
         booking: booking,
         beds: beds,
+        rooms: @rooms || [],
         policy: policy,
         table: table,
         credit_groups: groups,
@@ -70,6 +72,8 @@ module Pricing
     # The bed basis. A quote passes the requested count because nothing has
     # been allocated yet; the submit path passes the allocated beds.
     def bed_count
+      return 1 if booking.product&.room?
+
       @bed_count.nil? ? beds.size : @bed_count
     end
 
@@ -107,13 +111,14 @@ module Pricing
     # this, a dropped claim silently discounts only part of the base while
     # still producing a plausible total.
     def guard_claim_coverage!(groups)
-      return unless booking.price_basis == "bed"
+      return unless %w[bed room].include?(booking.price_basis)
 
       covered = groups.sum { |group| group.beds.to_i }
       return if covered == bed_count
 
+      unit = booking.price_basis == "room" ? "room" : "bed"
       raise PricingServiceError,
-            "Claim coverage #{covered} does not match the #{bed_count} bed(s) being priced."
+            "Claim coverage #{covered} does not match the #{bed_count} #{unit}(s) being priced."
     end
 
     def base_price(table, night_type)

@@ -34,9 +34,9 @@ module Admin
     end
 
     def destroy
-      if @lodge.beds.exists? || Booking.where(lodge_id: @lodge.id).exists?
+      if @lodge.beds.exists? || @lodge.rooms.exists? || Booking.where(lodge_id: @lodge.id).exists?
         redirect_to admin_lodges_path,
-                    alert: "This lodge has beds or bookings. Deactivate it instead of deleting it."
+                    alert: "This lodge has rooms, beds or bookings. Deactivate it instead of deleting it."
       else
         @lodge.destroy!
         redirect_to admin_lodges_path, notice: "Lodge deleted."

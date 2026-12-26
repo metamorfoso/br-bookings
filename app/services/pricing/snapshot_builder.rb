@@ -76,17 +76,27 @@ module Pricing
     end
 
     def target
-      {
+      payload = {
         "kind" => booking.booking_kind,
         "id" => booking.lodge_id,
         "label" => target_label,
         "lodge_id" => booking.lodge_id,
         "bed_ids" => result.beds.map(&:id)
       }
+      if booking.product&.room?
+        payload["room_id"] = booking.room_id
+        payload["room_name"] = booking.room&.name
+      elsif booking.product&.whole_lodge?
+        payload["room_ids"] = result.rooms.map(&:id)
+      end
+      payload
     end
 
     def target_label
-      if booking.booking_kind == "lodge"
+      case booking.product&.request_shape
+      when :single_room
+        "#{booking.room.name} at #{booking.lodge.name}"
+      when :whole_inventory
         "Whole lodge at #{booking.lodge.name}"
       else
         "#{result.beds.size} #{result.beds.size == 1 ? 'bed' : 'beds'} at #{booking.lodge.name}"

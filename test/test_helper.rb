@@ -52,6 +52,15 @@ module ActiveSupport
       end
     end
 
+    def build_room(lodge: nil, **attributes)
+      lodge ||= build_lodge
+      Room.create!(
+        lodge: lodge,
+        name: attributes.fetch(:name, "Room #{SecureRandom.hex(4)}"),
+        **attributes.except(:name)
+      )
+    end
+
     def build_bed(lodge: nil, **attributes)
       lodge ||= build_lodge
       kind = attributes.fetch(:kind, "bunk")
@@ -94,6 +103,7 @@ module ActiveSupport
         target_id: lodge.id,
         allows_whole_target: attributes.fetch(:allows_whole_target, false),
         allows_bed_target: attributes.fetch(:allows_bed_target, true),
+        allows_room_target: attributes.fetch(:allows_room_target, false),
         valid_from: attributes.fetch(:valid_from, Date.new(2000, 1, 1)),
         valid_to: attributes.fetch(:valid_to, nil),
         active: attributes.fetch(:active, true)
@@ -103,11 +113,12 @@ module ActiveSupport
     # A lodge with a policy that permits bed bookings, which is what the
     # allocation tests need.
     def build_bookable_lodge(**attributes)
-      lodge = build_lodge(**attributes.except(:allows_bed_target, :allows_whole_target))
+      lodge = build_lodge(**attributes.except(:allows_bed_target, :allows_whole_target, :allows_room_target))
       build_policy(
         lodge: lodge,
         allows_bed_target: attributes.fetch(:allows_bed_target, true),
-        allows_whole_target: attributes.fetch(:allows_whole_target, false)
+        allows_whole_target: attributes.fetch(:allows_whole_target, false),
+        allows_room_target: attributes.fetch(:allows_room_target, false)
       )
       lodge
     end
@@ -314,7 +325,7 @@ module ActiveSupport
     def build_booking_record(attributes)
       lodge = attributes[:lodge]
       booking_kind = attributes.fetch(:booking_kind, "bed")
-      bed_count = attributes.fetch(:bed_count, 1)
+      bed_count = attributes.fetch(:bed_count, booking_kind == "room" ? 0 : 1)
 
       booking = Booking.new(
         confirmation_token_hash: attributes.fetch(:confirmation_token_hash, SecureRandom.hex(32)),

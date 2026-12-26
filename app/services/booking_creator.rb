@@ -31,6 +31,7 @@ class BookingCreator
   # place that decides the v1 equivalence.
   PRICE_BASES = {
     "bed" => "bed",
+    "room" => "room",
     "lodge" => "lodge"
   }.freeze
 
@@ -55,7 +56,7 @@ class BookingCreator
   # @param special_notes [String, nil] free-text notes
   def initialize(lodge:, booking_kind:, start_date:, end_date:,
                  contact_name:, contact_email:, contact_phone:,
-                 requests: nil, accommodation_type: nil, is_member_booking: false,
+                 requests: nil, room: nil, accommodation_type: nil, is_member_booking: false,
                  credit_claims: nil, special_notes: nil)
     @lodge = lodge
     @booking_kind = booking_kind
@@ -65,6 +66,7 @@ class BookingCreator
     @contact_email = contact_email
     @contact_phone = contact_phone
     @requests = requests
+    @room = room
     @accommodation_type = accommodation_type
     @is_member_booking = is_member_booking
     @credit_claims = credit_claims
@@ -72,7 +74,7 @@ class BookingCreator
   end
 
   attr_reader :lodge, :booking_kind, :start_date, :end_date,
-              :contact_name, :contact_email, :contact_phone, :requests,
+              :contact_name, :contact_email, :contact_phone, :requests, :room,
               :accommodation_type, :is_member_booking,
               :credit_claims, :special_notes
 
@@ -138,10 +140,13 @@ class BookingCreator
   end
 
   def base_attributes
+    product = BookingProduct.for(booking_kind)
+
     {
       lodge: lodge,
       booking_kind: booking_kind,
       price_basis: PRICE_BASES[booking_kind],
+      room: product&.requires_room ? room : nil,
       confirmation_token_hash: Booking.token_hash(@raw_token),
       confirmation_token_rotated_at: nil,
       start_date: start_date,
@@ -153,7 +158,7 @@ class BookingCreator
       is_member_booking: is_member_booking,
       special_notes: special_notes,
       currency: Booking::CURRENCY,
-      requires_admin_approval: booking_kind == "lodge"
+      requires_admin_approval: product&.needs_approval || false
     }
   end
 
@@ -161,8 +166,15 @@ class BookingCreator
   # nothing and is left to the model's inclusion validation, so it fails as
   # a `RecordInvalid` rather than a `KeyError` (decision D2).
   def assign_request_rows(booking)
-    case booking.booking_kind
-    when "bed"
+    product = BookingProduct.for(booking.booking_kind)
+    return if product.nil?
+
+    case product.request_shape
+    when :bed_mix
+      if room.present?
+        raise RoomRequiresRoomBooking.new(lodge: lodge, booking_kind: booking.booking_kind)
+      end
+
       counts = normalized_requests
       raise EmptyBedRequest if counts.empty?
 
@@ -170,13 +182,25 @@ class BookingCreator
       counts.each do |kind, count|
         booking.bed_requests.build(bed_kind: kind, bed_count: count)
       end
-    when "lodge"
+    when :single_room
+      if requests.present?
+        raise RoomBookingTakesNoBedRequest.new(lodge: lodge, booking_kind: booking.booking_kind)
+      end
+      raise RoomRequired.new(lodge: lodge) if room.blank?
+      raise RoomRequired.new(lodge: lodge, room: room) unless room.lodge_id == lodge.id
+
+      booking.bed_count = 0
+    when :whole_inventory
+      if room.present?
+        raise RoomRequiresRoomBooking.new(lodge: lodge, booking_kind: booking.booking_kind)
+      end
       if requests.present?
         raise LodgeBookingTakesNoRequest.new(lodge: lodge, booking_kind: booking.booking_kind)
       end
 
       active_beds = lodge.active_beds.count
-      raise NoActiveBeds.new(lodge: lodge) if active_beds.zero?
+      active_rooms = lodge.active_rooms.count
+      raise NoActiveBeds.new(lodge: lodge) if active_beds.zero? && active_rooms.zero?
 
       booking.bed_count = active_beds
     end

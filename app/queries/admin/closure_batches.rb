@@ -4,7 +4,7 @@ module Admin
   class ClosureBatches
     Batch = Struct.new(
       :batch_id, :lodge, :first_night, :last_night, :nights, :whole_lodge,
-      :bed_labels, :bed_count, :reason, :notes, :created_by, :created_at,
+      :bed_labels, :bed_count, :room_labels, :room_count, :reason, :notes, :created_by, :created_at,
       :row_count,
       keyword_init: true
     )
@@ -16,7 +16,7 @@ module Admin
     end
 
     def call
-      rows = LodgeClosure.includes(:lodge, :bed, :created_by_admin)
+      rows = LodgeClosure.includes(:lodge, :bed, :room, :created_by_admin)
                          .order(:lodge_id, :date, :bed_id)
 
       if params[:lodge_id].present?
@@ -36,6 +36,7 @@ module Admin
       nights = rows.map(&:date).uniq.sort
       whole_lodge = rows.any?(&:whole_lodge?)
       beds = rows.filter_map(&:bed).uniq
+      rooms = rows.filter_map(&:room).uniq
       first_row = rows.first
 
       Batch.new(
@@ -47,6 +48,8 @@ module Admin
         whole_lodge: whole_lodge,
         bed_labels: beds.map { |bed| bed.label.presence || bed.kind.humanize }.sort,
         bed_count: beds.size,
+        room_labels: rooms.map(&:name).sort,
+        room_count: rooms.size,
         reason: first_row.reason,
         notes: first_row.notes,
         created_by: first_row.created_by_admin,

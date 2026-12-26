@@ -6,7 +6,7 @@ module Admin
     Result = Struct.new(:batch_id, :plan, :created, :skipped, keyword_init: true)
 
     def initialize(lodge:, admin:, scope:, first_night:, last_night:,
-                   bed_kind: nil, count: nil, reason:, notes: nil)
+                   bed_kind: nil, count: nil, room_id: nil, reason:, notes: nil)
       @lodge = lodge
       @admin = admin
       @scope = scope
@@ -14,12 +14,13 @@ module Admin
       @last_night = last_night
       @bed_kind = bed_kind
       @count = count
+      @room_id = room_id
       @reason = reason
       @notes = notes
     end
 
     attr_reader :lodge, :admin, :scope, :first_night, :last_night,
-                :bed_kind, :count, :reason, :notes
+                :bed_kind, :count, :room_id, :reason, :notes
 
     def call
       raise ClosureError, "Choose a reason." unless LodgeClosure.reasons.key?(reason.to_s)
@@ -39,20 +40,29 @@ module Admin
 
           if plan.whole_lodge?
             plan.nights.each do |night|
-              if existing_closure?(night, nil)
+              if existing_closure?(night)
                 skipped += 1
               else
-                create_closure!(batch_id, night, nil)
+                create_closure!(batch_id, night)
+                created += 1
+              end
+            end
+          elsif plan.room_scope?
+            plan.nights.each do |night|
+              if existing_closure?(night, room_id: plan.room.id)
+                skipped += 1
+              else
+                create_closure!(batch_id, night, room_id: plan.room.id)
                 created += 1
               end
             end
           else
             plan.beds.each do |bed|
               plan.nights.each do |night|
-                if existing_closure?(night, bed.id)
+                if existing_closure?(night, bed_id: bed.id)
                   skipped += 1
                 else
-                  create_closure!(batch_id, night, bed.id)
+                  create_closure!(batch_id, night, bed_id: bed.id)
                   created += 1
                 end
               end
@@ -71,18 +81,19 @@ module Admin
     def planner
       ClosurePlanner.new(
         lodge: lodge, scope: scope, first_night: first_night, last_night: last_night,
-        bed_kind: bed_kind, count: count
+        bed_kind: bed_kind, count: count, room_id: room_id
       )
     end
 
-    def existing_closure?(night, bed_id)
-      LodgeClosure.where(lodge_id: lodge.id, date: night, bed_id: bed_id).exists?
+    def existing_closure?(night, bed_id: nil, room_id: nil)
+      LodgeClosure.where(lodge_id: lodge.id, date: night, bed_id: bed_id, room_id: room_id).exists?
     end
 
-    def create_closure!(batch_id, night, bed_id)
+    def create_closure!(batch_id, night, bed_id: nil, room_id: nil)
       LodgeClosure.create!(
         lodge: lodge,
         bed_id: bed_id,
+        room_id: room_id,
         date: night,
         reason: reason,
         notes: notes.presence,

@@ -1,0 +1,39 @@
+<%= form_with model: [:admin, room], class: "admin-form" do |f| %>
+  <% if room.errors.any? %>
+    <div class="warning">
+      <strong>Could not save.</strong>
+      <ul>
+        <% room.errors.full_messages.each do |message| %>
+          <li><%= message %></li>
+        <% end %>
+      </ul>
+    </div>
+  <% end %>
+
+  <div class="field">
+    <%= f.label :lodge_id, "Lodge" %>
+    <%= f.collection_select :lodge_id, Lodge.order(:name), :id, :name, {}, required: true %>
+  </div>
+
+  <div class="field">
+    <%= f.label :name, "Room name" %>
+    <%= f.text_field :name, placeholder: "Bunk room 1", required: true %>
+  </div>
+
+  <div class="field">
+    <%= f.label :description, "Description" %>
+    <%= f.text_area :description, rows: 3, placeholder: "A family room with a double bed and a double loft bed." %>
+    <span class="muted small">Shown to bookers when they choose a room.</span>
+  </div>
+
+  <label class="check">
+    <%= f.check_box :active %>
+    Available for booking
+  </label>
+  <p class="muted small">Turn this off to take the room off sale. Use Closures to block specific dates.</p>
+
+  <div class="admin-actions">
+    <%= f.submit %>
+    <%= link_to "Cancel", admin_rooms_path(lodge_id: room.lodge_id), class: "button secondary" %>
+  </div>
+<% end %>

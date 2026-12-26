@@ -18,8 +18,8 @@ class Booking < ApplicationRecord
   include AASM
   include PersistingEvents
 
-  BOOKING_KINDS = %w[bed lodge].freeze
-  PRICE_BASES = %w[bed lodge].freeze
+  BOOKING_KINDS = %w[bed room lodge].freeze
+  PRICE_BASES = %w[bed room lodge].freeze
   CURRENCY = "NZD".freeze
 
   # The actor identifiers used by the audit trail (domain §1, §9).
@@ -61,11 +61,13 @@ class Booking < ApplicationRecord
   # path, not derived from `booking_kind` (domain §11.19).
   enum :price_basis, {
     bed: 0,
-    lodge: 1
+    lodge: 1,
+    room: 2
   }, prefix: true
 
   belongs_to :accommodation_type, optional: true
   belongs_to :lodge
+  belongs_to :room, optional: true
   belongs_to :approved_by_admin, class_name: "AdminUser", optional: true
   belongs_to :flat_rate_set_by_admin, class_name: "AdminUser", optional: true
 
@@ -84,6 +86,8 @@ class Booking < ApplicationRecord
                            inverse_of: :booking
   has_many :bed_assignments, dependent: :destroy
   has_many :beds, through: :bed_assignments
+  has_many :room_assignments, dependent: :destroy
+  has_many :rooms, through: :room_assignments
   has_many :payments, dependent: :destroy
   has_many :checkout_attempts, dependent: :destroy
   # The one charge that actually confirmed the booking
@@ -106,6 +110,8 @@ class Booking < ApplicationRecord
   validate :end_date_after_start_date
   validate :credit_claims_require_membership
   validate :credit_claims_cover_bed_count
+  validate :room_target_matches_booking_kind
+  validate :room_belongs_to_lodge
 
   before_validation :normalize_contact_email
   before_validation :assign_reference, on: :create
@@ -285,6 +291,19 @@ class Booking < ApplicationRecord
   # Snapshots (domain §6, stack §4.5)
   # ---------------------------------------------------------------------
 
+  # The product descriptor for this booking's kind (BookingProduct).
+  def product
+    BookingProduct.for(booking_kind)
+  end
+
+  def room?
+    booking_kind == "room"
+  end
+
+  def room_booking?
+    room?
+  end
+
   def pricing_snapshot!
     Snapshots::Guard.call(
       label: "pricing_snapshot",
@@ -381,6 +400,7 @@ class Booking < ApplicationRecord
     "end_date" => "dates_changed",
     "booking_kind" => "target_changed",
     "lodge_id" => "target_changed",
+    "room_id" => "target_changed",
     "bed_count" => "target_changed",
     "price_basis" => "price_basis_changed",
     "flat_rate_override" => "flat_rate_override_applied",
@@ -476,11 +496,31 @@ class Booking < ApplicationRecord
   # against `bed_count`.
   def credit_claims_cover_bed_count
     return if credit_claims.empty?
-    return unless booking_kind == "bed"
 
-    claimed = credit_claims.sum { |claim| claim.bed_count.to_i }
-    return if claimed == bed_count.to_i
+    if booking_kind == "bed"
+      claimed = credit_claims.sum { |claim| claim.bed_count.to_i }
+      return if claimed == bed_count.to_i
 
-    errors.add(:credit_claims, "must cover every bed in the booking")
+      errors.add(:credit_claims, "must cover every bed in the booking")
+    elsif booking_kind == "room"
+      if credit_claims.size != 1 || credit_claims.first.bed_count.to_i != 1
+        errors.add(:credit_claims, "must be one claim covering the room")
+      end
+    end
+  end
+
+  def room_target_matches_booking_kind
+    if booking_kind == "room"
+      errors.add(:room, "is required for a room booking") if room_id.blank?
+    elsif room_id.present?
+      errors.add(:room_id, "must be blank for a #{booking_kind} booking")
+    end
+  end
+
+  def room_belongs_to_lodge
+    return if room.blank? || lodge.blank?
+    return if room.lodge_id == lodge_id
+
+    errors.add(:room, "must belong to the lodge")
   end
 end

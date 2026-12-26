@@ -55,12 +55,13 @@ class BookingSubmitter
         # error instead of writing assignments against a deleted booking
         # (decision D10 in architecture/07-cancellation-services-plan.md).
         ensure_submittable!
-        beds = allocator.allocate
-        allocator.write_assignments!(beds)
-        # Pricing sees the beds actually held, so `bed_capacities` and
-        # `beds_occupied` in the snapshot are truthful. A pricing failure
-        # rolls back the assignments and leaves the booking in draft.
-        BookingPricer.new(booking, beds: beds).call
+        allocation = allocator.allocate
+        allocator.write_assignments!(allocation)
+        # Pricing sees the units actually held, so `bed_capacities`,
+        # `beds_occupied` and room ids in the snapshot are truthful. A
+        # pricing failure rolls back the assignments and leaves the booking
+        # in draft.
+        BookingPricer.new(booking, beds: allocation.beds, rooms: allocation.rooms).call
         guard_expected_total!
         transition!
       end
@@ -123,9 +124,14 @@ class BookingSubmitter
   end
 
   def allocator
-    @allocator ||= BedAllocator.new(
+    @allocator ||= InventoryAllocator.new(
       booking: booking,
-      availability: Availability::BedAvailability.new(
+      bed_availability: Availability::BedAvailability.new(
+        lodge: booking.lodge,
+        start_date: booking.start_date,
+        end_date: booking.end_date
+      ),
+      room_availability: Availability::RoomAvailability.new(
         lodge: booking.lodge,
         start_date: booking.start_date,
         end_date: booking.end_date
@@ -135,7 +141,7 @@ class BookingSubmitter
 
   # Moves the booking out of draft and starts the hold window.
   def transition!
-    if whole_lodge?
+    if booking.product&.needs_approval
       booking.submit_for_approval!
       # A whole-lodge request awaiting a committee decision may wait
       # indefinitely, so its hold has no expiry (domain §4.4).
@@ -147,11 +153,5 @@ class BookingSubmitter
       # checkout is short, a bank transfer is days.
       booking.update!(pending_expires_at: Time.current + Payments.pending_hold_window)
     end
-  end
-
-  # A whole-lodge booking is the only one that reaches admin approval
-  # (domain §4.2, §11.19).
-  def whole_lodge?
-    booking.booking_kind == "lodge"
   end
 end

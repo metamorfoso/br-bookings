@@ -8,6 +8,7 @@
   <div class="admin-actions">
     <%= link_to "Back to calendar", admin_availability_index_path(lodge_id: @lodge.id, month: @month.strftime("%Y-%m")), class: "button secondary" %>
     <%= link_to "Block whole lodge", new_admin_closure_path(lodge_id: @lodge.id, scope: "whole_lodge", first_night: @date, last_night: @date), class: "button secondary" %>
+    <%= link_to "Block room", new_admin_closure_path(lodge_id: @lodge.id, scope: "room", first_night: @date, last_night: @date), class: "button" %>
     <%= link_to "Block beds", new_admin_closure_path(lodge_id: @lodge.id, scope: "beds", first_night: @date, last_night: @date), class: "button" %>
   </div>
 </div>
@@ -37,6 +38,28 @@
   </section>
 
   <section class="panel">
+    <div class="panel-head"><h2>Bookings holding rooms</h2></div>
+    <div class="panel-body">
+      <% if @room_assignments.any? %>
+        <table class="admin-table">
+          <thead><tr><th>Booking</th><th>Guest</th><th>Room</th></tr></thead>
+          <tbody>
+            <% @room_assignments.each do |row| %>
+              <tr>
+                <td><%= link_to row.booking.reference, admin_booking_path(row.booking) %></td>
+                <td><%= row.booking.contact_name %></td>
+                <td><%= row.room.name %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      <% else %>
+        <p class="muted">No rooms held on this night.</p>
+      <% end %>
+    </div>
+  </section>
+
+  <section class="panel">
     <div class="panel-head"><h2>Closures</h2></div>
     <div class="panel-body">
       <% if @closures.any? %>
@@ -45,7 +68,7 @@
           <tbody>
             <% @closures.each do |closure| %>
               <tr>
-                <td><%= closure.bed ? (closure.bed.label.presence || closure.bed.kind.humanize) : "Whole lodge" %></td>
+                <td><%= closure.room ? "Room: #{closure.room.name}" : closure.bed ? (closure.bed.label.presence || closure.bed.kind.humanize) : "Whole lodge" %></td>
                 <td><%= closure.reason.humanize %></td>
                 <td><%= closure.notes %></td>
               </tr>

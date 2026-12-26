@@ -12,17 +12,27 @@ class LodgeClosure < ApplicationRecord
 
   belongs_to :lodge
   belongs_to :bed, optional: true
+  belongs_to :room, optional: true
   belongs_to :created_by_admin, class_name: "AdminUser", optional: true
 
   validates :date, presence: true
   validates :reason, presence: true
-  validates :date, uniqueness: { scope: [ :lodge_id, :bed_id ] }
+  validates :date, uniqueness: { scope: [ :lodge_id, :bed_id, :room_id ] }
   validate :bed_belongs_to_lodge
+  validate :room_belongs_to_lodge
+  validate :single_target
 
   scope :for_batch, ->(batch_id) { where(closure_batch_id: batch_id) }
 
   def whole_lodge?
-    bed_id.nil?
+    bed_id.nil? && room_id.nil?
+  end
+
+  def target_kind
+    return :whole_lodge if whole_lodge?
+    return :room if room_id.present?
+
+    :bed
   end
 
   private
@@ -32,5 +42,18 @@ class LodgeClosure < ApplicationRecord
     return if bed.lodge_id == lodge_id
 
     errors.add(:bed, "must belong to the lodge")
+  end
+
+  def room_belongs_to_lodge
+    return if room.blank? || lodge.blank?
+    return if room.lodge_id == lodge_id
+
+    errors.add(:room, "must belong to the lodge")
+  end
+
+  def single_target
+    return unless bed_id.present? && room_id.present?
+
+    errors.add(:base, "A closure can cover a whole lodge, one bed, or one room, not both a bed and a room.")
   end
 end

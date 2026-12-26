@@ -14,9 +14,10 @@ module Pricing
     #   resolved work-party claims, one discount applied per group per night
     # @param nights [Array<Pricing::Night>]
     # @param overrides [Array<PricingOverride>] candidates in precedence order
-    def initialize(booking:, beds:, policy:, table:, credit_groups:, nights:, overrides:)
+    def initialize(booking:, beds:, policy:, table:, credit_groups:, nights:, overrides:, rooms: [])
       @booking = booking
       @beds = beds
+      @rooms = rooms
       @policy = policy
       @table = table
       @credit_groups = credit_groups
@@ -24,7 +25,7 @@ module Pricing
       @overrides = overrides
     end
 
-    attr_reader :booking, :beds, :policy, :table, :credit_groups, :nights, :overrides
+    attr_reader :booking, :beds, :rooms, :policy, :table, :credit_groups, :nights, :overrides
 
     # The pre-discount price: the sum of the per-night base prices.
     def base_price

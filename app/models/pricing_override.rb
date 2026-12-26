@@ -3,12 +3,13 @@
 #
 # Not a rules engine: one flat, predictable row per scenario.
 class PricingOverride < ApplicationRecord
-  SCOPE_KINDS = %w[lodge accommodation_type].freeze
+  SCOPE_KINDS = %w[room lodge accommodation_type].freeze
   EFFECT_TYPES = %w[percentage_off fixed_price free].freeze
 
   # Specificity weights for the precedence ordering: lodge beats
   # accommodation_type (domain §3.8).
   SCOPE_SPECIFICITY = {
+    "room" => 3,
     "lodge" => 2,
     "accommodation_type" => 1
   }.freeze
@@ -26,6 +27,20 @@ class PricingOverride < ApplicationRecord
 
   scope :for_scope, ->(scope_kind, scope_id) {
     where(scope_kind: scope_kind, scope_id: scope_id)
+  }
+
+  scope :for_booking_scopes, ->(booking) {
+    clauses = [ "(scope_kind = 'lodge' AND scope_id = :lodge_id)" ]
+    params = { lodge_id: booking.lodge_id }
+    if booking.product&.room? && booking.room_id.present?
+      clauses << "(scope_kind = 'room' AND scope_id = :room_id)"
+      params[:room_id] = booking.room_id
+    end
+    if booking.accommodation_type_id.present?
+      clauses << "(scope_kind = 'accommodation_type' AND scope_id = :type_id)"
+      params[:type_id] = booking.accommodation_type_id
+    end
+    where(clauses.join(" OR "), params)
   }
 
   scope :active_on, ->(date) {
@@ -48,6 +63,7 @@ class PricingOverride < ApplicationRecord
       Arel.sql(<<~SQL.squish),
         priority DESC,
         CASE scope_kind
+          WHEN 'room' THEN 3
           WHEN 'lodge' THEN 2
           WHEN 'accommodation_type' THEN 1
         END DESC,

@@ -68,15 +68,24 @@ class TargetResolver
                                  reason: "#{booking.lodge.name} has no bookable policy for those dates.")
     end
 
-    allowed =
-      if booking.booking_kind == "lodge"
-        current.allows_whole_target?
-      else
-        current.allows_bed_target?
-      end
+    product = booking.product
+    if product.nil?
+      raise LodgeNotBookable.new(lodge: booking.lodge, booking_kind: booking.booking_kind,
+                                 reason: "Unknown booking kind #{booking.booking_kind.inspect}.")
+    end
 
-    unless allowed
+    unless current.allows?(product)
       raise LodgeNotBookable.new(lodge: booking.lodge, booking_kind: booking.booking_kind)
+    end
+
+    if product.requires_room
+      room = booking.room
+      if room.nil? || room.lodge_id != booking.lodge_id
+        raise RoomRequired.new(lodge: booking.lodge, room: room)
+      end
+      unless room.active?
+        raise RoomUnavailable.new(room: room, reason: "#{room.name} is not currently bookable.")
+      end
     end
 
     current
@@ -89,12 +98,26 @@ class TargetResolver
   def request_groups
     permitted_policy!
 
-    case booking.booking_kind
-    when "lodge" then whole_lodge_groups
-    when "bed" then bed_request_groups
+    case booking.product&.request_shape
+    when :whole_inventory then whole_lodge_groups
+    when :bed_mix then bed_request_groups
+    when :single_room then []
     else
       raise LodgeNotBookable.new(lodge: booking.lodge, booking_kind: booking.booking_kind,
                                  reason: "Unknown booking kind #{booking.booking_kind.inspect}.")
+    end
+  end
+
+  # The rooms the booking takes. A room booking names one room; a
+  # whole-lodge booking takes every active room; a bed booking takes none.
+  def requested_rooms
+    permitted_policy!
+
+    case booking.product&.request_shape
+    when :single_room then [ booking.room ]
+    when :whole_inventory then booking.lodge.active_rooms.order(:id).to_a
+    when :bed_mix then []
+    else []
     end
   end
 

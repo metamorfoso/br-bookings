@@ -27,12 +27,12 @@ class BedRelease
   #
   # @return [Integer] the number of assignment rows deleted
   def call
-    released = booking.bed_assignments.delete_all
+    released_beds = booking.bed_assignments.delete_all
+    released_rooms = booking.room_assignments.delete_all
 
-    if released.positive?
-      booking.record_event(:beds_released)
-    end
+    booking.record_event(:beds_released) if released_beds.positive?
+    booking.record_event(:rooms_released) if released_rooms.positive?
 
-    released
+    released_beds + released_rooms
   end
 end

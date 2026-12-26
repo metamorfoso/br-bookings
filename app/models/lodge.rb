@@ -1,6 +1,7 @@
 # A bookable property belonging to the club (domain §3.1).
 class Lodge < ApplicationRecord
   has_many :beds, dependent: :destroy
+  has_many :rooms, dependent: :destroy
   has_many :lodge_closures, dependent: :destroy
   has_many :lodge_accommodation_types, dependent: :destroy
   has_many :accommodation_types, through: :lodge_accommodation_types
@@ -52,5 +53,13 @@ class Lodge < ApplicationRecord
   # beds *active at the time of inquiry* (domain §4.6).
   def active_beds
     beds.active
+  end
+
+  def rooms_total
+    rooms.count
+  end
+
+  def active_rooms
+    rooms.active
   end
 end

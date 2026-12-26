@@ -9,7 +9,8 @@ class LineItem < ApplicationRecord
     discount: 2,
     fee: 3,
     extra: 4,
-    refund: 5
+    refund: 5,
+    room_charge: 6
   }, prefix: true
 
   belongs_to :booking

@@ -60,10 +60,7 @@ module Pricing
     def candidates
       PricingTable
         .active_on(booking.start_date)
-        .for_scopes(
-          lodge_id: booking.lodge_id,
-          accommodation_type_id: booking.accommodation_type_id
-        )
+        .for_booking(booking)
         .by_specificity
         .to_a
     end

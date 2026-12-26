@@ -27,6 +27,7 @@ module Admin
       @bed_requests = @booking.bed_requests.order(:bed_kind)
       @credit_claims = @booking.credit_claims.order(:created_at)
       @assignments = @booking.bed_assignments.includes(:bed).order(:night_date, :bed_id)
+      @room_assignments = @booking.room_assignments.includes(:room).order(:night_date, :room_id)
     end
 
     def cancel_form

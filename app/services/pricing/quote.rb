@@ -34,7 +34,8 @@ module Pricing
     # @raise [BookingServiceError] when the booking cannot be priced
     # @return [Result]
     def call
-      result = Calculator.new(booking, bed_count: booking.bed_count).call
+      bed_count = booking.product&.room? ? 1 : booking.bed_count
+      result = Calculator.new(booking, bed_count: bed_count).call
 
       Result.new(
         booking: booking,

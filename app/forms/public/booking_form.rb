@@ -23,11 +23,13 @@ module Public
       EmptyBedRequest, InvalidBedRequest, InvalidMemberTierCode,
       IncompleteWorkPartyClaims,
       AccommodationTypeNotOffered, NoActiveBeds, LodgeNotBookable,
-      LodgeBookingTakesNoRequest
+      LodgeBookingTakesNoRequest, RoomRequired, RoomBookingTakesNoBedRequest,
+      RoomRequiresRoomBooking
     ].freeze
 
     # Availability raced away between the quote and the final submit.
-    AVAILABILITY_ERRORS = [ BedRequestUnfulfillable, WholeLodgeUnavailable ].freeze
+    AVAILABILITY_ERRORS = [ BedRequestUnfulfillable, WholeLodgeUnavailable,
+                            RoomUnavailable ].freeze
 
     GENERIC_PRICING_MESSAGE =
       "This lodge is not taking bookings for those dates right now. Please contact the club.".freeze
@@ -126,6 +128,12 @@ module Public
       @requests ||= normalized_requests
     end
 
+    def selected_room
+      return nil unless booking_kind == "room"
+
+      lodge.rooms.find_by(id: params[:room_id])
+    end
+
     # Builds the unsaved booking and its quote.
     #
     # @return [Review, nil] nil on a handled failure; `errors` is populated.
@@ -220,7 +228,7 @@ module Public
     # --- Request shaping ---------------------------------------------------
 
     def normalized_requests
-      return nil if booking_kind == "lodge"
+      return nil unless booking_kind == "bed"
 
       raw = params[:bed_counts]
       pairs = raw.respond_to?(:to_unsafe_h) ? raw.to_unsafe_h : raw
@@ -237,7 +245,14 @@ module Public
 
     def booking_kind
       value = params[:booking_kind].presence
-      value || (lodge.effective_policy(parsed_start_date)&.allows_bed_target? ? "bed" : "lodge")
+      return value if value.present?
+
+      policy = lodge.effective_policy(parsed_start_date)
+      return "bed" if policy&.allows_bed_target?
+      return "room" if policy&.allows_room_target?
+      return "lodge" if policy&.allows_whole_target?
+
+      "bed"
     end
 
     def creator
@@ -254,6 +269,7 @@ module Public
         contact_email: params[:contact_email],
         contact_phone: params[:contact_phone],
         requests: requests,
+        room: selected_room,
         accommodation_type: accommodation_type,
         is_member_booking: member_verified?,
         credit_claims: credit_claims,

@@ -38,6 +38,7 @@ Rails.application.routes.draw do
 
     resources :lodges, except: :show
     resources :beds, except: :show
+    resources :rooms, except: :show
 
     resources :policies, only: %i[index new create edit update]
     resources :pricing_tables, except: :show

@@ -7,6 +7,7 @@
   </div>
   <div class="admin-actions">
     <%= link_to "Block whole lodge", new_admin_closure_path(lodge_id: @lodge&.id, scope: "whole_lodge"), class: "button secondary" %>
+    <%= link_to "Block room", new_admin_closure_path(lodge_id: @lodge&.id, scope: "room"), class: "button" %>
     <%= link_to "Block beds", new_admin_closure_path(lodge_id: @lodge&.id, scope: "beds"), class: "button" %>
   </div>
 </div>
@@ -38,6 +39,9 @@
           <td>
             <% if batch.whole_lodge %>
               Whole lodge
+            <% elsif batch.room_count.positive? %>
+              Room
+              <br><span class="muted small"><%= batch.room_labels.join(", ") %></span>
             <% else %>
               <%= batch.bed_count %> bed<%= "s" unless batch.bed_count == 1 %>
               <br><span class="muted small"><%= batch.bed_labels.join(", ") %></span>

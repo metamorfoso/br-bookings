@@ -53,13 +53,15 @@ module Admin
 
     def load_options
       @lodges = Lodge.order(:name)
+      @rooms = Room.includes(:lodge).order("lodges.name", :name).joins(:lodge)
       @accommodation_types = AccommodationType.order(:label)
     end
 
     def table_params
       params.require(:pricing_table).permit(
         :name, :scope, :valid_from, :valid_to, :active, :notes,
-        :bed_weekday, :bed_saturday, :lodge_weekday, :lodge_saturday
+        :bed_weekday, :bed_saturday, :room_weekday, :room_saturday,
+        :lodge_weekday, :lodge_saturday
       )
     end
 
@@ -80,6 +82,10 @@ module Admin
         "bed" => {
           "weekday" => attributes[:bed_weekday].presence,
           "saturday" => attributes[:bed_saturday].presence
+        }.compact,
+        "room" => {
+          "weekday" => attributes[:room_weekday].presence,
+          "saturday" => attributes[:room_saturday].presence
         }.compact,
         "lodge" => {
           "weekday" => attributes[:lodge_weekday].presence,

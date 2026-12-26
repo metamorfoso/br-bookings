@@ -39,7 +39,7 @@
 
     <p class="muted">
       <%= pluralize(quote.nights.size, "night") %>,
-      <%= pluralize(booking.bed_count, "bed") %>.
+      <%= booking_unit_summary(booking) %>.
     </p>
 
     <%= hidden_field_tag :quoted_total, money_value(quote.total) %>
