@@ -7,7 +7,7 @@
   <p><%= link_to "← All lodges", root_path %></p>
   <h1><%= @lodge.name %></h1>
   <% if @lodge.description.present? %>
-    <p><%= @lodge.description %></p>
+    <%= simple_format(@lodge.description) %>
   <% end %>
 </section>
 

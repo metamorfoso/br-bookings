@@ -11,7 +11,7 @@
       <li class="lodge-card">
         <h2><%= link_to lodge.name, availability_lodge_path(lodge) %></h2>
         <% if lodge.description.present? %>
-          <p><%= lodge.description %></p>
+          <%= simple_format(lodge.description) %>
         <% end %>
         <% if lodge.city.present? || lodge.region.present? %>
           <p class="muted"><%= [ lodge.city, lodge.region ].compact_blank.join(", ") %></p>
