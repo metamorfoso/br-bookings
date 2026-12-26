@@ -7,12 +7,13 @@
 #                accommodation_type)
 #   cells key  — *at what granularity* the rate applies (bed / lodge)
 class PricingTable < ApplicationRecord
-  SCOPE_KINDS = %w[lodge accommodation_type].freeze
-  PRICE_BASES = %w[bed lodge].freeze
+  SCOPE_KINDS = %w[room lodge accommodation_type].freeze
+  PRICE_BASES = %w[bed room lodge].freeze
   NIGHT_TYPES = %w[weekday saturday].freeze
 
   # Specificity weights: lodge beats accommodation_type (domain §3.7).
   SCOPE_SPECIFICITY = {
+    "room" => 3,
     "lodge" => 2,
     "accommodation_type" => 1
   }.freeze
@@ -33,6 +34,7 @@ class PricingTable < ApplicationRecord
   def scope_entity
     case scope_kind
     when "lodge" then Lodge.find_by(id: scope_id)
+    when "room" then Room.find_by(id: scope_id)
     when "accommodation_type" then AccommodationType.find_by(id: scope_id)
     end
   end
@@ -47,17 +49,25 @@ class PricingTable < ApplicationRecord
   # always, accommodation-type-scoped tables only for the booking's type
   # (domain §3.7). A booking with no accommodation type therefore matches
   # only lodge-scoped tables.
-  scope :for_scopes, ->(lodge_id:, accommodation_type_id: nil) {
-    if accommodation_type_id.present?
-      where(
-        "(scope_kind = 'lodge' AND scope_id = :lodge_id) OR " \
-        "(scope_kind = 'accommodation_type' AND scope_id = :type_id)",
-        lodge_id: lodge_id,
-        type_id: accommodation_type_id
-      )
-    else
-      for_scope("lodge", lodge_id)
+  scope :for_scopes, ->(lodge_id:, accommodation_type_id: nil, room_id: nil) {
+    clauses = [ "(scope_kind = 'lodge' AND scope_id = :lodge_id)" ]
+    params = { lodge_id: lodge_id }
+    if room_id.present?
+      clauses << "(scope_kind = 'room' AND scope_id = :room_id)"
+      params[:room_id] = room_id
     end
+    if accommodation_type_id.present?
+      clauses << "(scope_kind = 'accommodation_type' AND scope_id = :type_id)"
+      params[:type_id] = accommodation_type_id
+    end
+    where(clauses.join(" OR "), params)
+  }
+
+  scope :for_booking, ->(booking) {
+    room_id = booking.product&.room? ? booking.room_id : nil
+    for_scopes(lodge_id: booking.lodge_id,
+               accommodation_type_id: booking.accommodation_type_id,
+               room_id: room_id)
   }
 
   # The specificity ordering from domain §3.7, written out longhand because
@@ -66,6 +76,7 @@ class PricingTable < ApplicationRecord
     order(
       Arel.sql(<<~SQL.squish),
         CASE scope_kind
+          WHEN 'room' THEN 3
           WHEN 'lodge' THEN 2
           WHEN 'accommodation_type' THEN 1
         END DESC,

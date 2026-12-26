@@ -70,16 +70,7 @@ module Pricing
                  .where("date_from <= ?", booking.end_date)
                  .where("date_to >= ?", booking.start_date)
 
-      if booking.accommodation_type_id.present?
-        relation.where(
-          "(scope_kind = 'lodge' AND scope_id = :lodge_id) OR " \
-          "(scope_kind = 'accommodation_type' AND scope_id = :type_id)",
-          lodge_id: booking.lodge_id,
-          type_id: booking.accommodation_type_id
-        )
-      else
-        relation.for_scope("lodge", booking.lodge_id)
-      end
+      relation.for_booking_scopes(booking)
     end
 
     def eligible?(override)

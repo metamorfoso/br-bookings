@@ -175,10 +175,22 @@ module Seeds
     country: "New Zealand"
   }.freeze
 
-  # The demo lodge is a flat pool of bunks: no doubles or triples.
+  # The demo lodge is a flat pool of standalone bunks plus one bookable
+  # room to exercise room bookings.
   DEMO_BEDS = (1..18).map do |number|
     { kind: "bunk", label: "Bunk #{number}", capacity: 1 }
   end.freeze
+
+  DEMO_ROOMS = [
+    {
+      name: "Family Room 1",
+      description: "A family room with a double bed and a double loft bed."
+    },
+    {
+      name: "Family Room 2",
+      description: "A family room with five bunks."
+    }
+  ].freeze
 
   # The rate card for the demo lodge. Only the bed basis is configured:
   # the demo lodge sells individual beds, and a basis with no cell is *not
@@ -187,7 +199,8 @@ module Seeds
   DEMO_PRICING_TABLE = {
     name: "Demo Lodge rates",
     cells: {
-      "bed" => { "weekday" => 70.0, "saturday" => 80.0 }
+      "bed" => { "weekday" => 70.0, "saturday" => 80.0 },
+      "room" => { "weekday" => 140.0, "saturday" => 160.0 }
     }
   }.freeze
 
@@ -196,6 +209,7 @@ module Seeds
   # them.
   DEMO_POLICY = {
     allows_whole_target: false,
-    allows_bed_target: true
+    allows_bed_target: true,
+    allows_room_target: true
   }.freeze
 end

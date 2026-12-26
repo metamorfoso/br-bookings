@@ -105,8 +105,8 @@ class BookingTest < ActiveSupport::TestCase
   end
 
   test "booking kind and price basis are restricted to the documented set" do
-    assert_equal %w[bed lodge], Booking::BOOKING_KINDS
-    assert_equal %w[bed lodge], Booking::PRICE_BASES
+    assert_equal %w[bed room lodge], Booking::BOOKING_KINDS
+    assert_equal %w[bed room lodge], Booking::PRICE_BASES
 
     booking = new_booking(lodge: @lodge)
 

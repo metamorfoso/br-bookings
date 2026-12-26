@@ -72,7 +72,7 @@ module Public
       return "Choose your check-in and check-out dates." unless availability.dates_chosen?
       return "#{availability.lodge.name} is not taking bookings for those dates." unless availability.any_offer?
 
-      "No beds are available for those dates. Try another date range."
+      "No rooms or beds are available for those dates. Try another date range."
     end
 
     # The summary is a price when the range is bookable, otherwise it says
@@ -88,6 +88,8 @@ module Public
     def booking_bed_mix(booking)
       if booking.booking_kind == "lodge"
         "Whole lodge"
+      elsif booking.booking_kind == "room"
+        booking.room ? "Room: #{booking.room.name}" : "Room"
       else
         requests = booking.bed_requests.order(:bed_kind)
         if requests.any?
@@ -95,6 +97,14 @@ module Public
         else
           "#{booking.bed_count} #{booking.bed_count == 1 ? 'bed' : 'beds'}"
         end
+      end
+    end
+
+    def booking_unit_summary(booking)
+      if booking.booking_kind == "room"
+        "1 room#{booking.room ? " (#{booking.room.name})" : ''}"
+      else
+        pluralize(booking.bed_count, "bed")
       end
     end
 

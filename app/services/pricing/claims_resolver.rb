@@ -76,6 +76,8 @@ module Pricing
     end
 
     def coverage_beds
+      return 1 if booking.product&.room?
+
       (@bed_count.nil? ? booking.bed_count : @bed_count).to_i
     end
 

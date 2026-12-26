@@ -7,6 +7,7 @@
   </div>
   <div class="admin-actions">
     <%= link_to "Block whole lodge", new_admin_closure_path(lodge_id: @lodge&.id, scope: "whole_lodge"), class: "button secondary" %>
+    <%= link_to "Block room", new_admin_closure_path(lodge_id: @lodge&.id, scope: "room"), class: "button" %>
     <%= link_to "Block beds", new_admin_closure_path(lodge_id: @lodge&.id, scope: "beds"), class: "button" %>
   </div>
 </div>

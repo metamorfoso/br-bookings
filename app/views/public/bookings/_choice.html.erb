@@ -1,33 +1,51 @@
 <% bed_option = availability.bed_offered? %>
+<% room_rows = availability.rooms %>
+<% room_option = availability.room_offered? && room_rows.any? %>
 <% lodge_option = availability.whole_lodge_offered? && availability.whole_lodge_available? %>
-<% both_options = bed_option && lodge_option %>
+<% option_kinds = [] %>
+<% option_kinds << "bed" if bed_option %>
+<% option_kinds << "room" if room_option %>
+<% option_kinds << "lodge" if lodge_option %>
 <% selected_kind =
-     if both_options
-       form.params[:booking_kind] == "lodge" ? "lodge" : "bed"
-     elsif lodge_option
-       "lodge"
+     if form.params[:booking_kind].present? && (option_kinds.empty? || option_kinds.include?(form.params[:booking_kind]))
+       form.params[:booking_kind]
+     elsif option_kinds.any?
+       option_kinds.first
      else
-       "bed"
+       form.params[:booking_kind].presence || "bed"
      end %>
 
 <div id="booking-choice">
-  <% if both_options %>
+  <% if option_kinds.size > 1 %>
     <fieldset class="field-group">
       <legend>What would you like to book?</legend>
 
-      <label class="radio">
-        <%= radio_button_tag :booking_kind, "bed",
-              selected_kind == "bed",
-              data: { quote_field: true } %>
-        Individual beds
-      </label>
+      <% if bed_option %>
+        <label class="radio">
+          <%= radio_button_tag :booking_kind, "bed",
+                selected_kind == "bed",
+                data: { quote_field: true } %>
+          Individual beds
+        </label>
+      <% end %>
 
-      <label class="radio">
-        <%= radio_button_tag :booking_kind, "lodge",
-              selected_kind == "lodge",
-              data: { quote_field: true } %>
-        The whole lodge
-      </label>
+      <% if room_option %>
+        <label class="radio">
+          <%= radio_button_tag :booking_kind, "room",
+                selected_kind == "room",
+                data: { quote_field: true } %>
+          A room
+        </label>
+      <% end %>
+
+      <% if lodge_option %>
+        <label class="radio">
+          <%= radio_button_tag :booking_kind, "lodge",
+                selected_kind == "lodge",
+                data: { quote_field: true } %>
+          The whole lodge
+        </label>
+      <% end %>
     </fieldset>
   <% else %>
     <%= hidden_field_tag :booking_kind, selected_kind %>
@@ -35,7 +53,7 @@
 
   <% if bed_option %>
     <fieldset class="field-group" data-booking-kind-target="beds"
-              <%= "hidden" if selected_kind == "lodge" %>>
+              <%= "hidden" if selected_kind != "bed" %>>
       <legend>How many beds?</legend>
       <% availability.kinds.each do |row| %>
         <% next if row[:total].zero? %>
@@ -56,6 +74,36 @@
             <span class="spinner" data-availability-dates-target="pending" role="status" hidden>
               <span class="visually-hidden">Updating availability</span>
             </span>
+          </span>
+        </label>
+      <% end %>
+    </fieldset>
+  <% end %>
+
+  <% if room_option %>
+    <% selected_room_row = room_rows.find { |row| row[:room].id.to_s == form.params[:room_id].to_s } %>
+    <% selected_room_id = selected_room_row && selected_room_row[:free] != false ? selected_room_row[:room].id : nil %>
+    <% room_default_id = selected_room_id ||
+         room_rows.find { |candidate| candidate[:free] != false }&.fetch(:room)&.id %>
+    <fieldset class="field-group" data-booking-kind-target="rooms"
+              <%= "hidden" if selected_kind != "room" %>>
+      <legend>Which room?</legend>
+      <% room_rows.each do |row| %>
+        <% room = row[:room] %>
+        <% unavailable = row[:free] == false %>
+        <label class="radio">
+          <%= radio_button_tag :room_id, room.id,
+                room.id.to_s == room_default_id.to_s,
+                disabled: unavailable,
+                data: { quote_field: true } %>
+          <%= room.name %>
+          <span class="muted">
+            <% if room.description.present? %>
+              — <%= room.description %>
+            <% end %>
+            <% if unavailable %>
+              (unavailable for those dates)
+            <% end %>
           </span>
         </label>
       <% end %>

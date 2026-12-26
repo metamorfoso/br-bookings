@@ -13,6 +13,10 @@ class Policy < ApplicationRecord
   validates :target_id, presence: true
   validates :target_id, uniqueness: { scope: :target_kind }
   validates :valid_from, presence: true
+
+  def allows?(product)
+    public_send(product.policy_switch)
+  end
   validate :valid_to_not_before_valid_from
 
   scope :for_target, ->(kind, id) { where(target_kind: kind, target_id: id) }

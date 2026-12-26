@@ -25,7 +25,10 @@ module Admin
       @assignments = BedAssignment.where(bed_id: @lodge.beds.active.select(:id), night_date: @date)
                                   .includes(:booking, :bed)
                                   .order(:bed_id)
-      @closures = LodgeClosure.where(lodge_id: @lodge.id, date: @date).includes(:bed)
+      @room_assignments = RoomAssignment.where(room_id: @lodge.rooms.active.select(:id), night_date: @date)
+                                        .includes(:booking, :room)
+                                        .order(:room_id)
+      @closures = LodgeClosure.where(lodge_id: @lodge.id, date: @date).includes(:bed, :room)
     end
 
     private

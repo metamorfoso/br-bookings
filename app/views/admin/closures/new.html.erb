@@ -3,7 +3,7 @@
 <div class="admin-page-head">
   <div>
     <h1>Block dates</h1>
-    <p>Take the whole lodge, or a number of beds of one kind, off sale.</p>
+    <p>Take the whole lodge, a room, or a number of beds of one kind, off sale.</p>
   </div>
   <div class="admin-actions">
     <%= link_to "Back to closures", admin_closures_path, class: "button secondary" %>
@@ -30,7 +30,16 @@
             <%= f.radio_button :scope, "beds", checked: @scope == "beds" %>
             A number of beds of one kind
           </label>
+          <label class="check">
+            <%= f.radio_button :scope, "room", checked: @scope == "room" %>
+            One room
+          </label>
         </fieldset>
+
+        <div class="field">
+          <%= f.label :room_id, "Room (for the room scope)" %>
+          <%= f.select :room_id, options_from_collection_for_select(@rooms, :id, :name, @room_id), include_blank: "Choose a room" %>
+        </div>
 
         <div class="field">
           <%= f.label :bed_kind, "Bed kind (for the beds scope)" %>
@@ -80,8 +89,26 @@
       <% else %>
         <dl class="definition-list">
           <dt>Nights</dt><dd><%= @plan.nights.size %></dd>
-          <dt>Scope</dt><dd><%= @plan.whole_lodge? ? "Whole lodge" : "#{@plan.count} #{@plan.bed_kind} bed#{'s' unless @plan.count == 1}" %></dd>
-          <dt>Beds affected</dt><dd><%= @plan.whole_lodge? ? "Every active bed" : @plan.beds.map { |bed| bed.label.presence || bed.kind.humanize }.join(", ") %></dd>
+          <dt>Scope</dt>
+          <dd>
+            <% if @plan.whole_lodge? %>
+              Whole lodge
+            <% elsif @plan.room_scope? %>
+              Room: <%= @plan.room&.name || "None" %>
+            <% else %>
+              <%= @plan.count %> <%= @plan.bed_kind %> bed<%= "s" unless @plan.count == 1 %>
+            <% end %>
+          </dd>
+          <dt>Beds affected</dt>
+          <dd>
+            <% if @plan.whole_lodge? %>
+              Every active bed and room
+            <% elsif @plan.room_scope? %>
+              <%= @plan.room&.name || "None" %>
+            <% else %>
+              <%= @plan.beds.map { |bed| bed.label.presence || bed.kind.humanize }.join(", ") %>
+            <% end %>
+          </dd>
           <dt>People capacity</dt><dd><%= @plan.capacity %></dd>
           <dt>Free beds for the range</dt>
           <dd>

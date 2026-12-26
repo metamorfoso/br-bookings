@@ -1,0 +1,47 @@
+<% content_for :title, "Rooms" %>
+
+<div class="admin-page-head">
+  <div>
+    <h1>Rooms</h1>
+    <p><%= @rooms.size %> room<%= "s" unless @rooms.size == 1 %><%= " at #{@lodge.name}" if @lodge %>.</p>
+  </div>
+  <div class="admin-actions">
+    <%= link_to "New room", new_admin_room_path(lodge_id: @lodge&.id), class: "button" %>
+    <%= link_to "Lodges", admin_lodges_path, class: "button secondary" %>
+  </div>
+</div>
+
+<%= form_with url: admin_rooms_path, method: :get, class: "filters" do |f| %>
+  <div class="field">
+    <%= f.label :lodge_id, "Lodge" %>
+    <%= f.select :lodge_id, options_from_collection_for_select(@lodges, :id, :name, @lodge&.id), include_blank: "All lodges" %>
+  </div>
+  <div class="field"><%= f.submit "Filter", class: "button" %></div>
+<% end %>
+
+<div class="panel table-wrap">
+  <table class="admin-table">
+    <thead>
+      <tr><th>Room</th><th>Description</th><th>Lodge</th><th>Available for booking</th><th></th></tr>
+    </thead>
+    <tbody>
+      <% @rooms.each do |room| %>
+        <tr>
+          <td><%= room.name %></td>
+          <td><%= room.description.presence || "—" %></td>
+          <td><%= room.lodge.name %></td>
+          <td><%= room.active? ? "Yes" : "No" %></td>
+          <td class="admin-actions">
+            <%= link_to "Edit", edit_admin_room_path(room), class: "button small secondary" %>
+            <%= button_to "Delete", admin_room_path(room), method: :delete,
+                  class: "button small danger",
+                  form: { data: { turbo: false, confirm: "Delete this room?" } } %>
+          </td>
+        </tr>
+      <% end %>
+      <% if @rooms.empty? %>
+        <tr><td colspan="5" class="muted">No rooms yet.</td></tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>

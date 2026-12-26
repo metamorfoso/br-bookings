@@ -27,7 +27,8 @@ class BookingEvent < ApplicationRecord
     flat_rate_override_applied: 18,
     beds_released: 19,
     admin_login: 20,
-    system_cleanup: 21
+    system_cleanup: 21,
+    rooms_released: 22
   }, prefix: true
 
   enum :actor_kind, {

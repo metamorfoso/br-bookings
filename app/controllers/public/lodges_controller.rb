@@ -38,12 +38,27 @@ module Public
         form_params[:end_date] = @availability.end_date.iso8601 if form_params[:end_date].blank?
       end
 
+      form_params = fit_room_to_availability(form_params)
+
       @form = BookingForm.new(
         lodge: @lodge,
         member_verified: member_verified?,
         params: form_params
       )
       @form.review if @form_available
+    end
+
+    def fit_room_to_availability(form_params)
+      return form_params unless form_params[:booking_kind] == "room"
+
+      selected_id = form_params[:room_id].presence
+      return form_params if selected_id.blank?
+
+      selected = @availability.rooms.find { |row| row[:room].id.to_s == selected_id.to_s }
+      return form_params if selected && selected[:free] != false
+
+      replacement = @availability.rooms.find { |row| row[:free] != false }
+      form_params.merge(room_id: replacement ? replacement[:room].id : nil)
     end
 
     # Replace only the parts that depend on the dates or their availability.
@@ -105,7 +120,7 @@ module Public
       return "Choose your check-in and check-out dates." unless @availability.dates_chosen?
       return "#{@lodge.name} is not taking bookings for those dates." unless @availability.any_offer?
 
-      "No beds are available for those dates. Try another date range."
+      "No rooms or beds are available for those dates. Try another date range."
     end
 
     def booking_params
@@ -113,7 +128,7 @@ module Public
         :start_date, :end_date, :booking_kind, :contact_name,
         :contact_email, :contact_phone, :accommodation_type_id,
         :member_work_party_code, :special_notes, :quoted_total,
-        :booking_nonce, bed_counts: {}, per_bunk_codes: {}
+        :booking_nonce, :room_id, bed_counts: {}, per_bunk_codes: {}
       )
     end
 
@@ -131,11 +146,19 @@ module Public
         defaults[:bed_counts] = { bed_kind => "1" } if bed_kind.present?
       end
 
+      if kind == "room" && form_params[:room_id].blank?
+        room = @availability.rooms.find { |row| row[:free] != false } || @availability.rooms.first
+        defaults[:room_id] = room[:room].id if room
+      end
+
       defaults
     end
 
     def default_kind
       return "bed" if @availability.bed_offered? && @availability.default_bed_kind.present?
+      if @availability.room_offered? && @availability.rooms.any?
+        return "room"
+      end
       return "lodge" if @availability.whole_lodge_offered? && @availability.whole_lodge_available?
 
       nil

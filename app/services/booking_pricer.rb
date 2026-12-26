@@ -28,9 +28,10 @@ class BookingPricer
   # @param booking [Booking] the draft booking to price
   # @param beds [Array<Bed>, nil] allocated beds in allocation order. When
   #   omitted, the booking's assigned beds are used.
-  def initialize(booking, beds: nil)
+  def initialize(booking, beds: nil, rooms: nil)
     @booking = booking
     @beds = beds
+    @rooms = rooms
   end
 
   attr_reader :booking
@@ -43,7 +44,11 @@ class BookingPricer
   def call
     guard!
 
-    result = Pricing::Calculator.new(booking, beds: @beds || allocated_beds).call
+    result = Pricing::Calculator.new(
+      booking,
+      beds: @beds || allocated_beds,
+      rooms: @rooms || allocated_rooms
+    ).call
 
     booking.update!(
       base_price: result.base_price,
@@ -86,5 +91,9 @@ class BookingPricer
   # that hand-write assignments simple.
   def allocated_beds
     booking.beds.distinct.order(:capacity, :id).to_a
+  end
+
+  def allocated_rooms
+    booking.rooms.distinct.order(:id).to_a
   end
 end

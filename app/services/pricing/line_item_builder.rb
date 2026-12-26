@@ -41,7 +41,7 @@ module Pricing
     def snapshot = result.snapshot
 
     def kind
-      booking.price_basis == "lodge" ? "lodge_charge" : "bed_charge"
+      booking.product&.line_item_kind || "bed_charge"
     end
 
     def description_for(night)

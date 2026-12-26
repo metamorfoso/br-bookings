@@ -18,6 +18,8 @@ module Admin
       @last_night = params[:last_night]
       @bed_kind = params[:bed_kind]
       @count = params[:count]
+      @room_id = params[:room_id]
+      @rooms = @lodge.rooms.order(:name)
       @reason = params[:reason].presence || "maintenance"
       @notes = params[:notes]
       @plan = build_plan
@@ -30,6 +32,7 @@ module Admin
         scope: closure_params[:scope],
         bed_kind: closure_params[:bed_kind],
         count: closure_params[:count],
+        room_id: closure_params[:room_id],
         first_night: closure_params[:first_night],
         last_night: closure_params[:last_night],
         reason: closure_params[:reason],
@@ -58,8 +61,8 @@ module Admin
     private
 
     def closure_params
-      params.permit(:lodge_id, :scope, :bed_kind, :count, :first_night, :last_night,
-                    :reason, :notes)
+      params.permit(:lodge_id, :scope, :bed_kind, :count, :room_id, :first_night,
+                    :last_night, :reason, :notes)
     end
 
     def prepare_form_from_params
@@ -70,6 +73,8 @@ module Admin
       @last_night = closure_params[:last_night]
       @bed_kind = closure_params[:bed_kind]
       @count = closure_params[:count]
+      @room_id = closure_params[:room_id]
+      @rooms = @lodge&.rooms&.order(:name) || []
       @reason = closure_params[:reason].presence || "maintenance"
       @notes = closure_params[:notes]
       @plan = build_plan
@@ -85,7 +90,8 @@ module Admin
         first_night: @first_night,
         last_night: @last_night,
         bed_kind: @bed_kind,
-        count: @count
+        count: @count,
+        room_id: @room_id
       ).call
     end
 

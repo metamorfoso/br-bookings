@@ -3,7 +3,7 @@
 <div class="admin-page-head">
   <div>
     <h1><%= @booking.reference %> <%= admin_status_badge(@booking.status) %></h1>
-    <p><%= @booking.lodge.name %> · <%= admin_nights(@booking.start_date, @booking.end_date) %> · <%= @booking.bed_count %> bed<%= "s" unless @booking.bed_count == 1 %></p>
+    <p><%= @booking.lodge.name %> · <%= admin_nights(@booking.start_date, @booking.end_date) %> · <% if @booking.room? %>Room: <%= @booking.room&.name %><% else %><%= @booking.bed_count %> bed<%= "s" unless @booking.bed_count == 1 %><% end %></p>
   </div>
   <div class="admin-actions">
     <%= link_to "Back to bookings", admin_bookings_path, class: "button secondary" %>
@@ -55,7 +55,9 @@
     <section class="panel">
       <div class="panel-head"><h2>Request</h2></div>
       <div class="panel-body">
-        <% if @bed_requests.any? %>
+        <% if @booking.room? %>
+          <p><strong>Room:</strong> <%= @booking.room&.name %></p>
+        <% elsif @bed_requests.any? %>
           <table class="admin-table">
             <thead><tr><th>Bed kind</th><th class="numeric">Beds</th></tr></thead>
             <tbody>
@@ -73,6 +75,19 @@
     <section class="panel">
       <div class="panel-head"><h2>Allocation</h2></div>
       <div class="panel-body">
+        <% if @room_assignments.any? %>
+          <table class="admin-table">
+            <thead><tr><th>Room</th><th>Nights</th></tr></thead>
+            <tbody>
+              <% @room_assignments.group_by(&:room).each do |room, rows| %>
+                <tr>
+                  <td><%= room.name %></td>
+                  <td><%= rows.map(&:night_date).sort.map { |d| d.strftime("%d %b") }.join(", ") %></td>
+                </tr>
+              <% end %>
+            </tbody>
+          </table>
+        <% end %>
         <% if @assignments.any? %>
           <table class="admin-table">
             <thead><tr><th>Bed</th><th>Kind</th><th>Nights</th></tr></thead>
@@ -86,8 +101,9 @@
               <% end %>
             </tbody>
           </table>
-        <% else %>
-          <p class="muted">No beds held.</p>
+        <% end %>
+        <% if @assignments.empty? && @room_assignments.empty? %>
+          <p class="muted">No beds or rooms held.</p>
         <% end %>
       </div>
     </section>

@@ -47,6 +47,7 @@ class ReferenceDataSeeder
     end
 
     seed_demo_beds(lodge)
+    seed_demo_rooms(lodge)
     seed_demo_pricing_table(lodge)
     seed_demo_policy(lodge)
   end
@@ -65,28 +66,56 @@ class ReferenceDataSeeder
     end
   end
 
+  def seed_demo_rooms(lodge)
+    Seeds::DEMO_ROOMS.each do |attributes|
+      room = self.class.find_or_create!(Room, lodge_id: lodge.id, name: attributes[:name]) do |record|
+        record.active = true
+        record.description = attributes[:description]
+      end
+      if room.description.blank? && attributes[:description].present?
+        room.update!(description: attributes[:description])
+      end
+    end
+
+    # Remove the single-room demo seed from the earlier seed version when it
+    # was never booked, so the demo lodge shows the two family rooms.
+    legacy = lodge.rooms.find_by(name: "Bunk room 1")
+    legacy.destroy if legacy && !legacy.room_assignments.exists?
+  end
+
   def seed_demo_pricing_table(lodge)
-    self.class.find_or_create!(
+    table = self.class.find_or_create!(
       PricingTable,
       scope_kind: "lodge",
       scope_id: lodge.id,
       name: Seeds::DEMO_PRICING_TABLE[:name]
-    ) do |table|
-      table.cells = Seeds::DEMO_PRICING_TABLE[:cells]
-      table.valid_from = Seeds::VALID_FROM
-      table.valid_to = nil
-      table.active = true
+    ) do |record|
+      record.cells = Seeds::DEMO_PRICING_TABLE[:cells]
+      record.valid_from = Seeds::VALID_FROM
+      record.valid_to = nil
+      record.active = true
+    end
+
+    # Existing demo tables predate room rates; add them without touching any
+    # admin-edited bed or lodge rates already stored.
+    if table.cells.is_a?(Hash) && table.cells["room"].blank?
+      table.update!(cells: table.cells.merge("room" => Seeds::DEMO_PRICING_TABLE[:cells]["room"]))
     end
   end
 
   def seed_demo_policy(lodge)
-    self.class.find_or_create!(Policy, target_kind: "lodge", target_id: lodge.id) do |policy|
-      policy.allows_whole_target = Seeds::DEMO_POLICY[:allows_whole_target]
-      policy.allows_bed_target = Seeds::DEMO_POLICY[:allows_bed_target]
-      policy.valid_from = Seeds::VALID_FROM
-      policy.valid_to = nil
-      policy.active = true
+    policy = self.class.find_or_create!(Policy, target_kind: "lodge", target_id: lodge.id) do |record|
+      record.allows_whole_target = Seeds::DEMO_POLICY[:allows_whole_target]
+      record.allows_bed_target = Seeds::DEMO_POLICY[:allows_bed_target]
+      record.allows_room_target = Seeds::DEMO_POLICY[:allows_room_target]
+      record.valid_from = Seeds::VALID_FROM
+      record.valid_to = nil
+      record.active = true
     end
+
+    # Make the seeded demo lodge offer rooms when re-seeding an existing
+    # database; other admin choices stay untouched.
+    policy.update!(allows_room_target: true) unless policy.allows_room_target?
   end
 
   def seed_accommodation_types

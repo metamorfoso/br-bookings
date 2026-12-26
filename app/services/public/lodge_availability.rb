@@ -53,6 +53,10 @@ module Public
       !!offer_policy&.allows_bed_target?
     end
 
+    def room_offered?
+      !!offer_policy&.allows_room_target?
+    end
+
     def whole_lodge_offered?
       !!offer_policy&.allows_whole_target?
     end
@@ -68,12 +72,12 @@ module Public
     end
 
     def any_offer?
-      bed_offered? || whole_lodge_offered?
+      bed_offered? || room_offered? || whole_lodge_offered?
     end
 
     # A date range that can actually show the booking form.
     def bookable?
-      ready? && any_offer? && (free_beds.any? || whole_lodge_available?)
+      ready? && any_offer? && (free_beds.any? || free_rooms.any? || whole_lodge_available?)
     end
 
     # Free beds by kind, including kinds with zero free beds. Before the
@@ -109,10 +113,31 @@ module Public
       availability.free_counts_by_kind
     end
 
+    # Active rooms with their free flag for the range (nil before dates).
+    def rooms
+      @rooms ||= lodge.active_rooms.order(:name).map do |room|
+        { room: room, free: ready? ? room_availability.free?(room) : nil }
+      end
+    end
+
+    def free_rooms
+      return [] unless ready?
+
+      @free_rooms ||= rooms.filter_map { |row| row[:room] if row[:free] }
+    end
+
+    def active_rooms
+      return [] unless ready?
+
+      @active_rooms ||= rooms.map { |row| row[:room] }
+    end
+
     def whole_lodge_available?
       return false unless ready?
 
-      active_beds.any? && free_beds.size == active_beds.size
+      beds_complete = active_beds.empty? || free_beds.size == active_beds.size
+      rooms_complete = active_rooms.empty? || free_rooms.size == active_rooms.size
+      (active_beds.any? || active_rooms.any?) && beds_complete && rooms_complete
     end
 
     # The kind to preselect on first load: the smallest-capacity free kind,
@@ -160,6 +185,14 @@ module Public
 
     def availability
       @availability ||= Availability::BedAvailability.new(
+        lodge: lodge,
+        start_date: start_date,
+        end_date: end_date
+      )
+    end
+
+    def room_availability
+      @room_availability ||= Availability::RoomAvailability.new(
         lodge: lodge,
         start_date: start_date,
         end_date: end_date

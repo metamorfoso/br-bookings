@@ -14,7 +14,7 @@
 <div class="panel table-wrap">
   <table class="admin-table">
     <thead>
-      <tr><th>Name</th><th>Scope</th><th>Bed rates</th><th>Lodge rates</th><th>Valid</th><th>Active</th><th></th></tr>
+      <tr><th>Name</th><th>Scope</th><th>Bed rates</th><th>Room rates</th><th>Lodge rates</th><th>Valid</th><th>Active</th><th></th></tr>
     </thead>
     <tbody>
       <% @tables.each do |table| %>
@@ -24,6 +24,13 @@
           <td>
             <% if table.cells_for("bed").any? %>
               W: <%= table.rate_for("bed", "weekday") || "-" %> · S: <%= table.rate_for("bed", "saturday") || "-" %>
+            <% else %>
+              <span class="muted">Not priceable</span>
+            <% end %>
+          </td>
+          <td>
+            <% if table.cells_for("room").any? %>
+              W: <%= table.rate_for("room", "weekday") || "-" %> · S: <%= table.rate_for("room", "saturday") || "-" %>
             <% else %>
               <span class="muted">Not priceable</span>
             <% end %>
@@ -49,7 +56,7 @@
         </tr>
       <% end %>
       <% if @tables.empty? %>
-        <tr><td colspan="7" class="muted">No rate tables yet.</td></tr>
+        <tr><td colspan="8" class="muted">No rate tables yet.</td></tr>
       <% end %>
     </tbody>
   </table>
