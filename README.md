@@ -153,6 +153,80 @@ bin/jobs        # run the worker standalone (production uses SOLID_QUEUE_IN_PUMA
 
 Recurring tasks are configured in `config/recurring.yml`.
 
+## Payments (Stripe)
+
+### Local development
+
+The Stripe sandbox is **Broken River Ski Club sandbox**
+(`acct_1Ufsm16Pv39EsfqH`). Its local credentials live in `.env.development`
+in the repo root, mode `600` and gitignored (`.env*`):
+
+| Variable | Value |
+|---|---|
+| `PAYMENT_PROCESSOR` | `stripe` |
+| `STRIPE_SECRET_KEY` | Sandbox test key `sk_test_...vx7m` |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret for the sandbox webhook destination below |
+
+Do not commit `.env.development` or copy the key values into docs, tickets,
+or chat. `dotenv` loads it only in development, so the test suite stays on
+`PAYMENT_PROCESSOR=stub`.
+
+The sandbox webhook destination is:
+
+- ID: `we_1Urwmd6Pv39EsfqHLrt3I5FY`
+- URL: `https://<deployed-host>/webhooks/stripe`, currently the host in
+  `config/deploy.yml`; update it when a custom domain replaces the sslip.io
+  host
+- Events: `checkout.session.completed`, `checkout.session.expired`,
+  `checkout.session.async_payment_succeeded`,
+  `checkout.session.async_payment_failed`
+- Payload style: snapshot, API version `2026-11-18.endive`
+- Status: active (display name left as `memorable-inspiration`)
+
+To run a sandbox payment:
+
+1. Start the dev server through T3 Code's Dev action and open a lodge
+   booking flow.
+2. Book a bed and continue to payment. The app creates a Stripe Checkout
+   Session and redirects to the hosted page.
+3. Pay with a test card: `4242 4242 4242 4242`, any future expiry such as
+   `12/34`, any 3-digit CVC, any postal code. Decline test:
+   `4000000000000002`. NZ test card: `4000005540000008`.
+4. Confirm the browser lands on `/bookings/payment/return?session_id=...`,
+   the booking is confirmed, and `checkout_attempts` shows
+   `provider: stripe` and `outcome: paid`.
+
+For local webhook forwarding instead of the deployed URL, install the Stripe
+CLI and run:
+
+```bash
+stripe login
+stripe listen \
+  --events checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed \
+  --forward-to localhost:3000/webhooks/stripe
+```
+
+`stripe listen` prints a different `whsec_...` secret for the local
+listener. Use that value for `STRIPE_WEBHOOK_SECRET` while testing locally
+and restore the sandbox destination secret afterwards.
+
+### Production
+
+Production uses Stripe with these settings. It currently runs the stub
+provider until they are set.
+
+| Setting | Where | Value |
+|---|---|---|
+| `PAYMENT_PROCESSOR` | `config/deploy.yml` under `env.clear` | `stripe` |
+| `STRIPE_SECRET_KEY` | `.kamal/secrets`, listed under `env.secret` in `config/deploy.yml` | Live restricted key `rk_live_...` with Checkout Sessions read/write, or a live secret key |
+| `STRIPE_WEBHOOK_SECRET` | `.kamal/secrets`, listed under `env.secret` in `config/deploy.yml` | Signing secret for the live webhook endpoint |
+
+Create a live webhook endpoint at
+`https://<production-host>/webhooks/stripe` subscribed to the four
+`checkout.session` events listed above, then put its signing secret in
+`.kamal/secrets`. See [`docs/deployment.md`](docs/deployment.md) for the
+full deploy secret list and deploy steps.
+
 ## Deployment
 
 Kamal deploys the app as a Docker container to one Vultr VPS.
