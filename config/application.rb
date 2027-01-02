@@ -55,5 +55,10 @@ module BrBookings
     # The admin surface is an English-only, server-rendered app.
     config.i18n.available_locales = [ :en ]
     config.i18n.default_locale = :en
+
+    # Queue mail through the app's job so transient SES failures retry
+    # (app/jobs/mail_delivery_job.rb). That job also keeps the raw
+    # confirmation token out of the log.
+    config.action_mailer.delivery_job = "MailDeliveryJob"
   end
 end

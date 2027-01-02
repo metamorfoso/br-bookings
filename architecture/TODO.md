@@ -467,7 +467,10 @@ Built per `10-payments-plan.md`.
       encryption, processor disclosure
       - Note: must support Docker (Kamal requires it)
 - [ ] **Email provider** — retention of message content matters (tokens)
-      - Note: Rails Action Mailer supports Resend or Postmark
+      - Decided: Amazon SES v2 in `ap-southeast-2`; transport, probe, retry
+        job and deploy config are in place (`docs/deployment.md`)
+      - Left: domain verification, IAM key, sandbox exit, `MAILER_FROM`,
+        and `APP_HOST`
 - [x] **Storage location for lodge photos** — **object storage**
       (Active Storage + S3-compatible), not local disk (stack doc §4.10)
 

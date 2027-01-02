@@ -1,0 +1,12 @@
+<p>SES probe</p>
+
+<dl>
+  <dt>Environment</dt><dd><%= Rails.env %></dd>
+  <dt>Delivery method</dt><dd><%= @delivery_method %></dd>
+  <dt>Region</dt><dd><%= @region || "not configured" %></dd>
+  <dt>Link host</dt><dd><%= @link_host %></dd>
+  <dt>Sent at</dt><dd><%= @sent_at.iso8601 %></dd>
+</dl>
+
+<p>This message carries no booking data. It exists to prove the Amazon SES
+delivery path. See docs/deployment.md.</p>
